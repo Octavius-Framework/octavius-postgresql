@@ -2,6 +2,13 @@
 
 ### Driver
 
+#### Added
+
+- `transaction.required` and `nested` take a `snapshot`: the name of one another transaction exported with
+  `pg_export_snapshot()`, which the new transaction then reads the database as of. It goes out as `SET TRANSACTION
+  SNAPSHOT` among the other terms, behind the `BEGIN`, and needs `isolation` `REPEATABLE_READ` or `SERIALIZABLE`;
+  under `READ COMMITTED` the first statement fails.
+
 #### Changed
 
 - **[BREAKING]** A composite read as `Any` with no class registered for it, a value in a `Map<String, Any?>` or a
@@ -37,6 +44,17 @@
 
 - A `numeric` whose digits span more than 32767 base-10000 digits, about 131 000 decimal ones, reads as its value where
   it read as zero. The count of digits was read as a signed 16-bit number.
+
+### Client
+
+#### Added
+
+- `transaction`, `transactionResult` and `executeTransactionPlan` take a `snapshot`, which `TransactionDefinition`
+  carries to the `SessionProvider`: the name of one another transaction exported with `pg_export_snapshot()`, which
+  the new transaction then reads the database as of. `DefaultSessionProvider` hands it to the driver's
+  `transaction.required` and `nested` with the other terms, so it applies only where the call starts a transaction
+  and needs `isolation` `REPEATABLE_READ` or `SERIALIZABLE`. A `SessionProvider` of your own applies the snapshot
+  once it reads `definition.snapshot`; until then it starts the transaction without one.
 
 ## Version 2.14.0 (v2.14.0) (2026-12-01)
 
