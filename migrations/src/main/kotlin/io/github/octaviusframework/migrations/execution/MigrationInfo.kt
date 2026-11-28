@@ -4,6 +4,7 @@ import io.github.octaviusframework.migrations.MigrationVersion
 import io.github.octaviusframework.migrations.MigratorConfig
 import io.github.octaviusframework.migrations.discovery.label
 import io.github.octaviusframework.migrations.history.AppliedMigration
+import io.github.octaviusframework.migrations.labelOf
 
 /**
  * What is going to happen to one migration, or what already has.
@@ -61,7 +62,7 @@ class MigrationInfo internal constructor(
     val applied: AppliedMigration?
 ) {
     /** How this migration is named in a message: `2 add indexes`, or `R rebuild views`. */
-    val label: String get() = "${version?.canonical ?: "R"} $description"
+    val label: String get() = labelOf(version, description)
 
     override fun toString(): String = "$label [$status]"
 }
@@ -83,5 +84,5 @@ class MigrationReport internal constructor(
     override fun toString(): String =
         if (applied.isEmpty()) "MigrationReport(nothing to do, ${durationMs}ms)"
         else "MigrationReport(${applied.size} applied in ${durationMs}ms: " +
-            "${applied.joinToString(", ") { "${it.version?.canonical ?: "R"} ${it.description}" }})"
+            "${applied.joinToString(", ") { labelOf(it.version, it.description) }})"
 }

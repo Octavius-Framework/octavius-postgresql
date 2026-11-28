@@ -1,7 +1,7 @@
 package io.github.octaviusframework.migrations.discovery
 
 import io.github.octaviusframework.migrations.MigrationException
-import io.github.octaviusframework.migrations.MigrationExceptionReason
+import io.github.octaviusframework.migrations.invalidMigration
 
 /**
  * Pastes configured values into a `.sql` migration, before anything else reads it.
@@ -49,14 +49,10 @@ internal object MigrationPlaceholders {
     }
 
     private fun unknown(content: String, origin: String, name: String, at: Int, configured: Set<String>) =
-        MigrationException(
-            MigrationExceptionReason.INVALID_MIGRATION,
-            "$origin: line ${lineOf(content, at)} uses \${$name}, and no value is configured for it. " +
+        invalidMigration(
+            origin,
+            "line ${lineOf(content, at)} uses \${$name}, and no value is configured for it. " +
                 "Configured here: ${configured.sorted().joinToString(", ")}. If the file means to hold that " +
                 "text rather than a placeholder, write \\\${$name}."
         )
-
-    /** Which line of the file an offset falls on, counting from one - a position somebody can navigate to. */
-    private fun lineOf(content: String, offset: Int): Int =
-        content.take(offset).count { it == '\n' } + 1
 }

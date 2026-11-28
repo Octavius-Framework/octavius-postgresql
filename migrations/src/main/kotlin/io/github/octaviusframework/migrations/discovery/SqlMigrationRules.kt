@@ -2,7 +2,7 @@ package io.github.octaviusframework.migrations.discovery
 
 import io.github.octaviusframework.driver.parser.SqlScript
 import io.github.octaviusframework.migrations.MigrationException
-import io.github.octaviusframework.migrations.MigrationExceptionReason
+import io.github.octaviusframework.migrations.invalidMigration
 
 /**
  * What a `.sql` migration is allowed to say, checked while the database is still untouched.
@@ -48,7 +48,7 @@ internal object SqlMigrationRules {
 
             val directive = directiveIn(trimmed) ?: return@forEachIndexed
             if (headerOver) {
-                throw invalid(
+                throw invalidMigration(
                     origin,
                     "line ${index + 1} carries '-- $DIRECTIVE_PREFIX$directive' below the first statement. A " +
                         "directive governs the whole file, so it belongs in the header, above everything else."
@@ -56,7 +56,7 @@ internal object SqlMigrationRules {
             }
             when (directive) {
                 NO_TRANSACTION -> transactional = false
-                else -> throw invalid(
+                else -> throw invalidMigration(
                     origin,
                     "line ${index + 1} declares '-- $DIRECTIVE_PREFIX$directive', which is not a directive " +
                         "this understands. The only one is '$NO_TRANSACTION'."
@@ -82,7 +82,7 @@ internal object SqlMigrationRules {
         for (statement in SqlScript.split(content)) {
             val keyword = statement.keyword ?: continue
             if (keyword in TRANSACTION_CONTROL) {
-                throw invalid(
+                throw invalidMigration(
                     origin,
                     "the statement at offset ${statement.offset} is '$keyword', and a migration does not get " +
                         "to control the transaction it runs in - the run owns that, and the record of this " +
@@ -102,6 +102,4 @@ internal object SqlMigrationRules {
 
     private val WHITESPACE = Regex("\\s+")
 
-    private fun invalid(origin: String, problem: String) =
-        MigrationException(MigrationExceptionReason.INVALID_MIGRATION, "$origin: $problem")
 }

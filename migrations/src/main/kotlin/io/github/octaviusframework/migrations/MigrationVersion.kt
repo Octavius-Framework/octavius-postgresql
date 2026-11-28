@@ -62,28 +62,25 @@ class MigrationVersion private constructor(
         fun parse(text: String): MigrationVersion = parse(text, text)
 
         internal fun parse(text: String, origin: String): MigrationVersion {
-            if (text.isEmpty()) {
-                throw MigrationException(MigrationExceptionReason.INVALID_MIGRATION, "$origin: the version is empty.")
-            }
+            if (text.isEmpty()) throw invalidMigration(origin, "the version is empty.")
 
             val parts = text.split('.', '_').map { part ->
                 if (part.isEmpty()) {
-                    throw MigrationException(
-                        MigrationExceptionReason.INVALID_MIGRATION,
-                        "$origin: the version \"$text\" has an empty part - two separators in a row, or one " +
-                            "at an end."
+                    throw invalidMigration(
+                        origin,
+                        "the version \"$text\" has an empty part - two separators in a row, or one at an end."
                     )
                 }
                 if (part.any { it < '0' || it > '9' }) {
-                    throw MigrationException(
-                        MigrationExceptionReason.INVALID_MIGRATION,
-                        "$origin: \"$part\" in the version \"$text\" is not a number. A version is digits " +
-                            "separated by '.' or '_', and nothing else."
+                    throw invalidMigration(
+                        origin,
+                        "\"$part\" in the version \"$text\" is not a number. A version is digits separated by " +
+                            "'.' or '_', and nothing else."
                     )
                 }
-                part.toLongOrNull() ?: throw MigrationException(
-                    MigrationExceptionReason.INVALID_MIGRATION,
-                    "$origin: \"$part\" in the version \"$text\" is too large to be a version part."
+                part.toLongOrNull() ?: throw invalidMigration(
+                    origin,
+                    "\"$part\" in the version \"$text\" is too large to be a version part."
                 )
             }
 
@@ -101,3 +98,7 @@ class MigrationVersion private constructor(
         }
     }
 }
+
+/** How a migration is named in logs and messages: `2.1 add indexes`, or `R rebuild views` for a repeatable one. */
+internal fun labelOf(version: MigrationVersion?, description: String): String =
+    "${version?.canonical ?: "R"} $description"

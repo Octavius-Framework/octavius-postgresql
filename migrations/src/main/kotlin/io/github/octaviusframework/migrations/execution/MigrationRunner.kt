@@ -9,6 +9,7 @@ import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.OctaviusMigration
 import io.github.octaviusframework.migrations.discovery.DiscoveredMigration
 import io.github.octaviusframework.migrations.discovery.label
+import io.github.octaviusframework.migrations.discovery.lineOf
 import io.github.octaviusframework.migrations.history.MigrationHistory
 import io.github.octaviusframework.migrations.history.MigrationState
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -168,15 +169,6 @@ internal class MigrationRunner(private val history: MigrationHistory) {
                 "before this one are applied and stay applied.$where",
             cause = cause
         )
-    }
-
-    /** Which line of the file an offset falls on, counting from one - a position somebody can navigate to. */
-    private fun lineOf(content: String, offset: Int): Int {
-        var line = 1
-        for (i in 0 until minOf(offset, content.length)) {
-            if (content[i] == '\n') line++
-        }
-        return line
     }
 
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
