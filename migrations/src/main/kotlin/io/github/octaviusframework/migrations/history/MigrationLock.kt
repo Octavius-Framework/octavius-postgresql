@@ -29,16 +29,16 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
      * still going, or a session somewhere is holding the lock and not moving.
      */
     fun <T> withLock(session: OctaviusSessionOperations, block: () -> T): T {
-        val previousTimeout = acquire(session)
+        acquire(session)
         try {
             return block()
         } finally {
-            release(session, previousTimeout)
+            release(session)
         }
     }
 
-    /** @return the session's previous `lock_timeout`, to be put back afterwards. */
-    private fun acquire(session: OctaviusSessionOperations): String {
+    /** Waits for the lock under [timeout], with the session's own `lock_timeout` put back once the wait is over. */
+    private fun acquire(session: OctaviusSessionOperations) {
         val previousTimeout = session.createNativeQuery("SHOW lock_timeout").fetchFieldStrict<String>()
 
         session.createNativeQuery("SET lock_timeout = '${timeout.inWholeMilliseconds}ms'").execute()
@@ -49,7 +49,6 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
             session.createNativeQuery("SELECT pg_advisory_lock($NAMESPACE, $key)").execute(ignoreRows = true)
         } catch (e: ConcurrencyException) {
             if (e.reason != ConcurrencyExceptionReason.LOCK_NOT_AVAILABLE) throw e
-            restoreTimeout(session, previousTimeout)
             throw MigrationException(
                 MigrationExceptionReason.LOCK_NOT_ACQUIRED,
                 "Waited $timeout for the migration lock and did not get it. Another migrator is still " +
@@ -57,15 +56,13 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
                     "locktype = 'advisory' and objid = $key, says which backend has it.",
                 cause = e
             )
-        } catch (e: Throwable) {
+        } finally {
+            // Before the block, so the migrations wait for their own locks as the session would.
             restoreTimeout(session, previousTimeout)
-            throw e
         }
-
-        return previousTimeout
     }
 
-    private fun release(session: OctaviusSessionOperations, previousTimeout: String) {
+    private fun release(session: OctaviusSessionOperations) {
         try {
             session.createNativeQuery("SELECT pg_advisory_unlock($NAMESPACE, $key)").execute(ignoreRows = true)
         } catch (e: Exception) {
@@ -73,7 +70,6 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
             // raising here would replace whatever the run was already failing with.
             logger.warn(e) { "Could not release the migration lock ($NAMESPACE, $key)" }
         }
-        restoreTimeout(session, previousTimeout)
     }
 
     private fun restoreTimeout(session: OctaviusSessionOperations, previousTimeout: String) {

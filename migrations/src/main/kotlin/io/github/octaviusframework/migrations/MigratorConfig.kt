@@ -27,7 +27,8 @@ import kotlin.time.Duration.Companion.seconds
  * keep separate histories in one database - and then they hold separate locks too, the lock key being
  * derived from this name.
  * @property lockTimeout How long to wait for the migration lock before giving up. A second instance starting
- * alongside the first waits for it rather than failing; this bounds the wait.
+ * alongside the first waits for it rather than failing; this bounds the wait, and only the wait: the
+ * migrations run under the session's own `lock_timeout`.
  * @property outOfOrder Whether to apply a migration whose version is below one already applied. Off by
  * default, because the usual cause is a branch merged late and the usual consequence is two databases
  * that ran the same migrations in different orders.

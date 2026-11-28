@@ -17,6 +17,15 @@
   They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed
   `@name` in the SQL sent, and `SqlScript.split` took the rest of the script for the comment.
 
+### Migrations
+
+#### Fixed
+
+- `lockTimeout` bounds only the wait for the migration lock. The migrations ran under it too, so under the default
+  30 seconds an `ALTER TABLE` behind a busy table gave up after 30 seconds rather than waiting as the session's own
+  `lock_timeout` says, and a short `lockTimeout` cut every migration's lock waits as short. The session's value is
+  now put back as soon as the lock is taken.
+
 ## Version 2.13.0 (v2.13.0) (2026-11-28)
 
 ### Project
