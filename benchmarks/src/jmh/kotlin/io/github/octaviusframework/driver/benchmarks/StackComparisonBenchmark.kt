@@ -27,8 +27,8 @@ data class StackSenator(val id: Int, val cognomen: String)
  *
  * What makes that bearable rather than fatal is that the driver half is already measured on its own:
  * [the performance page](../../../../../../../../../docs/driver/performance.md) puts Octavius against `pgjdbc`
- * across several shapes, from a tie on object mapping to 28% behind on arrays. A reader who wants to know how
- * much of a gap here is the driver underneath can look it up rather than guess.
+ * across several shapes of reading and writing. A reader who wants to know how much of a gap here is the driver
+ * underneath can look it up rather than guess.
  *
  * ## The same bargain, three ways
  *

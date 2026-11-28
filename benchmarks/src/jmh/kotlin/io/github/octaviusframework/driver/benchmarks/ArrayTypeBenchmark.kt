@@ -68,8 +68,9 @@ open class ArrayTypeBenchmark {
     @Benchmark
     fun octavius_arrays(): Int {
         var count = 0
-        val rows = octaviusQuery.fetchRows()
-        for (row in rows) {
+        // One pass as the rows arrive, as in SimpleTypeBenchmark: fetchRows would keep all 10 000 decoded Rows,
+        // arrays and all, to walk them again.
+        octaviusQuery.forEachRow(fetchSize = 0) { row ->
             val intArray = row.get<List<Int>>(0)
             val textArray = row.get<List<String>>(1)
             count += intArray.size + textArray.size
