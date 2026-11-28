@@ -34,6 +34,7 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
+import kotlin.concurrent.withLock
 
 /**
  * One socket to the server, reading and writing protocol messages.
@@ -62,6 +63,16 @@ internal class PgStream(
         private const val WRITE_FAILURE_READ_TIMEOUT_MS = 1000
     }
     val lock = ReentrantLock()
+
+    /** Guards [configuredTimeout] and [temporaryTimeout] together with the socket's timeout, which follows them. */
+    private val timeoutLock = ReentrantLock()
+
+    /** The read timeout [networkTimeout] holds, which every temporary one returns to. */
+    private var configuredTimeout = 0
+
+    /** The read timeout in force instead of [configuredTimeout] while [withReadTimeout] runs, or `null`. */
+    private var temporaryTimeout: Int? = null
+
     private var socket: Socket = Socket()
     var inputStream: PgInputStream
     var outputStream: PgOutputStream
@@ -142,6 +153,7 @@ internal class PgStream(
         val connectTimeoutMs = if (loginTimeoutSecs > 0) loginTimeoutSecs * 1000 else 10000
         socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
         socket.soTimeout = connectTimeoutMs
+        configuredTimeout = connectTimeoutMs
         socket.tcpNoDelay = true
         inputStream = PgInputStream(socket.getInputStream())
         outputStream = PgOutputStream(socket.getOutputStream())
@@ -176,22 +188,53 @@ internal class PgStream(
     /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
     var startupComplete: Boolean = false
 
-    /** The socket's read timeout in milliseconds, `0` for none. A dead socket raises a [NetworkException]. */
+    /**
+     * The read timeout in milliseconds, `0` for none: the one set here, whatever [withReadTimeout] has in force for a
+     * while. Set during one, it applies once that one ends. A dead socket raises a [NetworkException].
+     */
     var networkTimeout: Int
-        get() = try {
-            socket.soTimeout
+        get() = timeoutLock.withLock { configuredTimeout }
+        set(value) = timeoutLock.withLock {
+            if (temporaryTimeout == null) applyTimeout(value)
+            configuredTimeout = value
+        }
+
+    /**
+     * Runs [block] under the read timeout [ms], then returns the socket to [networkTimeout] as it stands by then, so
+     * a timeout set meanwhile from another thread is not lost.
+     */
+    fun <T> withReadTimeout(ms: Int, block: () -> T): T {
+        timeoutLock.withLock {
+            applyTimeout(ms)
+            temporaryTimeout = ms
+        }
+        val result = try {
+            block()
+        } catch (t: Throwable) {
+            try {
+                endTemporaryTimeout()
+            } catch (restore: Exception) {
+                t.addSuppressed(restore)
+            }
+            throw t
+        }
+        endTemporaryTimeout()
+        return result
+    }
+
+    private fun endTemporaryTimeout() = timeoutLock.withLock {
+        temporaryTimeout = null
+        applyTimeout(configuredTimeout)
+    }
+
+    private fun applyTimeout(ms: Int) {
+        try {
+            socket.soTimeout = ms
         } catch (e: SocketException) {
             isBroken = true
             throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
         }
-        set(value) {
-            try {
-                socket.soTimeout = value
-            } catch (e: SocketException) {
-                isBroken = true
-                throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
-            }
-        }
+    }
     private val _notifications = MutableSharedFlow<PgNotification>(
         extraBufferCapacity = notificationBufferCapacity,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
@@ -254,9 +297,13 @@ internal class PgStream(
         return receiveMessageInternal(isPolling = false)!!
     }
 
-    /** The next message, or `null` if none starts within the read timeout. */
-    fun pollMessage(): BackendMessage? {
-        return receiveMessageInternal(isPolling = true)
+    /**
+     * The next message, or `null` if none starts within [startWithinMs], or within [networkTimeout] for `0`. Only
+     * the wait for its first byte is bounded so; the rest is read under [networkTimeout], so a large message that
+     * arrives slowly is not cut off.
+     */
+    fun pollMessage(startWithinMs: Int): BackendMessage? {
+        return receiveMessageInternal(isPolling = true, startWithinMs = startWithinMs)
     }
 
     /**
@@ -286,14 +333,25 @@ internal class PgStream(
      *
      * @param isPolling Returns `null` on a read timeout before the message starts.
      * @param pendingOnly Returns `null` rather than wait for a message that has not started.
+     * @param startWithinMs Where positive, the read timeout while waiting for a message to start; the rest of it is
+     *   read under [networkTimeout].
      */
-    private fun receiveMessageInternal(isPolling: Boolean = false, pendingOnly: Boolean = false): BackendMessage? {
+    private fun receiveMessageInternal(
+        isPolling: Boolean = false,
+        pendingOnly: Boolean = false,
+        startWithinMs: Int = 0
+    ): BackendMessage? {
         var readingTag = true
         try {
             while (true) {
                 if (pendingOnly && !inputStream.hasPending()) return null
                 readingTag = true
-                val tag = inputStream.readByte().toInt().toChar()
+                val tagByte = if (startWithinMs > 0) {
+                    withReadTimeout(startWithinMs) { inputStream.readByte() }
+                } else {
+                    inputStream.readByte()
+                }
+                val tag = tagByte.toInt().toChar()
                 readingTag = false
                 val length = inputStream.readInt()
                 val payloadLength = length - 4

@@ -21,6 +21,11 @@
   as itself. Microseconds counted from 1970 no longer fit in a `Long` there, so such a value read back wrapped to
   around 290 000 BC, and writing one failed with `CodecException(ENCODING)` though the server takes it.
 
+- A `networkTimeout` set while `isValid()` probes or a polling listener loop waits is the one the connection keeps
+  afterwards, and reading it meanwhile gives that value rather than the probe's or the loop's own wait. Both put back
+  the value they had found when they began, so one set from another thread in between was lost, and the loop's tick
+  stood in for the session's timeout for as long as it ran.
+
 ### Migrations
 
 #### Fixed

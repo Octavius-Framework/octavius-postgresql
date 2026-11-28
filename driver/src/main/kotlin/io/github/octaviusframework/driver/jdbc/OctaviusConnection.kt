@@ -118,21 +118,15 @@ internal class OctaviusConnection(
 
         // Under the exchange lock, so the swapped timeout never shortens a query running on another thread.
         stream.lock.withLock {
-            val originalTimeout = try {
-                stream.networkTimeout
-            } catch (e: NetworkException) {
-                logger.debug(e) { "$pid Could not read the network timeout; reporting the connection as invalid" }
-                return@withLock false
-            }
+            val configuredTimeout = stream.networkTimeout
             // Seconds, 0 for none; widened first so a large value saturates instead of overflowing.
             val requested = (timeout.toLong() * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             // Only ever tightened: isValid(0) must not leave the probe hanging on a dead socket.
-            val tightens = requested != 0 && (originalTimeout == 0 || requested < originalTimeout)
+            val tightens = requested != 0 && (configuredTimeout == 0 || requested < configuredTimeout)
 
             try {
-                if (tightens) stream.networkTimeout = requested
                 // A probe, so it opens nothing: a health check must not begin the transaction a BEGIN is waiting for.
-                queryExecutor.control("")
+                if (tightens) stream.withReadTimeout(requested) { queryExecutor.control("") } else queryExecutor.control("")
                 true
             } catch (e: InvalidOperationException) {
                 // Called from inside this thread's own exchange: a caller bug, not a dead connection.
@@ -140,14 +134,6 @@ internal class OctaviusConnection(
             } catch (e: Exception) {
                 logger.debug(e) { "$pid Validation probe failed; reporting the connection as invalid" }
                 false
-            } finally {
-                if (tightens) {
-                    try {
-                        stream.networkTimeout = originalTimeout
-                    } catch (e: Exception) {
-                        logger.debug(e) { "$pid Failed to restore network timeout after validation" }
-                    }
-                }
             }
         }
     }
