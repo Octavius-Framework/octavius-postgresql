@@ -1,3 +1,13 @@
+## Version 2.13.1 (v2.13.1)
+
+### Driver
+
+#### Fixed
+
+- The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.
+  They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed
+  `@name` in the SQL sent, and `SqlScript.split` took the rest of the script for the comment.
+
 ## Version 2.13.0 (v2.13.0) (2026-11-28)
 
 ### Project

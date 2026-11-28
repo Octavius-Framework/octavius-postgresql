@@ -32,6 +32,13 @@ class SqlParameterParserTest {
     }
 
     @Test
+    fun `a parameter after a line comment ended by a lone carriage return is found`() {
+        val parsed = SqlParameterParser.parse("SELECT * FROM senators -- by id\rWHERE id = @id")
+        assertEquals("SELECT * FROM senators -- by id\rWHERE id = $1", parsed.transformedSql)
+        assertEquals(listOf("id"), parsed.paramNames)
+    }
+
+    @Test
     fun `an at sign inside a dollar-quoted string is not a parameter`() {
         val sql = $$$"SELECT $$@notParam$$, $tag$@notParam2$tag$ WHERE id = @id"
         val parsed = SqlParameterParser.parse(sql)
