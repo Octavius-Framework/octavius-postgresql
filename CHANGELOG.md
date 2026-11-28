@@ -1,6 +1,15 @@
-## Version 2.13.1 (v2.13.1)
+## Version 2.14.0 (v2.14.0)
 
 ### Driver
+
+#### Changed
+
+- **[BREAKING]** A SCRAM login computes no more than `scramMaxIterations` iterations, a new property defaulting to
+  100 000, and refuses a server asking for more with `WITHHELD_CREDENTIALS` before anything is computed or sent. The
+  count is the server's to name and PBKDF2 runs on the connecting thread, where `loginTimeout` does not stop it, so a
+  hostile server, or anything posing as one, could hold a thread, or every thread of a pool, for as long as it liked.
+  pgjdbc fixed the same as CVE-2026-42198. A role whose password was stored under a `scram_iterations` above 100 000
+  needs the property raised.
 
 #### Fixed
 

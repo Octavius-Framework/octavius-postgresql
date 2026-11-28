@@ -246,6 +246,7 @@ The first connection to a database also loads its type catalog; see
 | SCRAM-SHA-256-PLUS                                               | Connected, bound to the TLS channel.                                                       |
 | SCRAM-SHA-256-PLUS, its certificate signed with Ed25519 or Ed448 | `InitializationException(UNSUPPORTED_MECHANISM)`; see [Channel binding](#channel-binding). |
 | SCRAM-SHA-256                                                    | Connected.                                                                                 |
+| SCRAM over more iterations than `scramMaxIterations`             | `InitializationException(WITHHELD_CREDENTIALS)`; nothing is computed or sent.              |
 | Nothing — `trust`, `cert`                                        | Connected.                                                                                 |
 | A cleartext password, over TLS                                   | Connected; the password goes out as it is, inside TLS.                                     |
 | A cleartext password, in plaintext                               | `InitializationException(WITHHELD_CREDENTIALS)`                                            |
@@ -261,6 +262,11 @@ JVM, because no cleartext login can be bound to the channel.
 
 MD5 is asked for only for a role whose password is still stored as an MD5 hash. `ALTER ROLE … PASSWORD …` stores it
 again as SCRAM, PostgreSQL 18's default, and the server then asks for SCRAM.
+
+How many iterations a SCRAM login costs is the server's to name, and the driver computes them on the connecting
+thread, where `loginTimeout` does not stop it. So it computes no more than `scramMaxIterations`, 100 000 unless set.
+PostgreSQL stores a password with 4096 iterations, or with what `scram_iterations` said when the password was set; a
+role stored with more than the limit needs `scramMaxIterations` raised to match.
 
 ### Channel binding
 
@@ -525,11 +531,12 @@ does not know is not refused, since that is what a [startup parameter](#startup-
 | `applicationName` (or `application_name`)        | `Octavius Driver` | Name this connection reports to the server, shown in `pg_stat_activity`.                               |
 | `oauthTokenProviderClassName`                    | none              | Fully-qualified class name of an `OAuthTokenProvider`; see [OAuth](#oauth).                            |
 | `oauthTokenProvider`                             | none              | An `OAuthTokenProvider` already built, used in place of the class name. Only code can set it.          |
+| `scramMaxIterations`                             | `100000`          | Most iterations a SCRAM login computes; a server asking for more is refused.                           |
 
 No property selects an authentication method: the server names it and
 [the driver either answers or refuses](#authentication-is-scram-sha-256-or-a-password-or-token-inside-tls). What you
 choose is whether it must be [bound to the TLS channel](#channel-binding), with `channelBinding` in the SSL table below,
-and, for OAuth, where the token comes from.
+how many iterations a SCRAM login may cost, and, for OAuth, where the token comes from.
 
 ### Network and limits
 

@@ -17,6 +17,7 @@ import java.net.ServerSocket
 import java.util.Base64
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -38,6 +39,11 @@ class ScramServerTest {
         private val serverSocket = ServerSocket(0)
         val port: Int = serverSocket.localPort
 
+        /** Whether the client's final message, the one carrying the proof, arrived. Settled once [close] returns. */
+        @Volatile
+        var proofReceived = false
+            private set
+
         private val worker = thread(isDaemon = true) {
             try {
                 serverSocket.accept().use { socket ->
@@ -57,8 +63,10 @@ class ScramServerTest {
                     output.write(message('R') { writeInt(11); write(serverFirst(clientNonce).toByteArray()) })
                     output.flush()
 
-                    input.readByte()
+                    // A SASLResponse, or the Terminate of a client that gave up.
+                    val type = input.readByte().toInt().toChar()
                     input.skipNBytes(input.readInt() - 4L)
+                    proofReceived = type == 'p'
 
                     val signature = Base64.getEncoder().encodeToString(ByteArray(32))
                     output.write(message('R') { writeInt(12); write("v=$signature".toByteArray()) })
@@ -78,14 +86,17 @@ class ScramServerTest {
         }
     }
 
-    private fun loginRefusedBy(server: ImpostorServer): InitializationException =
+    private fun loginRefusedBy(
+        server: ImpostorServer,
+        maxIterations: Int = ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS
+    ): InitializationException =
         PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
             stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
             stream.flush()
 
             assertThrows<InitializationException> {
                 Authenticator.authenticate(
-                    stream, "1234", ChannelBinding.PREFER, null,
+                    stream, "1234", ChannelBinding.PREFER, maxIterations, null,
                     OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
                 )
             }
@@ -105,6 +116,26 @@ class ScramServerTest {
 
         assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason)
         assertTrue(ex.details!!.contains("Iteration count"), ex.details)
+    }
+
+    @Test
+    fun `withholds the proof from a server asking for more iterations than scramMaxIterations`() {
+        val server = ImpostorServer { "r=${it}impostor,s=$SALT,i=100001" }
+        val ex = server.use { loginRefusedBy(it) }
+
+        assertEquals(InitializationExceptionReason.WITHHELD_CREDENTIALS, ex.reason)
+        assertTrue(ex.details!!.contains("scramMaxIterations"), ex.details)
+        assertFalse(server.proofReceived)
+    }
+
+    @Test
+    fun `computes the proof over as many iterations as scramMaxIterations allows`() {
+        val server = ImpostorServer { "r=${it}impostor,s=$SALT,i=100001" }
+        val ex = server.use { loginRefusedBy(it, maxIterations = 100_001) }
+
+        // At the limit, the exchange runs on to the impostor's signature.
+        assertEquals(InitializationExceptionReason.SERVER_REJECTED_CREDENTIALS, ex.reason)
+        assertTrue(server.proofReceived)
     }
 
     @Test

@@ -4,6 +4,7 @@ import io.github.octaviusframework.driver.ScriptedServer
 import io.github.octaviusframework.driver.auth.Authenticator
 import io.github.octaviusframework.driver.auth.ChannelBinding
 import io.github.octaviusframework.driver.auth.OAuthTokenRequest
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.backendKey
 import io.github.octaviusframework.driver.exception.InitializationException
@@ -36,7 +37,8 @@ class ProtocolNegotiationTest {
                 stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
                 stream.flush()
                 Authenticator.authenticate(
-                    stream, null, ChannelBinding.PREFER, null,
+                    stream, null, ChannelBinding.PREFER,
+                    ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
                     OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
                 )
                 check(stream, server)
@@ -87,7 +89,8 @@ class ProtocolNegotiationTest {
                     stream.flush()
                     assertThrows<InitializationException> {
                         Authenticator.authenticate(
-                            stream, null, ChannelBinding.PREFER, null,
+                            stream, null, ChannelBinding.PREFER,
+                            ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
                             OAuthTokenRequest("localhost", server.port, "postgres", "postgres")
                         )
                     }

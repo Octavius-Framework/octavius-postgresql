@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.initialization
 
 import io.github.octaviusframework.driver.auth.Authenticator
 import io.github.octaviusframework.driver.auth.ChannelBinding
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.auth.OAuthTokenProvider
 import io.github.octaviusframework.driver.auth.OAuthTokenRequest
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
@@ -203,6 +204,7 @@ internal object OctaviusConnectionFactory {
                 stream,
                 properties.password,
                 properties.channelBinding ?: ChannelBinding.PREFER,
+                properties.scramMaxIterations ?: ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS,
                 tokenProvider,
                 OAuthTokenRequest(server.host, server.port, user, databaseName)
             )

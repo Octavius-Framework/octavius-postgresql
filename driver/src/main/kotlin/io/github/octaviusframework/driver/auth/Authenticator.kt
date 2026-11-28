@@ -24,6 +24,7 @@ internal object Authenticator {
         stream: PgStream,
         password: String?,
         channelBinding: ChannelBinding,
+        scramMaxIterations: Int,
         tokenProvider: OAuthTokenProvider?,
         tokenRequest: OAuthTokenRequest
     ) {
@@ -51,7 +52,7 @@ internal object Authenticator {
                     OAuthBearerAuthenticator.authenticate(stream, tokenProvider, tokenRequest, channelBinding)
                 } else {
                     boundToChannel = ScramSha256Authenticator.authenticate(
-                        stream, password, msg.mechanisms, channelBinding
+                        stream, password, msg.mechanisms, channelBinding, scramMaxIterations
                     )
                 }
 

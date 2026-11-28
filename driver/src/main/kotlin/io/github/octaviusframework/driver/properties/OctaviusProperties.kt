@@ -120,6 +120,12 @@ class OctaviusProperties {
     var channelBinding: ChannelBinding? = null
 
     /**
+     * The most PBKDF2 iterations a SCRAM login computes. A server asking for more is refused before anything is
+     * computed or sent. Defaults to `100000`.
+     */
+    var scramMaxIterations: Int? = null
+
+    /**
      * The [OAuthTokenProvider] asked for a token where the server logs in with OAuth, shared by every connection
      * opened with these properties. Wins over [oauthTokenProviderClassName]. Only code can set it: [setProperty] does
      * not reach it and [toUrl] leaves it out.
@@ -171,6 +177,7 @@ class OctaviusProperties {
             "sslkey" -> sslKey = value
             "sslpassword" -> sslPassword = value
             "channelbinding", "channel_binding" -> channelBinding = ChannelBinding.of(value)
+            "scrammaxiterations" -> scramMaxIterations = intValue(key, value)
             "oauthtokenproviderclassname" -> oauthTokenProviderClassName = value
             else -> additionalProperties[key] = value
         }
@@ -218,6 +225,7 @@ class OctaviusProperties {
         other.sslKey?.let { sslKey = it }
         other.sslPassword?.let { sslPassword = it }
         other.channelBinding?.let { channelBinding = it }
+        other.scramMaxIterations?.let { scramMaxIterations = it }
         other.oauthTokenProvider?.let { oauthTokenProvider = it }
         other.oauthTokenProviderClassName?.let { oauthTokenProviderClassName = it }
         additionalProperties.putAll(other.additionalProperties)
@@ -343,6 +351,7 @@ class OctaviusProperties {
         sslCert?.let { queryParams["sslcert"] = it }
         sslKey?.let { queryParams["sslkey"] = it }
         channelBinding?.let { queryParams["channelBinding"] = it.value }
+        scramMaxIterations?.let { queryParams["scramMaxIterations"] = it.toString() }
         oauthTokenProviderClassName?.let { queryParams["oauthTokenProviderClassName"] = it }
 
         queryParams.putAll(additionalProperties)
