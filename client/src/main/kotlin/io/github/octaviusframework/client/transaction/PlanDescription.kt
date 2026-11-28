@@ -33,8 +33,7 @@ private fun describeParameter(value: Any?, stepIndices: Map<StepHandle<*>, Int>)
 internal fun describePlan(entries: List<TransactionPlan.PlannedStep>): String {
     if (entries.isEmpty()) return "TransactionPlan, no steps"
 
-    val stepIndices = HashMap<StepHandle<*>, Int>(entries.size)
-    entries.forEachIndexed { index, step -> stepIndices[step.handle] = index }
+    val indices = stepIndices(entries)
 
     return buildString {
         appendLine("TransactionPlan, ${entries.size} ${if (entries.size == 1) "step" else "steps"}")
@@ -47,7 +46,7 @@ internal fun describePlan(entries: List<TransactionPlan.PlannedStep>): String {
             // Padded to the longest name so the arrows line up and the sources read as a column.
             val width = step.params.keys.maxOfOrNull { it.length } ?: 0
             for ((name, value) in step.params) {
-                appendLine("  @${name.padEnd(width)} <- ${describeParameter(value, stepIndices)}")
+                appendLine("  @${name.padEnd(width)} <- ${describeParameter(value, indices)}")
             }
         }
     }.trimEnd()
