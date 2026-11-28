@@ -17,6 +17,10 @@
   They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed
   `@name` in the SQL sent, and `SqlScript.split` took the rest of the script for the comment.
 
+- A `timestamptz` or `timestamp` from the last thirty years PostgreSQL keeps, 294247 to 294276 AD, reads and writes
+  as itself. Microseconds counted from 1970 no longer fit in a `Long` there, so such a value read back wrapped to
+  around 290 000 BC, and writing one failed with `CodecException(ENCODING)` though the server takes it.
+
 ### Migrations
 
 #### Fixed

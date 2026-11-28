@@ -6,6 +6,8 @@ import io.github.octaviusframework.type.datetime.DISTANT_FUTURE
 import io.github.octaviusframework.type.datetime.DISTANT_PAST
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toKotlinLocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -35,6 +37,27 @@ class DateTimeTest : AbstractIntegrationTest() {
             .fetchRowStrict(Instant.DISTANT_FUTURE, Instant.DISTANT_PAST)
         assertEquals(Instant.DISTANT_FUTURE, instantResult.get(0))
         assertEquals(Instant.DISTANT_PAST, instantResult.get(1))
+        session.close()
+    }
+
+    @Test
+    fun `the last moment PostgreSQL keeps reads and writes as itself`() {
+        val session = openSession()
+        session.createNativeQuery("SET TimeZone = 'UTC'").execute()
+
+        // Past 294247 AD, where microseconds counted from 1970 no longer fit in a Long.
+        val idusLast = LocalDateTime(294276, 12, 31, 23, 59, 59, 999_999_000)
+        val instant = idusLast.toInstant(TimeZone.UTC)
+
+        val read = session.createNativeQuery(
+            "SELECT '294276-12-31 23:59:59.999999+00'::timestamptz, '294276-12-31 23:59:59.999999'::timestamp"
+        ).fetchRowStrict()
+        assertEquals(instant, read.get(0))
+        assertEquals(idusLast, read.get(1))
+
+        val written = session.createNativeQuery("SELECT $1::text, $2::text").fetchRowStrict(instant, idusLast)
+        assertEquals("294276-12-31 23:59:59.999999+00", written.get(0))
+        assertEquals("294276-12-31 23:59:59.999999", written.get(1))
         session.close()
     }
 
