@@ -128,6 +128,20 @@ internal class QueryExecutor(
         return refusal
     }
 
+    /**
+     * Raises what went wrong in an exchange, its cause first: a refused `BEGIN`, of which the statement's own error
+     * is only the failed transaction refusing it, then the server's error, then the driver's.
+     */
+    private fun raiseFailure(
+        beginRefusal: ErrorOrNoticeMessage?,
+        errorResponse: ErrorOrNoticeMessage?,
+        executionError: OctaviusException?
+    ) {
+        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
+        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
+        if (executionError != null) throw executionError
+    }
+
     /** Sends the waiting `BEGIN` now and reads its answer, for a `COPY`, which starts outside an exchange. */
     fun beginWaitingTransactionNow() = exchange {
         val messages = sendWaitingBegin()
@@ -175,13 +189,7 @@ internal class QueryExecutor(
             }
         }
 
-        // Ahead of the statement's own error, which is only the failed transaction refusing it.
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "done" }
     }
@@ -239,24 +247,7 @@ internal class QueryExecutor(
             val msg = stream.receiveMessage()
             when (msg) {
                 is ParseCompleteMessage, is BindCompleteMessage, is NoDataMessage -> { /* Expected */ }
-                is CommandCompleteMessage -> {
-                    // tag format is e.g., "INSERT 0 1", "UPDATE 5", "DELETE 2"
-                    val tag = msg.tag
-                    val lastSpace = tag.lastIndexOf(' ')
-                    if (lastSpace != -1) {
-                        var parsed = 0L
-                        for (i in lastSpace + 1 until tag.length) {
-                            val c = tag[i]
-                            if (c in '0'..'9') {
-                                parsed = parsed * 10 + (c - '0')
-                            } else {
-                                parsed = 0L
-                                break
-                            }
-                        }
-                        rowsAffected = parsed
-                    }
-                }
+                is CommandCompleteMessage -> rowsAffected = msg.rowCount
                 is DataRowMessage, is RowDescriptionMessage -> {
                     if (errorResponse == null && executionError == null) {
                         executionError = InvalidOperationException(
@@ -272,13 +263,7 @@ internal class QueryExecutor(
             }
         }
 
-        // Ahead of the statement's own error, which is only the failed transaction refusing it.
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         // A val: the trace lambda capturing the var would box it on every statement, tracing or not.
         val affected = rowsAffected
@@ -369,12 +354,7 @@ internal class QueryExecutor(
             }
         }
         
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "${rows.size} rows" }
         return rows
@@ -488,9 +468,7 @@ internal class QueryExecutor(
                 }
             }
 
-            if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-            if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
-            if (executionError != null) throw executionError
+            raiseFailure(beginRefusal, errorResponse, executionError)
 
             // A val, as in executeUpdate().
             val streamed = rowCount

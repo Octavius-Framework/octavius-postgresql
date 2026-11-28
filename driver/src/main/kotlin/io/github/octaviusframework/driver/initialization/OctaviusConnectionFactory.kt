@@ -183,8 +183,7 @@ internal object OctaviusConnectionFactory {
             return Attempt.Unreachable(Failure(where, InitializationException(InitializationExceptionReason.CONNECTION_ERROR, e.message, e)))
         }
 
-        // Whatever fails from here drops the socket, or a pool retrying a bad password leaks one per attempt.
-        // Dropped rather than closed: a failed login has no session to send Terminate for.
+        // Whatever fails from here ends the stream, or a pool retrying a bad password leaks a socket per attempt.
         try {
             SslNegotiator.negotiate(stream, server.host, server.port, sslConfiguration)
 
@@ -214,18 +213,9 @@ internal object OctaviusConnectionFactory {
 
             // Without it the version would be guessed, and a server older than 18 let in.
             val serverVersion = stream.parameters["server_version"]
-            if (serverVersion == null) {
-                stream.close()
-                throw InitializationException(
-                    InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                    "The server did not report server_version at login, and PostgreSQL 18 or higher is required. " +
-                        "PostgreSQL reports it on every connection, so something in between is not passing it on - " +
-                        "a connection pooler or a proxy, most likely."
-                )
-            }
+            if (serverVersion == null) throw notReported("server_version", "and PostgreSQL 18 or higher is required")
             val majorVersion = serverVersion.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
             if (majorVersion < 18) {
-                stream.close()
                 throw InitializationException(
                     InitializationExceptionReason.UNSUPPORTED_SERVER_VERSION,
                     "Octavius Driver requires PostgreSQL database version 18 or higher. Received version: $serverVersion"
@@ -233,15 +223,7 @@ internal object OctaviusConnectionFactory {
             }
 
             // Type names resolve against the search path the server reports; without it they would be guessed.
-            if (stream.parameters["search_path"] == null) {
-                stream.close()
-                throw InitializationException(
-                    InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                    "The server did not report search_path at login. PostgreSQL 18 reports it on every " +
-                        "connection, so something in between is not passing it on - a connection pooler or a " +
-                        "proxy, most likely."
-                )
-            }
+            if (stream.parameters["search_path"] == null) throw notReported("search_path")
 
             mismatch(stream, wanted, target)?.let { reason ->
                 stream.close()
@@ -279,7 +261,8 @@ internal object OctaviusConnectionFactory {
             }
             return Attempt.Connected(connection)
         } catch (e: Throwable) {
-            stream.dropSocket()
+            // Past login there is a session to send Terminate for; before it, only a socket to drop.
+            if (stream.startupComplete) stream.close() else stream.dropSocket()
             if (e.timedOut()) return Attempt.Unreachable(Failure(where, e))
             if ((e as? OctaviusException)?.sqlState == CANNOT_CONNECT_NOW) return Attempt.Unsuitable(Failure(where, e))
             throw e
@@ -311,17 +294,20 @@ internal object OctaviusConnectionFactory {
      */
     private fun reported(stream: PgStream, name: String, target: TargetSessionAttrs): Boolean {
         val value = stream.parameters[name]
-        if (value == null) {
-            stream.close()
-            throw InitializationException(
-                InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                "The server did not report $name at login, and target_session_attrs=${target.value} is decided by it. " +
-                    "PostgreSQL 18 reports it on every connection, so something in between is not passing it on - " +
-                    "a connection pooler or a proxy, most likely."
-            )
-        }
+            ?: throw notReported(name, "and target_session_attrs=${target.value} is decided by it")
         return value == "on"
     }
+
+    /**
+     * The refusal of a login whose server did not report [name], which PostgreSQL 18 reports on every connection.
+     * [why] says what the driver needs it for, where the name alone does not.
+     */
+    private fun notReported(name: String, why: String? = null) = InitializationException(
+        InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
+        "The server did not report $name at login" + (why?.let { ", $it" } ?: "") + ". PostgreSQL 18 reports it on " +
+            "every connection, so something in between is not passing it on - a connection pooler or a proxy, " +
+            "most likely."
+    )
 
     /**
      * Why the server [connection] reached is not of the cluster [key]'s type catalog belongs to, or `null`. Asked

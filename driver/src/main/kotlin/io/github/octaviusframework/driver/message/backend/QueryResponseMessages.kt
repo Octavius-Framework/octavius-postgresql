@@ -22,6 +22,23 @@ internal object NoDataMessage : BackendMessage {
 
 /** `CommandComplete`, with the command [tag] such as `UPDATE 5`. */
 internal class CommandCompleteMessage(val tag: String) : BackendMessage {
+    /**
+     * The rows the command touched, the number ending [tag] (`INSERT 0 1`, `UPDATE 5`, `COPY 3`), or `0` for a tag
+     * that ends in none, as `CREATE TABLE` does. Read without allocating, since every `executeUpdate` asks.
+     */
+    val rowCount: Long
+        get() {
+            val lastSpace = tag.lastIndexOf(' ')
+            if (lastSpace == -1) return 0L
+            var parsed = 0L
+            for (i in lastSpace + 1 until tag.length) {
+                val c = tag[i]
+                if (c !in '0'..'9') return 0L
+                parsed = parsed * 10 + (c - '0')
+            }
+            return parsed
+        }
+
     override fun toString(): String = "CommandComplete(tag=$tag)"
 }
 
