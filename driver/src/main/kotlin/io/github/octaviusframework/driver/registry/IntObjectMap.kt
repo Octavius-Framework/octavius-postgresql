@@ -1,7 +1,7 @@
 package io.github.octaviusframework.driver.registry
 
 /** A map from `Int` keys without boxing them, by open addressing. The key `0` marks an empty slot and is refused. */
-internal class IntObjectMap<V> {
+internal class IntObjectMap<V : Any> {
     private var keys: IntArray
     private var _values: Array<Any?>
     private var _size = 0
