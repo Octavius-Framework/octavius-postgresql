@@ -15,6 +15,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import java.sql.*
 import java.util.*
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.withLock
 
 private val logger = KotlinLogging.logger {}
@@ -44,11 +45,11 @@ internal class OctaviusConnection(
     var isClosedFlag: Boolean = false
 
     /**
-     * Whether [close] or [abort] has run. Unlike [isClosedFlag], a broken stream does not set it, so the first
-     * [abort] on one still raises and the pool lets it go.
+     * Whether [close] or [abort] has run, taken by one of them only, so two at once close the stream once. Unlike
+     * [isClosedFlag], a broken stream does not set it, so the first [abort] on one still raises and the pool lets it
+     * go.
      */
-    @Volatile
-    private var closeRequested: Boolean = false
+    private val closeRequested = AtomicBoolean(false)
 
     /**
      * Raises unless this connection is usable. A broken stream latches [isClosedFlag].
@@ -71,8 +72,7 @@ internal class OctaviusConnection(
     }
 
     override fun close() {
-        if (!closeRequested) {
-            closeRequested = true
+        if (closeRequested.compareAndSet(false, true)) {
             isClosedFlag = true
             // Also on a stream that broke: a socket a read timed out on is still open until this closes it.
             stream.close()
@@ -91,8 +91,7 @@ internal class OctaviusConnection(
         )
 
         // Not isClosedFlag, which a broken stream latches too; see closeRequested.
-        if (closeRequested) return@wrapSqlException
-        closeRequested = true
+        if (!closeRequested.compareAndSet(false, true)) return@wrapSqlException
         isClosedFlag = true
 
         logger.debug { "$pid Connection aborted" }
@@ -126,7 +125,11 @@ internal class OctaviusConnection(
 
             try {
                 // A probe, so it opens nothing: a health check must not begin the transaction a BEGIN is waiting for.
-                if (tightens) stream.withReadTimeout(requested) { queryExecutor.control("") } else queryExecutor.control("")
+                if (tightens) {
+                    stream.withReadTimeout(requested) { queryExecutor.control("") }
+                } else {
+                    queryExecutor.control("")
+                }
                 true
             } catch (e: InvalidOperationException) {
                 // Called from inside this thread's own exchange: a caller bug, not a dead connection.

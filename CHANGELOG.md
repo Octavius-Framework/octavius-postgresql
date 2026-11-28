@@ -26,6 +26,11 @@
   the value they had found when they began, so one set from another thread in between was lost, and the loop's tick
   stood in for the session's timeout for as long as it ran.
 
+- `close()` and `abort()` called while another thread is in an exchange on the connection close the socket without
+  first writing Terminate into the buffer that exchange writes into. The two writes could interleave, and the
+  exchange then fail with an `ArrayIndexOutOfBoundsException` rather than a `NetworkException`. Two such calls at
+  once close the connection once.
+
 ### Migrations
 
 #### Fixed

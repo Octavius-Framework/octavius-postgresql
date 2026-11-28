@@ -625,25 +625,25 @@ internal class PgStream(
         }
     }
 
-    /** Sends Terminate, if the socket is open, and closes it. */
+    /**
+     * Closes the socket, sending Terminate first unless another thread is in an exchange. That thread may be writing
+     * into the same buffer, so it gets the closed socket alone, which ends its exchange anyway.
+     */
     override fun close() {
-        if (!socket.isClosed) {
+        if (socket.isClosed) return
+        if (lock.tryLock()) {
             try {
-                // Not through writeMessage, whose failed write reads: an abort runs here while another thread may
-                // be reading.
+                // Not through writeMessage, whose failed write waits to read what the server sent.
                 TerminateMessage().encode(outputStream)
                 outputStream.flush()
             } catch (e: Exception) {
-                // Ignoring errors during close
                 logger.trace(e) { "[PID: $processId] Failed to send Terminate before closing" }
+            } finally {
+                lock.unlock()
             }
-            try {
-                socket.close()
-            } catch (e: Exception) {
-                logger.trace(e) { "[PID: $processId] Failed to close socket" }
-            }
-            logger.debug { "[PID: $processId] Connection to $host:$port closed" }
         }
+        dropSocket()
+        logger.debug { "[PID: $processId] Connection to $host:$port closed" }
     }
 }
 
