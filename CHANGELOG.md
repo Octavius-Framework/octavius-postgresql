@@ -37,6 +37,16 @@
   exchange then fail with an `ArrayIndexOutOfBoundsException` rather than a `NetworkException`. Two such calls at
   once close the connection once.
 
+### pg-model
+
+#### Changed
+
+- **[BREAKING]** The date and time serializers are named after the column whose text they write:
+  `LocalDateAsPgDateSerializer`, `LocalDateTimeAsPgTimestampSerializer`, `InstantAsPgTimestamptzSerializer` and
+  `LocalTimeAsPgTimeSerializer`, where they were `LocalDateWithInfinitySerializer`,
+  `LocalDateTimeWithInfinitySerializer`, `InstantWithInfinitySerializer` and `LocalTimeWithEndOfDaySerializer`. Only
+  code that names one changes; `octaviusSerializersModule` carries them as before.
+
 ### Migrations
 
 #### Fixed
