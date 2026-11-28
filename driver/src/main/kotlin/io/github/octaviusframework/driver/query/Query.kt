@@ -4,14 +4,19 @@ import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterCo
 import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterMapper
 import io.github.octaviusframework.driver.converter.result.mapper.ResultConverter
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.exception.MappingException
+import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.execution.QueryExecutor
 import io.github.octaviusframework.driver.execution.ParameterSerializer
 import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeManager
+import kotlin.reflect.KType
 
 /**
- * What every query shares: converters registered for it alone, and [execute].
+ * What every query shares: converters registered for it alone, [execute], and the row counts its terminals accept.
  *
  * @param T The concrete query, returned for chaining.
  */
@@ -91,6 +96,43 @@ abstract class Query<T : Query<T>> internal constructor(
         withQueryContext(sql, { emptyMap() }) {
             queryExecutor.execute(sql, ignoreRows)
         }
+    }
+
+    //---------------------------------------------------RESULT SIZE----------------------------------------------------
+
+    /** The one result, or `null` for none, of a fetch limited to two so a second one shows. */
+    internal fun <R> atMostOne(results: List<R>): R? {
+        if (results.size > 1) throw InvalidOperationException(
+            InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
+            details = "Expected 0 or 1, got at least 2 rows."
+        )
+        return results.firstOrNull()
+    }
+
+    /** The one result of a fetch limited to two so a second one shows. */
+    internal fun <R> exactlyOne(results: List<R>): R {
+        if (results.isEmpty()) throw InvalidOperationException(
+            InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
+            details = "Expected 1, got 0 rows."
+        )
+        if (results.size > 1) throw InvalidOperationException(
+            InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
+            details = "Expected 1, got at least 2 rows."
+        )
+        return results.first()
+    }
+
+    /** [atMostOne] of first-column values as [targetType], where no row is the same absence as a `NULL`. */
+    internal fun <F> atMostOneField(fields: List<F>, targetType: KType): F {
+        val field = atMostOne(fields)
+        if (fields.isEmpty() && !targetType.isMarkedNullable) throw MappingException(
+            MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
+            details = "No rows returned, and the requested type $targetType is not nullable. " +
+                "Declare it nullable to receive null when nothing matched."
+        )
+        // Empty here means F is nullable, checked just above; a present row already holds an F.
+        @Suppress("UNCHECKED_CAST")
+        return field as F
     }
 }
 

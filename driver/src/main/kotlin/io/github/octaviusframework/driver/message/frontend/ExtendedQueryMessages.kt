@@ -115,16 +115,3 @@ internal class FlushMessage : FrontendMessage {
     }
 }
 
-/** `Close` of the statement (`S`) or portal (`P`) [name]. */
-internal class CloseMessage(private val targetType: Char, private val name: String) : FrontendMessage {
-    override fun encode(out: PgOutputStream) {
-        val nameBytes = utf8(name)
-        val length = 4 + 1 + nameBytes.size + 1
-        out.writeByte('C'.code.toByte())
-        out.writeInt(length)
-        out.writeByte(targetType.code.toByte())
-        out.writeCString(nameBytes)
-    }
-}
-
-
