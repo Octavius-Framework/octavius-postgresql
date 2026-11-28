@@ -78,6 +78,7 @@ internal class PgStream(
     var outputStream: PgOutputStream
     var processId: Int = -1
     var secretKey: ByteArray = ByteArray(0)
+    @Volatile
     var isBroken: Boolean = false
     var maxCachedRowSize: Int = 65536
 

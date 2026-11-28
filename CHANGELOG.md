@@ -11,6 +11,12 @@
   pgjdbc fixed the same as CVE-2026-42198. A role whose password was stored under a `scram_iterations` above 100 000
   needs the property raised.
 
+- **[BREAKING]** Every call on a connection the server ended, or whose stream broke, raises
+  `NetworkException(CONNECTION_ERROR)` with the server's reason in `details`. Only the first one did, and every call
+  after it raised `CONNECTION_CLOSED`, which is now left to a connection closed or aborted on the client. A polling or
+  interruptible listener loop whose connection breaks raises that failure even when another thread asked `isClosed()`
+  in the meantime, where it ended as though the connection had been closed.
+
 #### Fixed
 
 - The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.

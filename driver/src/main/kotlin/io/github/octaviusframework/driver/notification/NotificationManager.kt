@@ -38,7 +38,7 @@ class NotificationManager internal constructor(private val session: OctaviusSess
      * notification.
      */
     suspend fun startPollingListenerLoop(pollTimeoutMs: Int = 500, dispatcher: CoroutineDispatcher? = null) {
-        if (connection.isClosedFlag) return
+        if (connection.closeRequested) return
         refuseOpenTransaction()
 
         withContext(dispatcher ?: OctaviusDispatchers.Virtual) {
@@ -48,11 +48,11 @@ class NotificationManager internal constructor(private val session: OctaviusSess
                 try {
                     logger.debug { "$pid Polling listener loop started (timeout ${pollTimeoutMs}ms)" }
 
-                    while (context.isActive && !connection.isClosedFlag) {
+                    while (context.isActive && !connection.closeRequested) {
                         try {
                             connection.stream.pollMessage(pollTimeoutMs)
                         } catch (e: NetworkException) {
-                            if (connection.isClosedFlag || !context.isActive) {
+                            if (connection.closeRequested || !context.isActive) {
                                 // Connection closed explicitly or coroutine cancelled
                                 break
                             } else {
@@ -76,7 +76,7 @@ class NotificationManager internal constructor(private val session: OctaviusSess
      * it was.
      */
     suspend fun startInterruptibleListenerLoop(dispatcher: CoroutineDispatcher? = null) {
-        if (connection.isClosedFlag) return
+        if (connection.closeRequested) return
         // Before anything that could abort the connection on the way out: a refusal leaves it as it was.
         refuseOpenTransaction()
 
@@ -96,11 +96,11 @@ class NotificationManager internal constructor(private val session: OctaviusSess
                     connection.stream.networkTimeout = 0
                     logger.debug { "$pid Interruptible listener loop started" }
 
-                    while (context.isActive && !connection.isClosedFlag) {
+                    while (context.isActive && !connection.closeRequested) {
                         try {
                             connection.stream.receiveMessage()
                         } catch (e: NetworkException) {
-                            if (connection.isClosedFlag || !context.isActive) {
+                            if (connection.closeRequested || !context.isActive) {
                                 break
                             } else {
                                 throw e

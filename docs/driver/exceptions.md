@@ -289,7 +289,7 @@ error from the server arrives as `CONNECTION_ERROR` with the server's code.
 | `CONNECTION_ERROR`                | `08006`  | A read or a write failed, or the stream is broken     |
 | `CONNECTION_TIMEOUT`              | `08006`  | A read or the connect timed out                       |
 | `CONNECTION_CLOSED_BY_PEER`       | `08006`  | The server closed the connection mid-exchange (`EOF`) |
-| `CONNECTION_CLOSED`               | `08003`  | A call on a connection that is already closed         |
+| `CONNECTION_CLOSED`               | `08003`  | A call after `close()` or `abort()`                   |
 | `CONNECTION_ABORTED`              | `08000`  | The connection was aborted by the client              |
 
 ### 6. `ConcurrencyException`
@@ -314,9 +314,8 @@ no reason enum; `sqlState` is `57014`.
 
 Any `FATAL` or `PANIC` once the session is open, whatever its code — see [A `FATAL`: the server ending the
 session](#a-fatal-the-server-ending-the-session). The session goes with it: what the transaction had not committed is
-gone, the next statement gets a `NetworkException` naming the server's reason in `details` and every one after that
-`CONNECTION_CLOSED`, so a retry starts on a new session — around the frame that borrows it, not around a `required { }`
-on the same one.
+gone, and every statement after it gets a `NetworkException(CONNECTION_ERROR)` naming the server's reason in `details`,
+so a retry starts on a new session — around the frame that borrows it, not around a `required { }` on the same one.
 
 | Reason (`SessionTerminatedExceptionReason`) | SQLSTATE          | Note                                                            |
 |:--------------------------------------------|:------------------|:----------------------------------------------------------------|

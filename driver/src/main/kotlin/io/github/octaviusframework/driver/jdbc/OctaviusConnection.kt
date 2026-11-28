@@ -41,26 +41,24 @@ internal class OctaviusConnection(
     private val pid: String get() = "[PID: ${stream.processId}]"
 
     //---------------------------------------------------ABORT/CLOSE----------------------------------------------------
-    @Volatile
-    var isClosedFlag: Boolean = false
+    /** Taken by whichever of [close] and [abort] runs first, so two at once close the stream once. */
+    private val closing = AtomicBoolean(false)
 
     /**
-     * Whether [close] or [abort] has run, taken by one of them only, so two at once close the stream once. Unlike
-     * [isClosedFlag], a broken stream does not set it, so the first [abort] on one still raises and the pool lets it
-     * go.
+     * Whether [close] or [abort] has run. A stream that broke underneath does not count, so the first [abort] on one
+     * still raises and the pool lets it go; [isClosed] says either.
      */
-    private val closeRequested = AtomicBoolean(false)
+    val closeRequested: Boolean get() = closing.get()
 
     /**
-     * Raises unless this connection is usable. A broken stream latches [isClosedFlag].
+     * Raises unless this connection is usable.
      *
      * @throws NetworkException `CONNECTION_CLOSED` (`08003`) if it was closed, `CONNECTION_ERROR` (`08006`)
      *   if the stream broke, with the server's reason in `details` where the server ended the session.
      */
     fun checkClosed() {
-        if (isClosedFlag) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
+        if (closeRequested) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
         if (stream.isBroken) {
-            isClosedFlag = true
             val terminatedBy = stream.terminatedBy
             val details = if (terminatedBy != null) {
                 "The server ended this session (${terminatedBy.code}): ${terminatedBy.message}"
@@ -72,17 +70,11 @@ internal class OctaviusConnection(
     }
 
     override fun close() {
-        if (closeRequested.compareAndSet(false, true)) {
-            isClosedFlag = true
-            // Also on a stream that broke: a socket a read timed out on is still open until this closes it.
-            stream.close()
-        }
+        // Also on a stream that broke: a socket a read timed out on is still open until this closes it.
+        if (closing.compareAndSet(false, true)) stream.close()
     }
 
-    override fun isClosed(): Boolean {
-        if (stream.isBroken) isClosedFlag = true
-        return isClosedFlag
-    }
+    override fun isClosed(): Boolean = closeRequested || stream.isBroken
 
     override fun abort(executor: Executor?) = wrapSqlException {
         if (executor == null) throw InvalidOperationException(
@@ -90,9 +82,7 @@ internal class OctaviusConnection(
             details = "Executor cannot be null"
         )
 
-        // Not isClosedFlag, which a broken stream latches too; see closeRequested.
-        if (!closeRequested.compareAndSet(false, true)) return@wrapSqlException
-        isClosedFlag = true
+        if (!closing.compareAndSet(false, true)) return@wrapSqlException
 
         logger.debug { "$pid Connection aborted" }
 
