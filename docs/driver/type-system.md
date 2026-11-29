@@ -61,18 +61,22 @@ Loading the catalog also rebuilds the `CodecDictionary`. An OID with no explicit
 | anonymous `record`    | `DynamicContainerCodec` | `PgRecord`                           |
 | range / multirange    | `DynamicContainerCodec` | `PgRange` / `PgMultirange`           |
 
-This is why a type *you* create is never a hard failure: worst case you get the generic representation back (`PgComposite`, `String`, ...) and can map it upward yourself. The converter layer is what turns those into your own classes.
+So the types a schema declares in plain SQL — `CREATE TYPE` `AS ENUM`, `AS (...)` and `AS RANGE`, `CREATE DOMAIN`, the row type of every `CREATE TABLE` — are read with nothing registered, as long as the types they are built from have codecs too. Worst case you get the generic representation back (`PgComposite`, `String`, ...) and map it upward yourself, which is what the converter layer is for. The one form of `CREATE TYPE` left out, `CREATE TYPE name (INPUT = ..., OUTPUT = ...)`, makes a base type from functions written in C, and its bytes are whatever those functions make them. That is the next section.
 
 ### Base types the driver does not implement
 
-A `PgType.Base` is a different story. Its binary layout is specific to that one type and can't be inferred from the catalog, so it needs a hand-written codec — and only the ones in [Basic codecs](#basic-codecs) have one. Everything else is discovered by the loader, appears in the `TypeDictionary`, and still has **no codec**. Notably absent today:
+A `PgType.Base` is a different story. Its binary layout is specific to that one type and can't be inferred from the catalog, so it needs a hand-written codec — and only the ones in [Basic codecs](#basic-codecs) have one. Everything else is discovered by the loader, appears in the `TypeDictionary`, and still has **no codec**. Notably absent among the built-ins:
 
 `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath`, `pg_lsn`, `pg_snapshot`/`txid_snapshot`, `aclitem`, `tid`/`xid`/`cid`, the `reg*` types (`regclass`, `regproc`, ...), `int2vector`/`oidvector`.
 
-Selecting such a column throws `TypeException(MISSING_CODEC)` naming the OID, rather than returning something plausible-but-wrong. Two ways forward:
+The same goes for every base type created with `CREATE TYPE name (INPUT = ..., OUTPUT = ...)`, which in practice means every base type an extension brings: `citext`, `hstore`, `ltree`, `cube`, PostGIS's `geometry`, pgvector's `vector`.
 
-* **Cast in SQL** — `SELECT to_tsvector('latin') :: text` or `SELECT amount::numeric`. Cheap, and usually enough.
+Selecting such a column throws `TypeException(MISSING_CODEC)` naming the OID, rather than returning something plausible-but-wrong, and passing a value declared as such a type throws the same before anything is sent. Two ways forward:
+
+* **Cast in SQL** — `SELECT to_tsvector('latin') :: text`, `SELECT amount::numeric`, or `$1::hstore` with a `String` going out as `text`. Cheap, and usually enough.
 * **Write the codec** — implement `TypeCodec<T>` against PostgreSQL's binary format for that type and `registerCodec` it. See [Custom codecs](#custom-codecs).
+
+A codec needs the type to have a binary format, and a base type does not have to: an extension may give it only text input and output, as `seg` and the `isn` types (`isbn13`, `ean13`, ...) do, with `typsend` and `typreceive` empty in `pg_type`. The driver asks for every result column in binary, so the server refuses a statement returning such a column with `StatementException(UNDEFINED_OBJECT)` before any row comes back, and no codec changes that. Only the cast works, in both directions: `SELECT span::text` to read, `$1::seg` with a `String` to write.
 
 The same applies inside containers: an `int4[]` decodes fine, a `tsquery[]` fails on its elements, since the array codec still has to decode each element through the element type's codec. It surfaces under a different name there, though — the gap is reported by the container's own decode, so you get `CodecException(DECODING)` rather than the `TypeException(MISSING_CODEC)` the bare column would have given you.
 
@@ -659,6 +663,6 @@ Registration is last-wins in both layers, so overriding the defaults means regis
 * **Same database, different credentials, same catalog.** The cache key is the servers and the database only.
 * **A type off the search path needs a schema.** A name the path does not reach is refused, naming the schemas that have it, rather than taken from whichever schema happens to define it.
 * **Empty collections need `PgTyped`.** Erasure leaves nothing in an `emptyList()` for the driver to infer an element type from — the same goes for a list of nothing but nulls.
-* **Not every PostgreSQL type has a codec.** `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath` and friends throw `TypeException(MISSING_CODEC)`. Cast them in SQL or write the codec.
+* **Not every PostgreSQL type has a codec.** `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath` and friends, and the base types extensions bring (`citext`, `hstore`, PostGIS's `geometry`), throw `TypeException(MISSING_CODEC)`. Cast them in SQL or write the codec.
 * **`MappingException.path` points at the failure.** For nested composites and arrays, read the path before reading the message.
 * **Thousands of dynamic database URLs?** Call `GlobalCatalogStore.removeCatalog(url)` when tearing down a data source. Otherwise, ignore it.
