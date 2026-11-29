@@ -300,14 +300,18 @@ Every reflective mapper uses the same metadata, computed once per class and cach
   its own.
 * **Names are matched, positions are not.** Column and attribute order never matters.
 * **Extra columns and attributes are ignored.** A `SELECT *` that returns more than your class declares is fine.
-* **Extra properties are dropped on the way out.** Writing iterates the *type's* attributes, so a property with no
-  matching attribute is not sent, and an attribute with no matching property is written as `NULL`:
+* **Extra properties are dropped on the way out, missing ones are refused.** Writing iterates the *type's* attributes,
+  so a property with no matching attribute is not sent. An attribute with no matching property raises
+  `MappingException(REQUIRED_ATTRIBUTE_MISSING)` naming it: a composite goes out whole, and a type has no default to
+  fill the gap with. Where `NULL` is what should go out, a nullable property says so:
 
 ```kotlin
-data class Address(val city: String, val province: String)   // no "street"
 // against CREATE TYPE address AS (city text, street text)
+data class Address(val city: String, val province: String)
+// MappingException(REQUIRED_ATTRIBUTE_MISSING), path: street
 
-// sent as ROW('Roma', NULL) - "province" is dropped, "street" has nothing to fill it
+// declared with `val street: String? = null` as well, it is sent as ROW('Roma', NULL):
+// "province" is dropped, "street" is the null it holds
 ```
 
 Reflection costs something. [Performance](performance.md#reflection-or-a-hand-written-converter) has the measured

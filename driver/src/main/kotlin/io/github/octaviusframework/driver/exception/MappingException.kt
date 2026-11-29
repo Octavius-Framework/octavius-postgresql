@@ -8,7 +8,7 @@ enum class MappingExceptionReason {
     COLUMN_NOT_FOUND,
     /** A converter failed, or a value is not of the type asked for. */
     CONVERSION_ERROR,
-    /** A `NULL` where a non-nullable type was asked for. */
+    /** A `NULL` where a non-nullable type was asked for, or an attribute a written class has no property for. */
     REQUIRED_ATTRIBUTE_MISSING,
     /** The block handed to a streaming terminal threw; what it threw is the `cause`. */
     BLOCK_FAILED

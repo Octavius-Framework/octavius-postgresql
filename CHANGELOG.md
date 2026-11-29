@@ -17,6 +17,13 @@
   interruptible listener loop whose connection breaks raises that failure even when another thread asked `isClosed()`
   in the meantime, where it ended as though the connection had been closed.
 
+- **[BREAKING]** Writing a registered data class as its composite raises `MappingException(REQUIRED_ATTRIBUTE_MISSING)`
+  naming the attribute when the type has one the class holds no property for. Such an attribute was sent as `NULL`, so
+  a class that had fallen behind its type, after an `ALTER TYPE … ADD ATTRIBUTE` or an `ADD COLUMN` on the table
+  whose row type it is, wiped the attribute in every `UPDATE` that replaced the whole value, and wrote `NULL` over the
+  column's `DEFAULT` in `INSERT … SELECT (…).*`. A class meant to write `NULL` there needs a nullable property for it.
+  A property with no attribute is still left out.
+
 - A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.

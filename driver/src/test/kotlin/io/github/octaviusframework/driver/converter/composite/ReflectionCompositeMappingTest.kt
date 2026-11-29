@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 /**
  * How a registered class lines up with the attributes of its composite: by name, with a [PgName] standing in for
  * the property's own where the two differ, and a private constructor property and a private class counting like any
- * other. A private constructor is not called.
+ * other. A private constructor is not called. A write needs a property for every attribute, and leaves out a
+ * property with no attribute.
  *
  * The written side is read back attribute by attribute on the server, since a round trip alone would pass a
  * mapping that is wrong the same way in both directions.
@@ -38,12 +39,18 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
         }
     }
 
+    data class Provincia(val name: String, val governor: String)
+
+    data class Municipium(val name: String, val magistrate: String? = null, val tribe: String = "Cornelia")
+
     override val schema = """
         CREATE TYPE domicile AS (street text, city text);
         CREATE TYPE freedman AS (id int, full_name text, home_address domicile);
         CREATE TYPE informer AS (cognomen text, source text);
         CREATE TYPE explorator AS (cognomen text, province text);
         CREATE TYPE hostage AS (cognomen text, origin text);
+        CREATE TYPE provincia AS (name text, governor text, capital text);
+        CREATE TYPE municipium AS (name text, magistrate text);
     """.trimIndent()
 
     @BeforeAll
@@ -54,6 +61,8 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
             s.typeManager.registerAutoComposite<Informer>("informer")
             s.typeManager.registerAutoComposite<Explorator>("explorator")
             s.typeManager.registerAutoComposite<Hostage>("hostage")
+            s.typeManager.registerAutoComposite<Provincia>("provincia")
+            s.typeManager.registerAutoComposite<Municipium>("municipium")
         }
     }
 
@@ -119,5 +128,29 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
             e.details.contains("${Hostage::class.qualifiedName} has a private primary constructor"),
             "Expected the class and its private constructor named, got: ${e.details}"
         )
+    }
+
+    @Test
+    fun `an attribute the class has no property for is refused on writing`() {
+        val e = assertFailsWith<MappingException> {
+            openSession().use {
+                it.createNativeQuery("SELECT $1").fetchFieldStrict<String>(Provincia("Africa", "Cato"))
+            }
+        }
+
+        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
+        assertEquals("capital", e.path.first())
+    }
+
+    @Test
+    fun `a nullable property writes its NULL, and a property the type has no attribute for is left out`() {
+        val row = openSession().use {
+            it.createNativeQuery("SELECT ($1).name AS name, ($1).magistrate IS NULL AS unnamed, $1::text AS whole")
+                .fetchRowStrict(Municipium("Arpinum"))
+        }
+
+        assertEquals("Arpinum", row.get<String>("name"))
+        assertEquals(true, row.get<Boolean>("unnamed"))
+        assertEquals("(Arpinum,)", row.get<String>("whole"))
     }
 }
