@@ -34,6 +34,8 @@
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.
 
+- A row keeps its decoded columns in an array rather than a list, so every row read allocates one object fewer.
+
 - A `NULL` under a non-nullable property of a data class read reflectively is refused by the check every other
   value passes, as in a map or a list. It is still `MappingException(REQUIRED_ATTRIBUTE_MISSING)` with the property
   in the path, but its message names the property's type rather than the class.
