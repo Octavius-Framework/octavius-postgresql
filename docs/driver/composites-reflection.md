@@ -290,7 +290,9 @@ Every reflective mapper uses the same metadata, computed once per class and cach
 
 * **The primary constructor is the whole contract.** Only its parameters are read. A property declared in the class body
   is invisible in both directions — it is never populated from the database and never written to it. A private
-  constructor property is read and written like a public one.
+  class and a private constructor property are read and written like public ones. A private primary constructor is
+  never called: such a class is written, but reading one raises `MappingException(CONVERSION_ERROR)` naming it, and
+  building it is left to a converter of its own, through its factory.
 * **A data class is required.** Reflective mapping reads every primary constructor parameter back as a property, which
   is exactly what a data class guarantees. `registerAutoComposite` rejects anything else with
   `InvalidOperationException(INVALID_ARGUMENT)` at registration time rather than at query time, `toDataMap` rejects it

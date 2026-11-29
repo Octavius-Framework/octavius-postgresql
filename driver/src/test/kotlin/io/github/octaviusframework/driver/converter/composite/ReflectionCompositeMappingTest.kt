@@ -1,14 +1,19 @@
 package io.github.octaviusframework.driver.converter.composite
 
 import io.github.octaviusframework.annotation.PgName
+import io.github.octaviusframework.driver.exception.MappingException
+import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * How a registered class lines up with the attributes of its composite: by name, with a [PgName] standing in for
- * the property's own where the two differ, and a private constructor property counting like any other.
+ * the property's own where the two differ, and a private constructor property and a private class counting like any
+ * other. A private constructor is not called.
  *
  * The written side is read back attribute by attribute on the server, since a round trip alone would pass a
  * mapping that is wrong the same way in both directions.
@@ -25,10 +30,20 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
 
     data class Informer(val cognomen: String, private val source: String)
 
+    private data class Explorator(val cognomen: String, val province: String)
+
+    data class Hostage private constructor(val cognomen: String, val origin: String) {
+        companion object {
+            fun of(cognomen: String, origin: String) = Hostage(cognomen, origin.uppercase())
+        }
+    }
+
     override val schema = """
         CREATE TYPE domicile AS (street text, city text);
         CREATE TYPE freedman AS (id int, full_name text, home_address domicile);
         CREATE TYPE informer AS (cognomen text, source text);
+        CREATE TYPE explorator AS (cognomen text, province text);
+        CREATE TYPE hostage AS (cognomen text, origin text);
     """.trimIndent()
 
     @BeforeAll
@@ -37,6 +52,8 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
             s.typeManager.registerAutoComposite<Domicile>("domicile")
             s.typeManager.registerAutoComposite<Freedman>("freedman")
             s.typeManager.registerAutoComposite<Informer>("informer")
+            s.typeManager.registerAutoComposite<Explorator>("explorator")
+            s.typeManager.registerAutoComposite<Hostage>("hostage")
         }
     }
 
@@ -74,5 +91,33 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
 
         assertEquals("Fulvia", row.get<String>("source"))
         assertEquals(curius, row.get<Informer>("back"))
+    }
+
+    @Test
+    fun `a private class is read and written like any other`() {
+        val rufus = Explorator("Rufus", "Gallia")
+
+        val read = openSession().use {
+            it.createNativeQuery("SELECT $1").fetchFieldStrict<Explorator>(rufus)
+        }
+
+        assertEquals(rufus, read)
+    }
+
+    @Test
+    fun `a class with a private constructor is written, and refused on reading by its name`() {
+        val polybius = Hostage.of("Polybius", "Megalopolis")
+
+        val row = openSession().use {
+            it.createNativeQuery("SELECT ($1).origin AS origin, $1 AS back").fetchRowStrict(polybius)
+        }
+
+        assertEquals("MEGALOPOLIS", row.get<String>("origin"))
+        val e = assertFailsWith<MappingException> { row.get<Hostage>("back") }
+        assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
+        assertTrue(
+            e.details.contains("${Hostage::class.qualifiedName} has a private primary constructor"),
+            "Expected the class and its private constructor named, got: ${e.details}"
+        )
     }
 }

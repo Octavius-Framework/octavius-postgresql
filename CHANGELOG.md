@@ -25,7 +25,16 @@
   value passes, as in a map or a list. It is still `MappingException(REQUIRED_ATTRIBUTE_MISSING)` with the property
   in the path, but its message names the property's type rather than the class.
 
+- Reading a data class whose primary constructor is private fails before any value is converted, with a
+  `MappingException(CONVERSION_ERROR)` that names the class, says the driver does not call a private constructor and
+  points to a converter of its own. The reason is the one it failed with; the message came from kotlin-reflect, and
+  where a declared default was to cover a missing value it spoke of package access.
+
 #### Fixed
+
+- A private data class is read reflectively from a row, a composite or a `ROW(...)` of keys and values, as its
+  private properties already were. Building one failed with `MappingException(CONVERSION_ERROR)`, caused by
+  kotlin-reflect's `IllegalCallableAccessException`.
 
 - The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.
   They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed

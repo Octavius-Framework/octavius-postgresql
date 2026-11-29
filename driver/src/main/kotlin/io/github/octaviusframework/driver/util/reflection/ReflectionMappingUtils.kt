@@ -33,13 +33,20 @@ internal fun requireStringKeys(mapType: KType, keyedBy: String) {
  * declared default, or `null`; a `NULL` is a value, which a default never replaces.
  *
  * @param kClass Named in the exception only.
- * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a non-nullable property has no value to take.
+ * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a non-nullable property has no value to take,
+ *   `CONVERSION_ERROR` before any value is resolved if the primary constructor is private.
  */
 fun <T : Any> instantiateDataObject(
     kClass: KClass<T>,
     metadata: DataObjectClassMetadata<T>,
     resolveValue: (ConstructorParamMetadata<T>) -> Any?
 ): T {
+    if (metadata.constructorIsPrivate) throw MappingException(
+        MappingExceptionReason.CONVERSION_ERROR,
+        details = "Class ${kClass.qualifiedName ?: kClass.simpleName} has a private primary constructor, which " +
+                "reflective mapping does not call. Register a ResultConverter that builds it through its factory."
+    )
+
     val properties = metadata.constructorProperties
     // In constructor order, MissingToken standing for a parameter its declared default is to cover.
     val args = arrayOfNulls<Any?>(properties.size)
