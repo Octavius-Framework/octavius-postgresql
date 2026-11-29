@@ -116,9 +116,8 @@ class MappingExceptionTest {
             deserializer.deserialize<Company>(companyComposite, typeOf<Company>(), companyComposite.type)
         }
         logger.error(ex) {}
-        val details = ex.getDetailedMessage()
+        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, ex.reason)
         assertEquals(listOf("employees", "[0]", "name"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
-        assertTrue(details.contains("Null value for non-nullable attribute 'name'"), "Expected null property message, got: $details")
     }
 
     @Test

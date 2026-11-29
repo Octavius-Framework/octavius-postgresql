@@ -37,13 +37,7 @@ internal object ReflectionRecordConverter : ResultConverter<PgRecord, Any> {
         return instantiateDataObject(kClass, metadata) { meta ->
             val key = meta.keyName
             val index = valueIndexes[key] ?: return@instantiateDataObject MissingToken
-
-            val rawValue = source.fields[index]
-            if (rawValue == null) {
-                null
-            } else {
-                context.convert<Any>(rawValue, meta.type, source.getAttributeOid(index), key)
-            }
+            context.convert<Any?>(source.fields[index], meta.type, source.getAttributeOid(index), key)
         }
     }
 }

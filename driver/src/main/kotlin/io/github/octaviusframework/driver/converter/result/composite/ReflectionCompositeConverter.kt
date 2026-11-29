@@ -40,18 +40,8 @@ internal object ReflectionCompositeConverter : ResultConverter<PgComposite, Any>
 
         return instantiateDataObject(kClass, metadata) { meta ->
             val columnName = meta.keyName
-            val index = source.type.nameToIndex[columnName] ?: -1
-
-            if (index != -1) {
-                val rawValue = source.get<Any?>(index)
-                if (rawValue == null) {
-                    null
-                } else {
-                    context.convert<Any>(rawValue, meta.type, source.getAttributeOid(index), columnName)
-                }
-            } else {
-                MissingToken
-            }
+            val index = source.type.nameToIndex[columnName] ?: return@instantiateDataObject MissingToken
+            context.convert<Any?>(source.get<Any?>(index), meta.type, source.getAttributeOid(index), columnName)
         }
     }
 }
