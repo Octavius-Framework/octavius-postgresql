@@ -22,7 +22,32 @@ data class ConstructorParamMetadata<T : Any>(
     val property: KProperty1<T, Any?>,
     val type: KType,
     val keyName: String
-)
+) {
+    /**
+     * The class of the elements a collection property declares, however deeply nested, or `null` where the property
+     * is not a collection or names no class.
+     */
+    internal val elementClass: KClass<*>? = (type.classifier as? KClass<*>)
+        ?.takeIf { Collection::class.java.isAssignableFrom(it.java) }
+        ?.let { type.arguments.firstOrNull()?.type }
+        ?.let(::elementClassOf)
+}
+
+/**
+ * The class of an element of [elementType], below every level it nests: a collection, an `Array` and a primitive
+ * array, a `ByteArray` being a `bytea` element rather than a level. `null` where it names no class.
+ */
+private fun elementClassOf(elementType: KType): KClass<*>? {
+    val kClass = elementType.classifier as? KClass<*> ?: return null
+    val jClass = kClass.java
+    return when {
+        jClass == ByteArray::class.java -> kClass
+        jClass.isArray && jClass.componentType.isPrimitive -> jClass.componentType.kotlin
+        jClass.isArray || Collection::class.java.isAssignableFrom(jClass) ->
+            elementType.arguments.firstOrNull()?.type?.let(::elementClassOf)
+        else -> kClass
+    }
+}
 
 /** A data class's primary constructor and its parameters, read once. */
 data class DataObjectClassMetadata<T : Any>(

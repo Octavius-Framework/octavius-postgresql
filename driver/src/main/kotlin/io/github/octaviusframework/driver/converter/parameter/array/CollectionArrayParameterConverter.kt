@@ -13,6 +13,7 @@ import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.PgTyped
 import io.github.octaviusframework.driver.type.UNRESOLVED_OID
 import io.github.octaviusframework.driver.type.isKnownOid
+import io.github.octaviusframework.driver.util.reflection.DeclaredCollection
 import kotlin.reflect.KClass
 
 internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
@@ -60,8 +61,12 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
         return null
     }
 
-    /** The class of the elements an `Array<T>` holds, however deeply nested, or `null` where it says nothing. */
+    /**
+     * The class of the elements an `Array<T>` or a [DeclaredCollection] holds, however deeply nested, or `null` where
+     * it says nothing.
+     */
     private fun elementClassOf(source: Any): KClass<*>? {
+        if (source is DeclaredCollection) return source.elementClass
         var jClass: Class<*> = source.javaClass
         if (!jClass.isArray) return null
         while (jClass.isArray && jClass != ByteArray::class.java) jClass = jClass.componentType

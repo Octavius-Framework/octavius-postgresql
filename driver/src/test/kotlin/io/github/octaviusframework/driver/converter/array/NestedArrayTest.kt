@@ -5,6 +5,7 @@ import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
+import io.github.octaviusframework.driver.util.reflection.toDataMap
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -189,6 +190,37 @@ class NestedArrayTest : AbstractIntegrationTest() {
 
         val none: Array<Allegiance?> = roundTrip(arrayOfNulls<Allegiance>(2))
         assertArrayEquals(arrayOf<Allegiance?>(null, null), none)
+    }
+
+    data class Legatus(
+        val allegiances: List<Allegiance>,
+        val domiciles: Set<Domicile>,
+        val epithets: List<String?>,
+        val cohorts: List<IntArray>,
+        val seals: List<ByteArray>,
+        val campaigns: List<List<Allegiance>>
+    )
+
+    @Test
+    fun `a collection from toDataMap takes its type from the element class its property declares`() {
+        val map = Legatus(
+            allegiances = emptyList(),
+            domiciles = emptySet(),
+            epithets = listOf(null, null),
+            cohorts = emptyList(),
+            seals = emptyList(),
+            campaigns = listOf(emptyList())
+        ).toDataMap()
+
+        assertEquals("allegiance[]", declaredType(map.getValue("allegiances")!!))
+        assertEquals("domicile[]", declaredType(map.getValue("domiciles")!!))
+        assertEquals("text[]", declaredType(map.getValue("epithets")!!))
+        assertEquals("integer[]", declaredType(map.getValue("cohorts")!!))
+        assertEquals("bytea[]", declaredType(map.getValue("seals")!!))
+        assertEquals("allegiance[]", declaredType(map.getValue("campaigns")!!))
+
+        val none: List<Allegiance> = roundTrip(map.getValue("campaigns")!!)
+        assertEquals(emptyList<Allegiance>(), none)
     }
 
     @Test

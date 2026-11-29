@@ -2,7 +2,6 @@ package com.roma.curia.controller
 
 import com.roma.curia.domain.Senator
 import io.github.octaviusframework.driver.spring.OctaviusTemplate
-import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.driver.util.reflection.toDataMap
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
@@ -22,7 +21,7 @@ class SenatorController(private val octaviusTemplate: OctaviusTemplate) {
                 VALUES (@cognomen, @magistracy, @family_seat, @country_estates, @dossier)
                 RETURNING *
             """
-            ).fetchObjectStrict<Senator>(insertParams(senator))
+            ).fetchObjectStrict<Senator>(senator.toDataMap("id"))
         }
     }
 
@@ -61,7 +60,7 @@ class SenatorController(private val octaviusTemplate: OctaviusTemplate) {
                 INSERT INTO senators (cognomen, magistracy, family_seat, country_estates, dossier)
                 VALUES (@cognomen, @magistracy, @family_seat, @country_estates, @dossier)
             """
-            ).executeUpdate(insertParams(senator))
+            ).executeUpdate(senator.toDataMap("id"))
         }
 
         throw RuntimeException("Intentional exception to trigger transaction rollback!")
@@ -77,17 +76,9 @@ class SenatorController(private val octaviusTemplate: OctaviusTemplate) {
                 VALUES (@cognomen, @magistracy, @family_seat, @country_estates, @dossier)
                 RETURNING *
             """
-            ).fetchRowStrict(insertParams(senator))
+            ).fetchRowStrict(senator.toDataMap("id"))
 
             senator
         }
     }
-
-    /**
-     * What each insert above binds: the senator's properties under their column names, without the `id` the
-     * table generates. `country_estates` is replaced with the same list stating its type, because an empty one
-     * has no element to take it from and would fail with `MappingException` instead of going in as `estate[]`.
-     */
-    private fun insertParams(senator: Senator): Map<String, Any?> =
-        senator.toDataMap("id") + ("country_estates" to senator.countryEstates.withPgType("estate", isArray = true))
 }

@@ -94,7 +94,9 @@ fun <T : Any> instantiateDataObject(
 
 /**
  * This data class's constructor properties by their `snake_case` names or their
- * [PgName][io.github.octaviusframework.annotation.PgName], without the keys in [excludeKeys].
+ * [PgName][io.github.octaviusframework.annotation.PgName], without the keys in [excludeKeys]. A list or a set goes in
+ * as a read-only view equal to it that keeps the element class its property declares, so an empty one goes out as the
+ * array an `Array` of that declared type would.
  *
  * @throws InvalidOperationException `INVALID_ARGUMENT` if the class is not a data class.
  */
@@ -113,7 +115,10 @@ fun <T : Any> T.toDataMap(
             return@mapNotNull null
         }
         val value = meta.property.get(this)
-        
-        keyName to value
+        val elementClass = meta.elementClass
+        if (elementClass == null || value == null) return@mapNotNull keyName to value
+
+        // Only a property that declares a collection has an element class.
+        keyName to DeclaredCollection.of(value as Collection<*>, elementClass)
     }.associate { it }
 }

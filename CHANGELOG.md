@@ -45,6 +45,13 @@
   points to a converter of its own. The reason is the one it failed with; the message came from kotlin-reflect, and
   where a declared default was to cover a missing value it spoke of package access.
 
+- `toDataMap()` puts a list or a set in its map as a read-only view equal to it that keeps the element class its
+  property declares, so an empty one, or one of nothing but nulls, goes out as an array of that class's type, nested
+  lists included, as an `Array` of the same declared type does. It failed with `MappingException(CONVERSION_ERROR)`
+  caused by `TypeException(TYPE_NOT_FOUND)` and needed `withPgType`. A property whose element class settles no type
+  on its own still needs it: a type parameter names none, and `Range` in a `List<Range<Int>>` leaves out the `Int`
+  its range type follows from.
+
 #### Fixed
 
 - A private data class is read reflectively from a row, a composite or a `ROW(...)` of keys and values, as its

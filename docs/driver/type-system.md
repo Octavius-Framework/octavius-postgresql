@@ -424,8 +424,8 @@ If your application consistently wants, say, an approximate `Duration`, a `Resul
 `PgTyped` wraps a value to declare the PostgreSQL type it goes out as, wherever the driver cannot work the type out or
 works out one the server will not take:
 
-* an empty collection, or one holding only nulls, whose element type erasure has removed —
-  [Empty collections need their type stated](arrays-ranges-json.md#empty-collections-need-their-type-stated);
+* an empty collection passed on its own, or one holding only nulls, whose element type erasure has removed —
+  [An empty collection on its own needs its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated);
 * a `String` bound for `jsonb`, `json`, `inet` or an enum you have not registered, which would otherwise go out as
   `text` — [One default per Kotlin class](#one-default-per-kotlin-class);
 * a `null` passed to an overloaded routine, so that PostgreSQL can pick the variant —
@@ -662,7 +662,7 @@ Registration is last-wins in both layers, so overriding the defaults means regis
 * **Register before running the query, not before building it.** A query pins the catalog when a terminal runs, so a `registerCodec(...)` or a converter registration between `createNativeQuery(...)` and the `fetch*` call is picked up. What it will not do is reach a terminal already in flight, or rows a previous terminal returned.
 * **Same database, different credentials, same catalog.** The cache key is the servers and the database only.
 * **A type off the search path needs a schema.** A name the path does not reach is refused, naming the schemas that have it, rather than taken from whichever schema happens to define it.
-* **Empty collections need `PgTyped`.** Erasure leaves nothing in an `emptyList()` for the driver to infer an element type from — the same goes for a list of nothing but nulls.
+* **An empty collection on its own needs `PgTyped`.** Erasure leaves nothing in an `emptyList()` for the driver to infer an element type from — the same goes for a list of nothing but nulls. One inside a composite or from `toDataMap` takes its type from the declaration.
 * **Not every PostgreSQL type has a codec.** `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath` and friends, and the base types extensions bring (`citext`, `hstore`, PostGIS's `geometry`), throw `TypeException(MISSING_CODEC)`. Cast them in SQL or write the codec.
 * **`MappingException.path` points at the failure.** For nested composites and arrays, read the path before reading the message.
 * **Thousands of dynamic database URLs?** Call `GlobalCatalogStore.removeCatalog(url)` when tearing down a data source. Otherwise, ignore it.
