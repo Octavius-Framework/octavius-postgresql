@@ -323,14 +323,15 @@ to do about it.
 Two things can leave a property with nothing to hold, and they are not the same thing: the column or attribute is **not
 there at all**, or it is there and holds **SQL `NULL`**. One rule separates them:
 
-> A default value replaces an *absent* column or attribute. It never replaces a value, and `NULL` is a value.
+> Only a default value covers an *absent* column or attribute, and it never replaces a value: `NULL` is a value.
 
 Which gives the whole matrix:
 
 | Property                            | Column/attribute absent      | Present, value is `NULL`     |
 |:------------------------------------|:-----------------------------|:-----------------------------|
 | `val province: String`              | `REQUIRED_ATTRIBUTE_MISSING` | `REQUIRED_ATTRIBUTE_MISSING` |
-| `val province: String?`             | `null`                       | `null`                       |
+| `val province: String?`             | `REQUIRED_ATTRIBUTE_MISSING` | `null`                       |
+| `val province: String? = null`      | `null`                       | `null`                       |
 | `val province: String = "unknown"`  | `"unknown"`                  | `REQUIRED_ATTRIBUTE_MISSING` |
 | `val province: String? = "unknown"` | `"unknown"`                  | `null`                       |
 
@@ -339,6 +340,9 @@ told you something, and a default is not allowed to overwrite it — so a non-nu
 a nullable one is `null` even though a default exists. Nullability is what says "`NULL` is acceptable here"; a default
 is what says "this column may not be in the result set at all". They answer different questions, and a property can
 legitimately carry both.
+
+The second row is the same rule from the other side. A nullable property with no default takes a `NULL` but still
+needs its column, since nothing it declares says the column may be missing; `= null` is what says so.
 
 The exception carries the property in its `path`, so a failure five levels down in a nested composite names the field
 rather than the root — read [`MappingException.path`](exceptions.md) before reading the message.
@@ -659,8 +663,9 @@ registration, since its values go out one by one rather than as a composite.
   refused with `InvalidOperationException(INVALID_ARGUMENT)`.
 * **Data classes only, and only their primary constructor.** `registerAutoComposite` rejects anything else outright;
   properties declared in the class body are invisible in both directions.
-* **A default replaces an absent column, never a value.** `NULL` is a value, so nullability — not a default — is what
-  makes `NULL` acceptable. A property may carry both.
+* **Only a default covers an absent column, and never a value.** `NULL` is a value, so nullability — not a default —
+  is what makes `NULL` acceptable, and a nullable property that may also be absent needs `= null`. A property may
+  carry both.
 * **Passing a whole object as one composite parameter dodges the empty-collection problem.** A nested `emptyList()`
   takes its element OID from the attribute definition, so it needs no `withPgType`.
 * **`OVERRIDING USER VALUE` only affects identity columns.** It is the price of `(@row).*` with a key-carrying class,

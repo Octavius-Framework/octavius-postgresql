@@ -89,7 +89,7 @@ class MappingExceptionTest {
         // every layer writes to it, not only the mapper that raised this.
         val rendered = ex.toString()
         assertTrue(rendered.contains("PATH: employees -> [1] -> address -> city"), "Expected path missing, got: $rendered")
-        assertTrue(details.contains("Missing non-nullable attribute 'city'"), "Expected missing attribute message, got: $details")
+        assertTrue(details.contains("Missing attribute 'city'"), "Expected missing attribute message, got: $details")
     }
 
     @Test

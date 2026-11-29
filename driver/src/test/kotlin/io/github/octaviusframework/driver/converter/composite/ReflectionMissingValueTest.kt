@@ -18,13 +18,14 @@ import org.junit.jupiter.api.assertThrows
 import kotlin.reflect.typeOf
 
 /**
- * A default value stands in for an *absent* attribute only. SQL `NULL` is a value: it reaches a nullable property
- * as `null` and fails a non-nullable one, whether or not a default is declared.
+ * Only a default value stands in for an *absent* attribute, nullable or not. SQL `NULL` is a value: it reaches a
+ * nullable property as `null` and fails a non-nullable one, whether or not a default is declared.
  *
  * |                        | attribute absent             | present, value is NULL       |
  * |------------------------|------------------------------|------------------------------|
  * | `String`               | REQUIRED_ATTRIBUTE_MISSING   | REQUIRED_ATTRIBUTE_MISSING   |
- * | `String?`              | null                         | null                         |
+ * | `String?`              | REQUIRED_ATTRIBUTE_MISSING   | null                         |
+ * | `String? = null`       | null                         | null                         |
  * | `String = "unknown"`   | "unknown"                    | REQUIRED_ATTRIBUTE_MISSING   |
  * | `String? = "unknown"`  | "unknown"                    | null                         |
  */
@@ -32,6 +33,7 @@ class ReflectionMissingValueTest {
 
     data class Required(val cognomen: String, val province: String)
     data class Nullable(val cognomen: String, val province: String?)
+    data class NullDefaulted(val cognomen: String, val province: String? = null)
     data class Defaulted(val cognomen: String, val province: String = "unknown")
     data class NullableDefaulted(val cognomen: String, val province: String? = "unknown")
 
@@ -62,6 +64,7 @@ class ReflectionMissingValueTest {
     private val typeManager = TypeManager(registry).apply {
         registerAutoComposite<Required>("required_t", "public")
         registerAutoComposite<Nullable>("nullable_t", "public")
+        registerAutoComposite<NullDefaulted>("null_defaulted_t", "public")
         registerAutoComposite<Defaulted>("defaulted_t", "public")
         registerAutoComposite<NullableDefaulted>("nullable_defaulted_t", "public")
     }
@@ -88,8 +91,13 @@ class ReflectionMissingValueTest {
     }
 
     @Test
-    fun `absent attribute, nullable property, is null`() {
-        val r = fromComposite<Nullable>(withoutProvince, mapOf("cognomen" to "Cicero"))
+    fun `absent attribute, nullable property, fails`() {
+        assertMissingProvince { fromComposite<Nullable>(withoutProvince, mapOf("cognomen" to "Cicero")) }
+    }
+
+    @Test
+    fun `absent attribute, property defaulted to null, is null`() {
+        val r = fromComposite<NullDefaulted>(withoutProvince, mapOf("cognomen" to "Cicero"))
         assertEquals("Cicero", r.cognomen)
         assertNull(r.province)
     }
@@ -118,6 +126,12 @@ class ReflectionMissingValueTest {
     @Test
     fun `null value, nullable property, is null`() {
         val r = fromComposite<Nullable>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
+        assertNull(r.province)
+    }
+
+    @Test
+    fun `null value, property defaulted to null, is null`() {
+        val r = fromComposite<NullDefaulted>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
         assertNull(r.province)
     }
 

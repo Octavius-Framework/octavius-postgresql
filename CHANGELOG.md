@@ -24,6 +24,12 @@
   column's `DEFAULT` in `INSERT … SELECT (…).*`. A class meant to write `NULL` there needs a nullable property for it.
   A property with no attribute is still left out.
 
+- **[BREAKING]** A nullable property with no default is refused with `MappingException(REQUIRED_ATTRIBUTE_MISSING)`
+  when a data class is read reflectively from a row, a composite or a `ROW(...)` that has no column, attribute or key
+  for it. It read as `null`, so a misspelt `@PgName` or a `SELECT` that left the column out gave `null` without a word,
+  where a non-nullable property already failed. Only a declared default covers an absent value now: a property that
+  may be absent and is to read as `null` needs `= null`.
+
 - A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.

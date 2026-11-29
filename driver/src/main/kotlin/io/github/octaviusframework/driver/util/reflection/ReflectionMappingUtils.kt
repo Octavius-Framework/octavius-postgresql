@@ -30,11 +30,11 @@ internal fun requireStringKeys(mapType: KType, keyedBy: String) {
 
 /**
  * Builds a data class from [metadata], each parameter's value from [resolveValue]. A [MissingToken] takes the
- * declared default, or `null`; a `NULL` is a value, which a default never replaces.
+ * declared default, and nothing else; a `NULL` is a value, which a default never replaces.
  *
  * @param kClass Named in the exception only.
- * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a non-nullable property has no value to take,
- *   `CONVERSION_ERROR` before any value is resolved if the primary constructor is private.
+ * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a property is missing and declares no default, or is
+ *   `NULL` and not nullable, `CONVERSION_ERROR` before any value is resolved if the primary constructor is private.
  */
 fun <T : Any> instantiateDataObject(
     kClass: KClass<T>,
@@ -57,18 +57,16 @@ fun <T : Any> instantiateDataObject(
         val param = meta.parameter
 
         when (val result = resolveValue(meta)) {
-            // Nothing in the result set under this name: the default is what covers it.
+            // Nothing in the result set under this name: only a declared default covers it.
             MissingToken -> {
-                if (param.isOptional) {
-                    args[i] = MissingToken
-                    defaultsNeeded = true
-                } else if (!meta.type.isMarkedNullable) {
-                    throw MappingException(
-                        MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
-                        "Missing non-nullable attribute '${meta.keyName}' for $kClass",
-                        path = mutableListOf(meta.keyName)
-                    )
-                }
+                if (!param.isOptional) throw MappingException(
+                    MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
+                    "Missing attribute '${meta.keyName}' for $kClass, whose property declares no default to stand " +
+                            "in for it" + if (meta.type.isMarkedNullable) ". Declare `= null` to read it as null." else "",
+                    path = mutableListOf(meta.keyName)
+                )
+                args[i] = MissingToken
+                defaultsNeeded = true
             }
             // Present and NULL: a value
             null -> {
