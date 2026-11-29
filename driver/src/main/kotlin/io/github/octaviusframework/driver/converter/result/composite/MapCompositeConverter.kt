@@ -28,8 +28,10 @@ internal object MapCompositeConverter : ResultConverter<PgComposite, Map<String,
 
 /** Every attribute by name, in declaration order, each converted to [valueType] through [context]. */
 internal fun PgComposite.attributesAsMap(valueType: KType, context: DeserializationContext): Map<String, Any?> {
-    val result = mutableMapOf<String, Any?>()
-    for ((index, attributeName) in attributeNames.withIndex()) {
+    val names = attributeNames
+    val result = LinkedHashMap.newLinkedHashMap<String, Any?>(names.size)
+    for (index in names.indices) {
+        val attributeName = names[index]
         result[attributeName] = context.convert(get<Any?>(index), valueType, getAttributeOid(index), attributeName)
     }
     return result

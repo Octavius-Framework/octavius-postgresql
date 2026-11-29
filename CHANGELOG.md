@@ -17,6 +17,10 @@
   interruptible listener loop whose connection breaks raises that failure even when another thread asked `isClosed()`
   in the meantime, where it ended as though the connection had been closed.
 
+- A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
+  composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
+  had its map grown on the way.
+
 #### Fixed
 
 - The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.

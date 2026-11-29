@@ -111,16 +111,14 @@ internal object ContainerCodec {
         var localOffset = offset
         val numFields = data.getIntBE(localOffset); localOffset += 4
 
-        val fields = Array<Any?>(numFields) { null }
-        val fieldOids = IntArray(numFields) { 0 }
+        val fields = arrayOfNulls<Any?>(numFields)
+        val fieldOids = IntArray(numFields)
 
         for (i in 0 until numFields) {
             val fieldOid = data.getIntBE(localOffset); localOffset += 4
             val len = data.getIntBE(localOffset); localOffset += 4
             fieldOids[i] = fieldOid
-            if (len == -1) {
-                fields[i] = null
-            } else {
+            if (len != -1) {
                 fields[i] = parseField(data, localOffset, len, fieldOid, scope)
                 localOffset += len
             }

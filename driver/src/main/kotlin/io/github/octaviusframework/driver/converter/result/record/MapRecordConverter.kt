@@ -34,7 +34,7 @@ internal object MapRecordConverter : ResultConverter<PgRecord, Map<Any, Any?>> {
         val valueType = (if (asMap) expectedType.arguments.getOrNull(1)?.type else null) ?: typeOf<Any?>()
 
         val valueIndexes = valueIndexByKey(source, keyType, context)
-        val result = LinkedHashMap<Any, Any?>(valueIndexes.size)
+        val result = LinkedHashMap.newLinkedHashMap<Any, Any?>(valueIndexes.size)
 
         for ((key, index) in valueIndexes) {
             // A value's path names its key.
@@ -60,7 +60,7 @@ internal fun valueIndexByKey(record: PgRecord, keyType: KType, context: Deserial
         details = "Record fields must be in key-value pairs (even number of fields expected), got ${fields.size}"
     )
 
-    val result = LinkedHashMap<Any, Int>(fields.size)
+    val result = LinkedHashMap.newLinkedHashMap<Any, Int>(fields.size / 2)
 
     for (i in fields.indices step 2) {
         // A key's path names its position.
