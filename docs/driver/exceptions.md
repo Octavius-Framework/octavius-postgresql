@@ -288,7 +288,7 @@ The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error f
 | Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
 |:----------------------------------|:---------|:----------------------------------------------------------------------------------|
 | `CONNECTION_ERROR`                | `08006`  | The connection broke, at this call or an earlier one; `details` says how          |
-| `CONNECTION_TIMEOUT`              | `08006`  | A read or the connect timed out                                                   |
+| `CONNECTION_TIMEOUT`              | `08006`  | A read, the connect or the login timed out                                        |
 | `CONNECTION_CLOSED`               | `08003`  | Closed on this side, by `close()`, an abort or a pool; the call sent no statement |
 
 ### 6. `ConcurrencyException`

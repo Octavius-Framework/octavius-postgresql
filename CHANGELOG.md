@@ -125,6 +125,12 @@
   from the buffer the previous row had left, so a stale row came back without a word; a message of a type the driver
   skips left the stream as far out of step; and a backend key or `CopyData` failed with a `NegativeArraySizeException`.
 
+- `loginTimeout` bounds the connect and the login together, up to the first `ReadyForQuery`, as its documentation
+  says. When it passes, the socket is closed, the login fails with `NetworkException(CONNECTION_TIMEOUT)`, and the
+  search goes on to the next address. It bounded each read instead, so a server that kept sending notices, or sent a
+  byte at a time, held the connecting thread for as long as it liked. The time an OAuth token provider or a SCRAM
+  proof takes counts toward it; neither is stopped, and the login fails once it returns.
+
 - A class named by `noticeHandlerClassName` or `oauthTokenProviderClassName` that is not a `NoticeHandler` or an
   `OAuthTokenProvider` is refused before its static initializer or its constructor runs, with the
   `InitializationException` it was refused with before. It was created first and its type checked after, so a URL

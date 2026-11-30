@@ -10,7 +10,7 @@ enum class NetworkExceptionReason {
      * class `08` error, or the session was set to something the driver cannot work with. `details` says which.
      */
     CONNECTION_ERROR,
-    /** A read or a connect timed out. */
+    /** A read, the connect or the login timed out. */
     CONNECTION_TIMEOUT,
     /** The connection was closed on this side, by `close()`, an abort or a pool; a call that raises this sent no statement. */
     CONNECTION_CLOSED

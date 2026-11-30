@@ -40,6 +40,8 @@ import kotlin.concurrent.withLock
  *
  * @property host The host as written, which a certificate is matched against.
  * @property address The address [host] resolved to that the socket reached, where a cancel request goes too.
+ * @param connectTimeoutSecs Seconds allowed for the connect and for every read until [networkTimeout] is set, `0`
+ *   standing for 10: `loginTimeout` for a connection, `cancelSignalTimeout` for a cancel request.
  * @property sslConfiguration The TLS settings, which a cancel request is sent under too.
  * @property cancelSignalTimeoutSecs Seconds allowed for a cancel request's connect and reads.
  */
@@ -47,7 +49,7 @@ internal class PgStream(
     val host: String,
     val port: Int,
     val address: InetAddress,
-    val loginTimeoutSecs: Int = 10,
+    connectTimeoutSecs: Int = 10,
     notificationBufferCapacity: Int = 256,
     val noticeHandler: NoticeHandler? = null,
     val sslConfiguration: SslConfiguration? = null,
@@ -78,7 +80,13 @@ internal class PgStream(
     /** The read timeout in force instead of [configuredTimeout] while [withReadTimeout] runs, or `null`. */
     private var temporaryTimeout: Int? = null
 
-    private var socket: Socket = Socket()
+    /** The TCP socket, beneath the TLS one [socket] becomes; closing it fails whatever either is doing. */
+    private val plainSocket = Socket()
+    private var socket: Socket = plainSocket
+
+    /** The timeout of the connect and of every read until [networkTimeout] is set, in milliseconds. */
+    val connectTimeoutMs: Int = if (connectTimeoutSecs > 0) connectTimeoutSecs * 1000 else 10_000
+
     var inputStream: PgInputStream
     var outputStream: PgOutputStream
     var processId: Int = -1
@@ -169,7 +177,6 @@ internal class PgStream(
     private var sharedColumnLengths = IntArray(16)
 
     init {
-        val connectTimeoutMs = if (loginTimeoutSecs > 0) loginTimeoutSecs * 1000 else 10000
         socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
         socket.soTimeout = connectTimeoutMs
         configuredTimeout = connectTimeoutMs
@@ -676,6 +683,18 @@ internal class PgStream(
             }
         } catch (_: Exception) {
             // A timeout, a reset or a closed socket all mean nothing more is coming.
+        }
+    }
+
+    /**
+     * Closes the TCP socket beneath TLS at once, from any thread, without the Terminate [close] sends or the TLS
+     * close [dropSocket] makes. Whatever is reading, writing or in a TLS handshake on it fails.
+     */
+    fun abortSocket() {
+        try {
+            plainSocket.close()
+        } catch (e: IOException) {
+            logger.trace(e) { "[PID: $processId] Failed to close the socket" }
         }
     }
 

@@ -158,7 +158,7 @@ internal class OctaviusConnection(
 
         // To the address this connection reached, not by name: the key means something only to this server.
         val cancelStream = try {
-            PgStream(stream.host, stream.port, stream.address, stream.cancelSignalTimeoutSecs)
+            PgStream(stream.host, stream.port, stream.address, connectTimeoutSecs = stream.cancelSignalTimeoutSecs)
         } catch (e: Exception) {
             // Never opened, so there is nothing to clean up and nothing to report.
             logger.debug(e) { "$pid Could not open a connection to carry the cancel request" }

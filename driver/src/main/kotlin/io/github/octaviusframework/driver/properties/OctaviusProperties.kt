@@ -47,7 +47,7 @@ class OctaviusProperties {
     var applicationName: String? = null
 
     /**
-     * Seconds to wait for the connect and login, at each address tried. Defaults to
+     * Seconds the connect and the login together may take, at each address tried. Defaults to
      * `DriverManager.getLoginTimeout()`, or 10 when that is `0`.
      */
     var loginTimeout: Int? = null

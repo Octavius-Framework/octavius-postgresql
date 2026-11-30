@@ -8,6 +8,8 @@ import io.github.octaviusframework.driver.auth.OAuthTokenRequest
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.jdbc.OctaviusConnection
@@ -168,12 +170,14 @@ internal object OctaviusConnectionFactory {
         val databaseName = databaseKey.database
         val user = properties.user ?: "postgres"
 
+        // loginTimeout counts from the connect, which constructing the stream makes.
+        val connectStartedAt = System.nanoTime()
         val stream = try {
             PgStream(
                 host = server.host,
                 port = server.port,
                 address = address,
-                loginTimeoutSecs = properties.loginTimeout ?: DriverManager.getLoginTimeout(),
+                connectTimeoutSecs = properties.loginTimeout ?: DriverManager.getLoginTimeout(),
                 notificationBufferCapacity = properties.notificationBufferCapacity ?: 256,
                 noticeHandler = noticeHandler,
                 sslConfiguration = sslConfiguration,
@@ -182,6 +186,8 @@ internal object OctaviusConnectionFactory {
         } catch (e: Exception) {
             return Attempt.Unreachable(Failure(where, InitializationException(InitializationExceptionReason.CONNECTION_ERROR, e.message, e)))
         }
+
+        val deadline = LoginDeadline(stream, connectStartedAt + stream.connectTimeoutMs * 1_000_000L)
 
         // Whatever fails from here ends the stream, or a pool retrying a bad password leaks a socket per attempt.
         try {
@@ -207,6 +213,8 @@ internal object OctaviusConnectionFactory {
                 tokenProvider,
                 OAuthTokenRequest(server.host, server.port, user, databaseName)
             )
+            // The deadline may have closed the socket after the last read; a connection on it would fail at its first call.
+            if (deadline.end()) throw loginTimedOut(stream, cause = null)
 
             stream.networkTimeout = properties.socketTimeout?.let { it * 1000 } ?: 0
             properties.maxCachedRowSize?.let { stream.maxCachedRowSize = it }
@@ -261,13 +269,27 @@ internal object OctaviusConnectionFactory {
             }
             return Attempt.Connected(connection)
         } catch (e: Throwable) {
+            val expired = deadline.end()
+            // Both are the login running out: what fails on a socket the deadline closed says only that it was closed,
+            // and a bare SocketTimeoutException comes only from the SSLRequest's answer or the TLS handshake.
+            val failure = if (!e.timedOut() && (expired || e is SocketTimeoutException)) loginTimedOut(stream, e) else e
             // Past login there is a session to send Terminate for; before it, only a socket to drop.
             if (stream.startupComplete) stream.close() else stream.dropSocket()
-            if (e.timedOut()) return Attempt.Unreachable(Failure(where, e))
-            if ((e as? OctaviusException)?.sqlState == CANNOT_CONNECT_NOW) return Attempt.Unsuitable(Failure(where, e))
-            throw e
+            if (failure.timedOut()) return Attempt.Unreachable(Failure(where, failure))
+            if ((failure as? OctaviusException)?.sqlState == CANNOT_CONNECT_NOW) {
+                return Attempt.Unsuitable(Failure(where, failure))
+            }
+            throw failure
         }
     }
+
+    /** The failure of a login the deadline cut off; [cause] is what the closed socket made of what it was doing. */
+    private fun loginTimedOut(stream: PgStream, cause: Throwable?) = NetworkException(
+        NetworkExceptionReason.CONNECTION_TIMEOUT,
+        details = "The connect and login to ${stream.host}:${stream.port} did not finish within loginTimeout " +
+            "(${stream.connectTimeoutMs / 1000} s).",
+        cause = cause
+    )
 
     /** Why the server [stream] logged into is not the kind [wanted] asks for, or `null`; read from the login. */
     private fun mismatch(stream: PgStream, wanted: TargetSessionAttrs, target: TargetSessionAttrs): String? {
@@ -362,8 +384,9 @@ internal object OctaviusConnectionFactory {
         return (clazz.kotlin.objectInstance ?: clazz.getDeclaredConstructor().newInstance()) as T
     }
 
-    /** Whether this is, or was caused by, a socket wait running out - `loginTimeout` spent at one address. */
-    private fun Throwable.timedOut(): Boolean = generateSequence(this) { it.cause }.any { it is SocketTimeoutException }
+    /** Whether this is a read or the login running out, `loginTimeout` or `socketTimeout` spent at one address. */
+    private fun Throwable.timedOut(): Boolean =
+        (this as? NetworkException)?.reason == NetworkExceptionReason.CONNECTION_TIMEOUT
 
     /** The part of this a person reads, for a line in a list - an [OctaviusException]'s `message` is its identifier. */
     private fun Throwable.summary(): String = when (this) {

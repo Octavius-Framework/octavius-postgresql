@@ -329,9 +329,10 @@ too, and so does one that is not an `OAuthTokenProvider`, before its static init
 The provider is asked at every login that asks for a token, so a pool opening ten connections asks ten times, and
 keeping a token until it expires is the provider's to do. `request` names the server as configured, its port, and the
 user and database of the login, for a provider that hands out different tokens to different servers. It runs on the
-thread opening the connection, while the server waits, and the server ends a login that takes longer than its
-`authentication_timeout`. A flow that waits on a person, such as a device code, belongs before the connection is
-opened.
+thread opening the connection, while the server waits, and its time counts toward `loginTimeout`: a provider still
+running when that passes is not stopped, and the login fails as timed out once the provider returns. The server also
+ends a login that takes longer than its `authentication_timeout`. A flow that waits on a person, such as a device
+code, belongs before the connection is opened.
 
 The driver never asks the server which issuer and scope it expects: the provider is configured with them, as the
 `oauth` line is. It returns the token alone, without `Bearer ` in front.
@@ -398,7 +399,7 @@ accepts.
 
 | At a server                                                                                                  | The search                     |
 |:-------------------------------------------------------------------------------------------------------------|:-------------------------------|
-| Nothing answers at the address, or not within `loginTimeout`                                                 | Goes on to the next address    |
+| Nothing answers at the address, or the login does not finish within `loginTimeout`                           | Goes on to the next address    |
 | It takes no connections now — starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
 | It is not the kind `target_session_attrs` asks for                                                           | Goes on to the next server     |
 | It belongs to another cluster than the catalog — [below](#one-catalog-for-the-list)                          | Goes on to the next server     |
@@ -545,7 +546,7 @@ how many iterations a SCRAM login may cost, and, for OAuth, where the token come
 
 | Property                         | Default                                                     | Meaning                                                                                                                                                                                                                      |
 |:---------------------------------|:------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds to wait for the socket connect and login, at each address tried.                                                                                                                                                     |
+| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds the socket connect and the login together may take, at each address tried.                                                                                                                                           |
 | `socketTimeout`                  | `0` — wait forever                                          | Seconds to wait on a socket read before failing.                                                                                                                                                                             |
 | `cancelSignalTimeout`            | `10`                                                        | Seconds allowed for a [cancel request](queries.md#cancelling-a-query-in-flight), covering both its connect and its reads.                                                                                                    |
 | `maxCachedRowSize`               | `65536`                                                     | Largest row, in bytes, kept in the reusable row buffer.                                                                                                                                                                      |
