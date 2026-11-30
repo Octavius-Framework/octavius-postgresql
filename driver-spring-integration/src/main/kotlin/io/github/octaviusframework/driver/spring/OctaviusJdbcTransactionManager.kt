@@ -167,7 +167,7 @@ open class OctaviusJdbcTransactionManager(val dataSource: DataSource) :
         TransactionSynchronizationManager.bindResource(dataSource, holder.connectionHolder)
     }
 
-    /** Commits, or raises `NetworkException(CONNECTION_ABORTED)` for a transaction whose connection is already gone. */
+    /** Commits, or raises `NetworkException(CONNECTION_CLOSED)` for a transaction whose connection is already gone. */
     override fun doCommit(status: DefaultTransactionStatus) {
         val tx = status.transaction as OctaviusTransaction
         tx.onLiveConnection { tx.session.commit() }
@@ -266,7 +266,7 @@ private class OctaviusTransaction(var holder: OctaviusTransactionHolder?) : Save
 
     /**
      * Releases the savepoint, which is how a nested method that returned normally ends, and raises
-     * `NetworkException(CONNECTION_ABORTED)` when the connection is gone: what the method did is gone with it.
+     * `NetworkException(CONNECTION_CLOSED)` when the connection is gone: what the method did is gone with it.
      */
     override fun releaseSavepoint(savepoint: Any) {
         if (savepoint === discarded) {
@@ -277,7 +277,7 @@ private class OctaviusTransaction(var holder: OctaviusTransactionHolder?) : Save
     }
 
     /**
-     * Runs [action] on the transaction's connection, raising `NetworkException(CONNECTION_ABORTED)` where it is
+     * Runs [action] on the transaction's connection, raising `NetworkException(CONNECTION_CLOSED)` where it is
      * already gone - and where a pool's proxy answers for one that went while the call was on its way, with a bare
      * `SQLException` the session restates as `CONNECTION_ERROR` with it as the cause.
      */
@@ -325,7 +325,7 @@ private class OctaviusTransaction(var holder: OctaviusTransactionHolder?) : Save
         if (!closed) return null
 
         return NetworkException(
-            NetworkExceptionReason.CONNECTION_ABORTED,
+            NetworkExceptionReason.CONNECTION_CLOSED,
             details = "The connection was aborted or closed before the transaction completed, so the transaction went with it",
             sqlState = "08003"
         )

@@ -190,7 +190,7 @@ class OctaviusSpringExceptionsTest {
                 }
             }
 
-            assertEquals(NetworkExceptionReason.CONNECTION_ABORTED, ex.reason)
+            assertEquals(NetworkExceptionReason.CONNECTION_CLOSED, ex.reason)
         }
     }
 

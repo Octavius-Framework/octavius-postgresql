@@ -47,7 +47,7 @@ class OctaviusSpringAbortedConnectionTest {
     fun `a commit on a connection that is gone says the connection is gone`() {
         val ex = assertThrows(NetworkException::class.java) { service.abortThenCommit() }
 
-        assertEquals(NetworkExceptionReason.CONNECTION_ABORTED, ex.reason)
+        assertEquals(NetworkExceptionReason.CONNECTION_CLOSED, ex.reason)
     }
 
     /**
@@ -73,14 +73,14 @@ class OctaviusSpringAbortedConnectionTest {
     fun `a nested method that returned on a connection that is gone says the connection is gone`() {
         val ex = assertThrows(NetworkException::class.java) { service.nestedAbortThenReturn() }
 
-        assertEquals(NetworkExceptionReason.CONNECTION_ABORTED, ex.reason)
+        assertEquals(NetworkExceptionReason.CONNECTION_CLOSED, ex.reason)
     }
 
     @Test
     fun `a nested method begun on a connection that is gone says the connection is gone`() {
         val ex = assertThrows(NetworkException::class.java) { service.abortThenNested() }
 
-        assertEquals(NetworkExceptionReason.CONNECTION_ABORTED, ex.reason)
+        assertEquals(NetworkExceptionReason.CONNECTION_CLOSED, ex.reason)
     }
 
     /**
@@ -91,7 +91,7 @@ class OctaviusSpringAbortedConnectionTest {
     fun `a transaction carried on past a failed nested method on a connection that is gone says the connection is gone`() {
         val ex = assertThrows(NetworkException::class.java) { service.swallowANestedFailureThenCommit() }
 
-        assertEquals(NetworkExceptionReason.CONNECTION_ABORTED, ex.reason)
+        assertEquals(NetworkExceptionReason.CONNECTION_CLOSED, ex.reason)
     }
 
     @Test

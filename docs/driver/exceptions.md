@@ -280,17 +280,16 @@ opened, whatever its code — or a `DataSource` would not hand one over.
 
 ### 5. `NetworkException`
 
-Once this is thrown the connection is finished: every later call on it fails and it counts as closed, which is what
-makes a pool evict it rather than hand it on. The SQLSTATE below is the driver's own, for a pool to read; a class-`08`
-error from the server arrives as `CONNECTION_ERROR` with the server's code.
+Once this is thrown the connection is finished: every later call on it fails, on a broken one with `CONNECTION_ERROR`
+and how it broke in `details`, and it counts as closed, which is what makes a pool evict it rather than hand it on.
+The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error from the server arrives as
+`CONNECTION_ERROR` with the server's code.
 
-| Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                  |
-|:----------------------------------|:---------|:------------------------------------------------------|
-| `CONNECTION_ERROR`                | `08006`  | A read or a write failed, or the stream is broken     |
-| `CONNECTION_TIMEOUT`              | `08006`  | A read or the connect timed out                       |
-| `CONNECTION_CLOSED_BY_PEER`       | `08006`  | The server closed the connection mid-exchange (`EOF`) |
-| `CONNECTION_CLOSED`               | `08003`  | A call after `close()` or `abort()`                   |
-| `CONNECTION_ABORTED`              | `08000`  | The connection was aborted by the client              |
+| Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
+|:----------------------------------|:---------|:----------------------------------------------------------------------------------|
+| `CONNECTION_ERROR`                | `08006`  | The connection broke, at this call or an earlier one; `details` says how          |
+| `CONNECTION_TIMEOUT`              | `08006`  | A read or the connect timed out                                                   |
+| `CONNECTION_CLOSED`               | `08003`  | Closed on this side, by `close()`, an abort or a pool; the call sent no statement |
 
 ### 6. `ConcurrencyException`
 

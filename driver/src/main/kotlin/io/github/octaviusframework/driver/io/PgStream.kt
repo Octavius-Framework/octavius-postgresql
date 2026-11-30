@@ -9,7 +9,6 @@ import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
-import io.github.octaviusframework.driver.message.ServerErrorMessage
 import io.github.octaviusframework.driver.message.backend.*
 import io.github.octaviusframework.driver.message.frontend.FrontendMessage
 import io.github.octaviusframework.driver.message.frontend.TerminateMessage
@@ -78,13 +77,26 @@ internal class PgStream(
     var outputStream: PgOutputStream
     var processId: Int = -1
     var secretKey: ByteArray = ByteArray(0)
+    /** Whether the stream broke, after which nothing more is sent or read on it; [brokenBecause] says how. */
     @Volatile
     var isBroken: Boolean = false
+        private set
+
+    /**
+     * How the stream broke, for the `details` of every call after the one that found it: the `FATAL` the server ended
+     * the session with, or else the first thing that failed here.
+     */
+    @Volatile
+    var brokenBecause: String? = null
+        private set
+
     var maxCachedRowSize: Int = 65536
 
-    /** The `FATAL` or `PANIC` the server ended the session with, kept so later failures can say why. */
-    var terminatedBy: ServerErrorMessage? = null
-        private set
+    /** Marks the stream broken, keeping [because] unless something broke it first. */
+    private fun markBroken(because: String) {
+        if (brokenBecause == null) brokenBecause = because
+        isBroken = true
+    }
 
     /**
      * The transfer that last held this connection in copy mode, live or spent; [CopyOperation.isActive] says which.
@@ -232,8 +244,9 @@ internal class PgStream(
         try {
             socket.soTimeout = ms
         } catch (e: SocketException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+            val because = "Setting the read timeout failed: ${e.message}"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
     }
     private val _notifications = MutableSharedFlow<PgNotification>(
@@ -275,7 +288,8 @@ internal class PgStream(
      * a `NetworkException`. Over TLS nothing can be read after a failed write.
      */
     private fun writeFailed(e: IOException): OctaviusException {
-        isBroken = true
+        val because = "A write failed: ${e.message}"
+        markBroken(because)
         try {
             socket.soTimeout = WRITE_FAILURE_READ_TIMEOUT_MS
             readUnsolicited()
@@ -285,7 +299,7 @@ internal class PgStream(
         } catch (_: Exception) {
             // Nothing to read, or nothing that could be: the failed write is all there is to report.
         }
-        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
     }
 
     /**
@@ -532,14 +546,18 @@ internal class PgStream(
             if (isPolling && readingTag) {
                 return null
             }
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_TIMEOUT, cause = e)
+            val because = "A read timed out after ${temporaryTimeout ?: configuredTimeout} ms"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_TIMEOUT, details = because, cause = e)
         } catch (e: EOFException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED_BY_PEER, cause = e)
+            // On Windows the same close can arrive as the reset below, so both are one failure.
+            val because = "The server closed the connection"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         } catch (e: IOException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+            val because = "A read failed: ${e.message}"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
     }
 
@@ -597,13 +615,11 @@ internal class PgStream(
      * server would read and write as [value] from then on. What is left of the response is never read.
      */
     private fun clientEncodingChanged(value: String): NetworkException {
-        isBroken = true
+        val because = "The session's client_encoding was set to $value, and this driver sends and reads text as " +
+            "UTF-8 only, so the server would misread every character outside ASCII. The connection is closed."
+        markBroken(because)
         dropSocket()
-        return NetworkException(
-            NetworkExceptionReason.CONNECTION_ERROR,
-            details = "The session's client_encoding was set to $value, and this driver sends and reads text as UTF-8 " +
-                "only, so the server would misread every character outside ASCII. The connection is closed."
-        )
+        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
     }
 
     /**
@@ -611,8 +627,9 @@ internal class PgStream(
      * [SessionTerminatedException]. During login it returns, and the handshake reports it as a refusal.
      */
     private fun endedByServer(error: ErrorOrNoticeMessage) {
+        // The server's own reason, over a write that failed on finding the session gone.
+        brokenBecause = "The server ended this session (${error.code}): ${error.message}"
         isBroken = true
-        terminatedBy = ServerErrorMessage.from(error)
         dropSocket()
         if (startupComplete) throw ExceptionTranslator.translateTermination(error)
     }

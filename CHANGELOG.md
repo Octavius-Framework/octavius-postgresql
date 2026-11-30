@@ -12,10 +12,20 @@
   needs the property raised.
 
 - **[BREAKING]** Every call on a connection the server ended, or whose stream broke, raises
-  `NetworkException(CONNECTION_ERROR)` with the server's reason in `details`. Only the first one did, and every call
-  after it raised `CONNECTION_CLOSED`, which is now left to a connection closed or aborted on the client. A polling or
-  interruptible listener loop whose connection breaks raises that failure even when another thread asked `isClosed()`
-  in the meantime, where it ended as though the connection had been closed.
+  `NetworkException(CONNECTION_ERROR)` with how it broke in `details`: the server's reason where it ended the session,
+  else the read, the write or the `client_encoding` that broke the stream first, as the call that found it was told.
+  Only the first one did, and every call after it raised `CONNECTION_CLOSED`, which is now left to a connection
+  closed or aborted on the client. A polling or interruptible listener loop whose connection breaks raises that
+  failure even when another thread asked `isClosed()` in the meantime, where it ended as though the connection had
+  been closed.
+
+- **[BREAKING]** `NetworkExceptionReason` keeps three reasons, `CONNECTION_ERROR`, `CONNECTION_TIMEOUT` and
+  `CONNECTION_CLOSED`. `CONNECTION_ABORTED` is gone: `abort(executor)`, which raises on purpose so a pool evicts the
+  connection, and the Spring transaction manager finding a transaction's connection gone raise `CONNECTION_CLOSED`
+  with `08003`, the code the manager already used. No connection was reported as aborted by an interrupt, as its
+  documentation said. `CONNECTION_CLOSED_BY_PEER` is gone too: an end of stream is `CONNECTION_ERROR`, with `details`
+  saying the server closed the connection, since the same close arrives on Windows as a reset, which already was. A
+  `catch` or a `when` on either needs `CONNECTION_CLOSED` or `CONNECTION_ERROR` in its place.
 
 - **[BREAKING]** Writing a registered data class as its composite raises `MappingException(REQUIRED_ATTRIBUTE_MISSING)`
   naming the attribute when the type has one the class holds no property for. Such an attribute was sent as `NULL`, so

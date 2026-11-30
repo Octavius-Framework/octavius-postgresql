@@ -54,18 +54,16 @@ internal class OctaviusConnection(
      * Raises unless this connection is usable.
      *
      * @throws NetworkException `CONNECTION_CLOSED` (`08003`) if it was closed, `CONNECTION_ERROR` (`08006`)
-     *   if the stream broke, with the server's reason in `details` where the server ended the session.
+     *   if the stream broke, with how it broke in `details`.
      */
     fun checkClosed() {
         if (closeRequested) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
         if (stream.isBroken) {
-            val terminatedBy = stream.terminatedBy
-            val details = if (terminatedBy != null) {
-                "The server ended this session (${terminatedBy.code}): ${terminatedBy.message}"
-            } else {
-                "Underlying stream is broken"
-            }
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = details, sqlState = "08006")
+            throw NetworkException(
+                NetworkExceptionReason.CONNECTION_ERROR,
+                details = "This connection broke earlier. ${stream.brokenBecause}",
+                sqlState = "08006"
+            )
         }
     }
 
@@ -89,11 +87,11 @@ internal class OctaviusConnection(
         executor.execute {
             stream.close()
         }
-        // Signal for Hikari to evict Connection
+        // Raised on purpose, against the JDBC contract, so a pool evicts the connection rather than hand it on.
         throw NetworkException(
-            NetworkExceptionReason.CONNECTION_ABORTED,
-            details = "Connection explicitly aborted by Octavius",
-            sqlState = "08000"
+            NetworkExceptionReason.CONNECTION_CLOSED,
+            details = "The connection was aborted",
+            sqlState = "08003"
         )
     }
 

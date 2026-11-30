@@ -24,8 +24,10 @@ class ClientEncodingTest {
             assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
             assertTrue(ex.details!!.contains("client_encoding was set to SJIS"), ex.details)
 
+            // Every call after it is told the same.
             val next = assertThrows<NetworkException> { session.createNativeQuery("SELECT 1").execute() }
             assertEquals(NetworkExceptionReason.CONNECTION_ERROR, next.reason)
+            assertTrue(next.details!!.contains("client_encoding was set to SJIS"), next.details)
         }
     }
 
