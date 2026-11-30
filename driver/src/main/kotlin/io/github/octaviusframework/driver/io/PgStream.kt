@@ -198,6 +198,10 @@ internal class PgStream(
 
     val parameters = mutableMapOf<String, String>()
 
+    /** Whether the server sent `AuthenticationOk`. */
+    var authenticated: Boolean = false
+        private set
+
     /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
     var startupComplete: Boolean = false
 
@@ -568,7 +572,10 @@ internal class PgStream(
      */
     private fun parseAuthentication(payloadLength: Int): BackendMessage {
         return when (val type = inputStream.readInt()) {
-            0 -> AuthenticationMessage.Ok
+            0 -> {
+                authenticated = true
+                AuthenticationMessage.Ok
+            }
             3 -> AuthenticationMessage.CleartextPassword
             5 -> {
                 val salt = inputStream.readBytes(4)

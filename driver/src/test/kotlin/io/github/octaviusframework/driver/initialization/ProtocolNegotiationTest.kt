@@ -102,6 +102,41 @@ class ProtocolNegotiationTest {
         }
     }
 
+    /** Runs the login against [script] under [channelBinding] and returns its refusal. */
+    private fun refusedLogin(
+        script: ByteArray,
+        channelBinding: ChannelBinding = ChannelBinding.PREFER
+    ): InitializationException =
+        ScriptedServer(script).use { server ->
+            PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
+                stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
+                stream.flush()
+                assertThrows<InitializationException> {
+                    Authenticator.authenticate(
+                        stream, null, channelBinding,
+                        ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
+                        OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
+                    )
+                }
+            }
+        }
+
+    @Test
+    fun `should refuse a login that reports parameters, a key or readiness before AuthenticationOk`() {
+        // channelBinding=require is checked at AuthenticationOk, so a server that skipped it would get past unbound.
+        val skippingOk = mapOf(
+            "ParameterStatusMessage" to parameter("server_version", "18.6") + readyForQuery,
+            "BackendKeyDataMessage" to backendKey(32) + readyForQuery,
+            "ReadyForQueryMessage" to readyForQuery
+        )
+        for ((first, script) in skippingOk) {
+            val ex = refusedLogin(script, ChannelBinding.REQUIRE)
+
+            assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason, first)
+            assertTrue(ex.details!!.contains(first), ex.details)
+        }
+    }
+
     @Test
     fun `should refuse a login that did not report server_version or search_path`() {
         // PostgreSQL 18 behind a proxy that does not pass one of them on. Without the version, a server older than

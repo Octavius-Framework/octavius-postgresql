@@ -107,6 +107,13 @@
   exchange then fail with an `ArrayIndexOutOfBoundsException` rather than a `NetworkException`. Two such calls at
   once close the connection once.
 
+- A login is refused with `InitializationException(PROTOCOL_VIOLATION)` when the server sends a `ParameterStatus`,
+  a `BackendKeyData`, a `ReadyForQuery` or anything else but an authentication request, an error or a protocol
+  negotiation before `AuthenticationOk`, as libpq refuses it. A server that went straight to `ReadyForQuery` was
+  taken as logged in, and `channelBinding=require` is checked at `AuthenticationOk`, so under `sslmode=require` an
+  intermediary with a certificate of its own got past it without a bound exchange: the one configuration where
+  channel binding is all that authenticates the server.
+
 - A class named by `noticeHandlerClassName` or `oauthTokenProviderClassName` that is not a `NoticeHandler` or an
   `OAuthTokenProvider` is refused before its static initializer or its constructor runs, with the
   `InitializationException` it was refused with before. It was created first and its type checked after, so a URL
