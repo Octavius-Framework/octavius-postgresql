@@ -137,6 +137,12 @@
   could make the driver run the no-arg constructor of any public class on the classpath: the hole pgjdbc closed as
   CVE-2022-21724.
 
+- A value declared through `withPgType` as a domain over a type with no codec raises `TypeException(MISSING_CODEC)`
+  naming the domain before anything is sent, as one declared as the type itself does. It raised
+  `MappingException(CONVERSION_ERROR)` caused by it, as though a converter had failed: such a domain got a codec of
+  its own that had nothing to delegate to. Read inside a container, the domain is the type named, where the one under
+  it was; a column of one is still named by the type under it, which is how the server describes it.
+
 ### pg-model
 
 #### Changed

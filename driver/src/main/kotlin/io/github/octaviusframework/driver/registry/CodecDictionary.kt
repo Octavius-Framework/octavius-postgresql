@@ -121,7 +121,10 @@ class CodecDictionary private constructor(
         return result
     }
 
-    /** This dictionary over [dictionary]'s types: the registered codecs, and a generated one for every other type. */
+    /**
+     * This dictionary over [dictionary]'s types: the registered codecs, and a generated one for every other enum and
+     * container, and for every domain over a type with a codec.
+     */
     internal fun buildUpdated(dictionary: TypeDictionary): CodecDictionary = build(this.registeredCodecs, dictionary)
 
     /**
@@ -170,7 +173,6 @@ class CodecDictionary private constructor(
             if (!newOidMap.containsKey(oid)) {
                 val codec = when (type) {
                     is PgType.Enum -> DynamicEnumCodec(oid, type.name, type.schema)
-                    is PgType.Domain -> DynamicDomainCodec(oid, type.name, type.schema, type.baseTypeOid, scope)
                     is PgType.Array -> DynamicContainerCodec(oid, type.name, type.schema, PgArray::class, scope)
                     is PgType.Composite -> DynamicContainerCodec(
                         oid, type.name, type.schema, PgComposite::class, scope
@@ -191,8 +193,31 @@ class CodecDictionary private constructor(
             }
         }
 
+        // A domain reads and writes through what is under it, so one with no codec there gets none either.
+        dictionary.forEachType { oid, type ->
+            if (type is PgType.Domain && !newOidMap.containsKey(oid) && hasCodecUnder(type, dictionary, newOidMap)) {
+                val codec = DynamicDomainCodec<Any>(oid, type.name, type.schema, type.baseTypeOid, scope)
+                newOidMap[oid] = codec
+                newCodecToOid[codec] = oid
+            }
+        }
+
         return CodecDictionary(newOidMap, newClassMap, newCodecToOid, registered, builtinCount)
             .also { scope.bind(it) }
+    }
+
+    /** Whether [codecs] holds one for the type under [domain], or for a domain on the way down to it. */
+    private fun hasCodecUnder(
+        domain: PgType.Domain,
+        dictionary: TypeDictionary,
+        codecs: IntObjectMap<TypeCodec<*>>
+    ): Boolean {
+        var oid = domain.baseTypeOid
+        while (!codecs.containsKey(oid)) {
+            if (!dictionary.describes(oid)) return false
+            oid = (dictionary.getPgType(oid) as? PgType.Domain)?.baseTypeOid ?: return false
+        }
+        return true
     }
 
     //----------------------------------------------API-----------------------------------------------------------------
