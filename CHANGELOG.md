@@ -39,6 +39,13 @@
   `InterruptedException` into a cancellation, ended failed the same way. The flag is not set again, since on a virtual
   thread it closes the socket at the next read or write.
 
+- **[BREAKING]** A session whose `client_encoding` is set to anything but UTF-8 is closed, and the call that set it
+  raises `NetworkException(CONNECTION_ERROR)` naming the encoding, as pgjdbc closes it. The driver sends and reads
+  text as UTF-8 only, and the server went on converting it through the new encoding: under `SET client_encoding =
+  'SJIS'` a parameter `'Żółć'` failed with a `DataException`, and a literal `'Kraków'` in the SQL was stored as
+  `'Krakﾃｳw'`, which reading it back through the same session hid. A script from `pg_dump` of a database in another
+  encoding begins with such a `SET`, and needs it taken out.
+
 - A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.

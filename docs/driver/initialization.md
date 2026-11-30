@@ -441,7 +441,9 @@ URL. `applicationName` and PostgreSQL's `application_name` fill the same field, 
 `Octavius Driver` in `pg_stat_activity`.
 
 **The client encoding is always UTF-8.** A `client_encoding` in `additionalProperties` is replaced, and there is no
-setting for it.
+setting for it. A session that sets it to anything else is closed, and the call that set it raises
+`NetworkException(CONNECTION_ERROR)`: from then on the server would misread every character outside ASCII the driver
+sends, and the driver every one it reads.
 
 ## Notices from the server
 

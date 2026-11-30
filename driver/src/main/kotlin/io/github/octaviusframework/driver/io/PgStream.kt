@@ -362,6 +362,9 @@ internal class PgStream(
                         val name = inputStream.readCString()
                         val value = inputStream.readCString()
                         val previous = parameters.put(name, value)
+                        if (name == "client_encoding" && !value.equals("UTF8", ignoreCase = true)) {
+                            throw clientEncodingChanged(value)
+                        }
                         // Logged only where the value moved; a rollback re-reports parameters unchanged.
                         if (startupComplete && previous != value) {
                             logger.trace {
@@ -587,6 +590,20 @@ internal class PgStream(
             fields[token] = value
         }
         return ErrorOrNoticeMessage(fields)
+    }
+
+    /**
+     * Gives the connection up once the session's `client_encoding` is [value]: text goes both ways as UTF-8, which the
+     * server would read and write as [value] from then on. What is left of the response is never read.
+     */
+    private fun clientEncodingChanged(value: String): NetworkException {
+        isBroken = true
+        dropSocket()
+        return NetworkException(
+            NetworkExceptionReason.CONNECTION_ERROR,
+            details = "The session's client_encoding was set to $value, and this driver sends and reads text as UTF-8 " +
+                "only, so the server would misread every character outside ASCII. The connection is closed."
+        )
     }
 
     /**
