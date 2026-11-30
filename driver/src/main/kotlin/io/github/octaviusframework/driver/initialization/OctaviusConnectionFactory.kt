@@ -346,15 +346,20 @@ internal object OctaviusConnectionFactory {
 
     /**
      * The [T] [className] names: a Kotlin `object` as it is, a class through its no-arg constructor, looked up
-     * through the thread's context class loader and then the driver's.
+     * through the thread's context class loader and then the driver's. A class that is not a [T] is refused before its
+     * static initializer or its constructor runs, since the name can come from a URL.
+     *
+     * @throws ClassCastException if the class is not a [T].
      */
     private inline fun <reified T : Any> instanceOf(className: String?): T? {
         if (className == null) return null
         val clazz = Thread.currentThread().contextClassLoader
             ?.let { loader -> try { loader.loadClass(className) } catch (_: ClassNotFoundException) { null } }
-            ?: Class.forName(className)
-        return clazz.kotlin.objectInstance as? T
-            ?: clazz.getDeclaredConstructor().newInstance() as T
+            ?: Class.forName(className, false, OctaviusConnectionFactory::class.java.classLoader)
+        if (!T::class.java.isAssignableFrom(clazz)) {
+            throw ClassCastException("$className is not a ${T::class.java.name}")
+        }
+        return (clazz.kotlin.objectInstance ?: clazz.getDeclaredConstructor().newInstance()) as T
     }
 
     /** Whether this is, or was caused by, a socket wait running out - `loginTimeout` spent at one address. */

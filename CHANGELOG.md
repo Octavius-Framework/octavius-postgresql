@@ -90,6 +90,12 @@
   exchange then fail with an `ArrayIndexOutOfBoundsException` rather than a `NetworkException`. Two such calls at
   once close the connection once.
 
+- A class named by `noticeHandlerClassName` or `oauthTokenProviderClassName` that is not a `NoticeHandler` or an
+  `OAuthTokenProvider` is refused before its static initializer or its constructor runs, with the
+  `InitializationException` it was refused with before. It was created first and its type checked after, so a URL
+  could make the driver run the no-arg constructor of any public class on the classpath: the hole pgjdbc closed as
+  CVE-2022-21724.
+
 ### pg-model
 
 #### Changed

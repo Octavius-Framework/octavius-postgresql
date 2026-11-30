@@ -324,7 +324,7 @@ A provider that needs something passed to its constructor is built in code and s
 over the class name and reaches a pool the way a [`noticeHandler`](#handling-them-yourself) instance does. As there, a
 Kotlin `object` is shared by every connection, and a class named by `oauthTokenProviderClassName` is instantiated per
 connection. A class that cannot be loaded fails every login with `TOKEN_PROVIDER_FAILED`, those that ask for no token
-too.
+too, and so does one that is not an `OAuthTokenProvider`, before its static initializer or its constructor runs.
 
 The provider is asked at every login that asks for a token, so a pool opening ten connections asks ten times, and
 keeping a token until it expires is the provider's to do. `request` names the server as configured, its port, and the
@@ -474,7 +474,8 @@ properties.noticeHandlerClassName = "com.example.AuditNoticeHandler"
 ```
 
 A Kotlin `object` is used as it is by every connection; a class is instantiated per connection through its no-arg
-constructor.
+constructor. A class that is not a `NoticeHandler` fails every connection with `InitializationException`, before its
+static initializer or its constructor runs.
 
 A handler that needs something passed to its constructor, such as a metrics registry in place of the global `metrics`
 above, is built in code and set as `noticeHandler`, on `OctaviusProperties` or on an `OctaviusDataSource`:
