@@ -269,9 +269,12 @@ statement from the first batch to the last, and whatever your block does happens
 **The session is busy for the duration.** Your block runs while the driver is still reading the result, so it must not
 touch that same session; see [below](#do-not-re-enter-the-session-while-rows-are-being-read).
 
-**An exception from your block is wrapped.** Anything that is not an `OctaviusException` arrives as
-`MappingException(BLOCK_FAILED)` with your exception as its `cause`, and the wrapper carries the query context. See
-[Error Handling](exceptions.md#errors-raised-during-row-mapping) if you need your own exception type to survive.
+**An exception from your block is wrapped.** Anything that is not an `OctaviusException`, a `CancellationException` or
+an `InterruptedException` arrives as `MappingException(BLOCK_FAILED)` with your exception as its `cause`, and the
+wrapper carries the query context. See [Error Handling](exceptions.md#errors-raised-during-row-mapping) if you need your
+own exception type to survive. The two signals to stop pass as they are: a coroutine cancelled inside the block, through
+`ensureActive()` for one, ends cancelled rather than failed, and a thread interrupted while the block waited, under
+`runInterruptible` among others, gets its `InterruptedException` back.
 
 ## Do not re-enter the session while rows are being read
 

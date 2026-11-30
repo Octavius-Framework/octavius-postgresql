@@ -104,7 +104,8 @@ class NamedParameterQuery internal constructor(
      * of them under `0`. The iteration is one running statement: `statement_timeout` covers [block], and [block]
      * must not query this session.
      *
-     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws that is not an [OctaviusException].
+     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws other than an [OctaviusException], a
+     * `CancellationException` or an [InterruptedException], which pass as they are.
      */
     fun forEachRow(params: Map<String, Any?>, fetchSize: Int, block: (Row) -> Unit) {
         val execution = beginExecution()

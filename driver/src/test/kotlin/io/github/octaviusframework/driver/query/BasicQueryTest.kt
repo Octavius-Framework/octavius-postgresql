@@ -8,8 +8,10 @@ import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 data class FetchedSenator(val id: Int, val cognomen: String)
@@ -146,6 +148,49 @@ class BasicQueryTest : AbstractIntegrationTest() {
             assertEquals(MappingExceptionReason.BLOCK_FAILED, failure.reason)
             assertEquals("the aqueduct is dry", failure.cause?.message)
             assertEquals(IllegalStateException::class, failure.cause!!::class)
+        }
+    }
+
+    @Test
+    fun `a cancellation from a streaming block comes back as itself, and the session goes on`() {
+        openSession().use { session ->
+            val cancelled = CancellationException("the legion was recalled")
+            val failure = assertFailsWith<CancellationException> {
+                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
+                    .forEachRow(fetchSize = 3) { throw cancelled }
+            }
+
+            assertSame(cancelled, failure)
+            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
+        }
+    }
+
+    @Test
+    fun `an interrupt from a streaming block comes back as itself, and the session goes on`() {
+        openSession().use { session ->
+            val interrupted = InterruptedException("the legion was recalled")
+            val failure = assertFailsWith<InterruptedException> {
+                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
+                    .forEachRow(fetchSize = 3) { throw interrupted }
+            }
+
+            assertSame(interrupted, failure)
+            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
+        }
+    }
+
+    @Test
+    fun `a cancellation from a streaming block wins over an error the server sends after it`() {
+        openSession().use { session ->
+            val cancelled = CancellationException("the legion was recalled")
+            // The first two rows go out before the third divides by zero, all in the one batch fetchSize 0 asks
+            // for, so the error is read while the result is drained after the block threw.
+            val failure = assertFailsWith<CancellationException> {
+                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                    .forEachRow(fetchSize = 0) { throw cancelled }
+            }
+
+            assertSame(cancelled, failure)
         }
     }
 

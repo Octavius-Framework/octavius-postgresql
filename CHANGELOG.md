@@ -30,6 +30,15 @@
   where a non-nullable property already failed. Only a declared default covers an absent value now: a property that
   may be absent and is to read as `null` needs `= null`.
 
+- **[BREAKING]** A `CancellationException` or an `InterruptedException` thrown by the block of `forEachRow`,
+  `forEachObject` or `forEachField` is thrown as it came, once the rest of the result is drained, and ahead of any
+  error the server sent meanwhile. Both arrived as `MappingException(BLOCK_FAILED)`. A coroutine cancelled inside the
+  block, through `ensureActive()` for one, ended failed rather than cancelled and failed its parent with it, and under
+  the client's `asResult()` or `dbResult` the cancellation came back as a `DataResult.Failure`. An interrupt lost its
+  only trace, the flag having been cleared by whatever threw, and `runInterruptible`, which turns only an
+  `InterruptedException` into a cancellation, ended failed the same way. The flag is not set again, since on a virtual
+  thread it closes the socket at the next read or write.
+
 - A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.
