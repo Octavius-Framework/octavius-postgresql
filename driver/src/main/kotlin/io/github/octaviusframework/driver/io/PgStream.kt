@@ -60,6 +60,12 @@ internal class PgStream(
 
         /** How long a failed write may read what the server sent before closing, for a message that arrived in part. */
         private const val WRITE_FAILURE_READ_TIMEOUT_MS = 1000
+
+        /**
+         * The longest message taken before `AuthenticationOk`, libpq's bound for every type that is never long; none
+         * that comes before it is.
+         */
+        private const val MAX_PRE_AUTH_MESSAGE_LENGTH = 30_000
     }
     val lock = ReentrantLock()
 
@@ -198,7 +204,10 @@ internal class PgStream(
 
     val parameters = mutableMapOf<String, String>()
 
-    /** Whether the server sent `AuthenticationOk`. */
+    /**
+     * Whether the server sent `AuthenticationOk`. Until it does, a message with a length below 4 or above
+     * [MAX_PRE_AUTH_MESSAGE_LENGTH] is refused before anything is allocated for it.
+     */
     var authenticated: Boolean = false
         private set
 
@@ -373,6 +382,20 @@ internal class PgStream(
                 val tag = tagByte.toInt().toChar()
                 readingTag = false
                 val length = inputStream.readInt()
+                if (!authenticated && (length < 4 || length > MAX_PRE_AUTH_MESSAGE_LENGTH)) {
+                    throw InitializationException(
+                        InitializationExceptionReason.PROTOCOL_VIOLATION,
+                        details = "The server sent a '$tag' message declaring $length bytes before authenticating; " +
+                            "until it does, a message is 4 to $MAX_PRE_AUTH_MESSAGE_LENGTH bytes long."
+                    )
+                }
+                // Shorter than the length word itself, which only a stream out of step with the protocol gives.
+                if (length < 4) {
+                    val because = "The server sent a '$tag' message declaring $length bytes, fewer than its own " +
+                        "length word: the stream is out of step with the protocol"
+                    markBroken(because)
+                    throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
+                }
                 val payloadLength = length - 4
 
                 when (tag) {

@@ -9,6 +9,9 @@ import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.backendKey
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
+import io.github.octaviusframework.driver.fatal
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.message
 import io.github.octaviusframework.driver.message.frontend.StartupMessage
@@ -134,6 +137,51 @@ class ProtocolNegotiationTest {
 
             assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason, first)
             assertTrue(ex.details!!.contains(first), ex.details)
+        }
+    }
+
+    @Test
+    fun `should refuse a message shorter than its length word or longer than 30000 bytes before AuthenticationOk`() {
+        // A refusal is the longest message a server sends before AuthenticationOk, and 30000 bytes is libpq's bound.
+        fun refusalDeclaring(length: Int): ByteArray {
+            val empty = fatal("28P01", "")
+            return fatal("28P01", "x".repeat(length - (empty.size - 1)))
+        }
+        assertEquals(30_000, refusalDeclaring(30_000).size - 1)
+        assertEquals(
+            InitializationExceptionReason.SERVER_REJECTED_CREDENTIALS,
+            refusedLogin(refusalDeclaring(30_000)).reason
+        )
+
+        val tooLong = refusedLogin(refusalDeclaring(30_001))
+        assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooLong.reason)
+        assertTrue(tooLong.details!!.contains("30001"), tooLong.details)
+
+        // A length word of 3 leaves a backend key of -1 bytes, which would be allocated as such.
+        val tooShort = refusedLogin(byteArrayOf('K'.code.toByte(), 0, 0, 0, 3) + ByteArray(8))
+        assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooShort.reason)
+        assertTrue(tooShort.details!!.contains("declaring 3 bytes"), tooShort.details)
+    }
+
+    @Test
+    fun `should break the stream on a message shorter than its length word once AuthenticationOk came too`() {
+        // Taken in, a DataRow of -4 bytes would be the previous row read again from the shared buffer.
+        val outOfStep = byteArrayOf('D'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
+        login(authenticationOk + backendKey(4) + readyForQuery + outOfStep) { stream, _ ->
+            val ex = assertThrows<NetworkException> { stream.receiveMessage() }
+
+            assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
+            assertTrue(ex.details!!.contains("'D' message declaring 2 bytes"), ex.details)
+            assertTrue(stream.isBroken)
+            assertEquals(ex.details, stream.brokenBecause)
+        }
+    }
+
+    @Test
+    fun `should take a message of any length once AuthenticationOk came`() {
+        val longName = "x".repeat(40_000)
+        login(authenticationOk + parameter("application_name", longName) + backendKey(4) + readyForQuery) { stream, _ ->
+            assertEquals(longName, stream.parameters["application_name"])
         }
     }
 

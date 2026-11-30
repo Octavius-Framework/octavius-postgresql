@@ -114,6 +114,17 @@
   intermediary with a certificate of its own got past it without a bound exchange: the one configuration where
   channel binding is all that authenticates the server.
 
+- Before `AuthenticationOk`, a message whose length word is below 4 or above 30 000 bytes is refused with
+  `InitializationException(PROTOCOL_VIOLATION)` before its body is read, the bound libpq puts on every message type
+  that is never long. A backend key or a SASL challenge was allocated at whatever length the header named, so a
+  single header from anything posing as the server could ask for a 2 GB array, and a length below 4 failed with a
+  `NegativeArraySizeException`.
+
+- After login, a message whose length word is below 4, which only a stream out of step with the protocol gives,
+  breaks the connection with `NetworkException(CONNECTION_ERROR)` saying so. A `DataRow` of such a length was read
+  from the buffer the previous row had left, so a stale row came back without a word; a message of a type the driver
+  skips left the stream as far out of step; and a backend key or `CopyData` failed with a `NegativeArraySizeException`.
+
 - A class named by `noticeHandlerClassName` or `oauthTokenProviderClassName` that is not a `NoticeHandler` or an
   `OAuthTokenProvider` is refused before its static initializer or its constructor runs, with the
   `InitializationException` it was refused with before. It was created first and its type checked after, so a URL
