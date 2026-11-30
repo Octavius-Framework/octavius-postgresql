@@ -69,17 +69,8 @@ internal class PgStream(
          */
         private const val MAX_PRE_AUTH_MESSAGE_LENGTH = 30_000
     }
-    val lock = ReentrantLock()
 
-    /** Guards [configuredTimeout] and [temporaryTimeout] together with the socket's timeout, which follows them. */
-    private val timeoutLock = ReentrantLock()
-
-    /** The read timeout [networkTimeout] holds, which every temporary one returns to. */
-    private var configuredTimeout = 0
-
-    /** The read timeout in force instead of [configuredTimeout] while [withReadTimeout] runs, or `null`. */
-    private var temporaryTimeout: Int? = null
-
+    //------------------------------------------------------SOCKET------------------------------------------------------
     /** The TCP socket, beneath the TLS one [socket] becomes; closing it fails whatever either is doing. */
     private val plainSocket = Socket()
     private var socket: Socket = plainSocket
@@ -89,28 +80,66 @@ internal class PgStream(
 
     var inputStream: PgInputStream
     var outputStream: PgOutputStream
+
+    init {
+        socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
+        socket.soTimeout = connectTimeoutMs
+        socket.tcpNoDelay = true
+        inputStream = PgInputStream(socket.getInputStream())
+        outputStream = PgOutputStream(socket.getOutputStream())
+    }
+
+    /** Wraps the socket in TLS, verifying [host] as [config] says. */
+    fun upgradeToSSL(host: String, port: Int, config: SslConfiguration) {
+        val sslSocket = SslNegotiator.upgrade(socket, host, port, config)
+        socket = sslSocket
+        inputStream.changeStream(socket.getInputStream())
+        outputStream.changeStream(socket.getOutputStream())
+    }
+
+    /** Whether the connection ended up encrypted, whatever `sslmode` asked for. */
+    val isSecure: Boolean
+        get() = socket is SSLSocket
+
+    /** The certificate the server presented, verified or not, which channel binding hashes; `null` in plaintext. */
+    val peerCertificate: X509Certificate?
+        get() {
+            val sslSocket = socket as? SSLSocket ?: return null
+            return try {
+                sslSocket.session.peerCertificates.firstOrNull() as? X509Certificate
+            } catch (_: SSLPeerUnverifiedException) {
+                null
+            }
+        }
+
+    //-----------------------------------------------------SESSION------------------------------------------------------
     var processId: Int = -1
     var secretKey: ByteArray = ByteArray(0)
-    /** Whether the stream broke, after which nothing more is sent or read on it; [brokenBecause] says how. */
-    @Volatile
-    var isBroken: Boolean = false
-        private set
+
+    val parameters = mutableMapOf<String, String>()
 
     /**
-     * How the stream broke, for the `details` of every call after the one that found it: the `FATAL` the server ended
-     * the session with, or else the first thing that failed here.
+     * Whether the server sent `AuthenticationOk`. Until it does, a message with a length below 4 or above
+     * [MAX_PRE_AUTH_MESSAGE_LENGTH] is refused before anything is allocated for it.
      */
-    @Volatile
-    var brokenBecause: String? = null
+    var authenticated: Boolean = false
         private set
 
-    var maxCachedRowSize: Int = 65536
+    /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
+    var startupComplete: Boolean = false
 
-    /** Marks the stream broken, keeping [because] unless something broke it first. */
-    private fun markBroken(because: String) {
-        if (brokenBecause == null) brokenBecause = because
-        isBroken = true
-    }
+    /** The status of the last `ReadyForQuery`: `I` idle, `T` in a transaction, `E` in a failed one. */
+    var transactionStatus: Char = 'I'
+        private set
+
+    private val _notifications = MutableSharedFlow<PgNotification>(
+        extraBufferCapacity = notificationBufferCapacity,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val notifications: SharedFlow<PgNotification> = _notifications
+
+    //----------------------------------------------------EXCHANGES-----------------------------------------------------
+    val lock = ReentrantLock()
 
     /**
      * The transfer that last held this connection in copy mode, live or spent; [CopyOperation.isActive] says which.
@@ -166,60 +195,15 @@ internal class PgStream(
         exchangeInProgress = false
     }
 
-    /** The status of the last `ReadyForQuery`: `I` idle, `T` in a transaction, `E` in a failed one. */
-    var transactionStatus: Char = 'I'
-        private set
+    //---------------------------------------------------READ TIMEOUT---------------------------------------------------
+    /** Guards [configuredTimeout] and [temporaryTimeout] together with the socket's timeout, which follows them. */
+    private val timeoutLock = ReentrantLock()
 
+    /** The read timeout [networkTimeout] holds, which every temporary one returns to. */
+    private var configuredTimeout = connectTimeoutMs
 
-    /** Buffers reused for each `DataRow`, which a `Row` decodes as it is built. */
-    private var sharedRowData = ByteArray(1024)
-    private var sharedColumnOffsets = IntArray(16)
-    private var sharedColumnLengths = IntArray(16)
-
-    init {
-        socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
-        socket.soTimeout = connectTimeoutMs
-        configuredTimeout = connectTimeoutMs
-        socket.tcpNoDelay = true
-        inputStream = PgInputStream(socket.getInputStream())
-        outputStream = PgOutputStream(socket.getOutputStream())
-    }
-
-    /** Wraps the socket in TLS, verifying [host] as [config] says. */
-    fun upgradeToSSL(host: String, port: Int, config: SslConfiguration) {
-        val sslSocket = SslNegotiator.upgrade(socket, host, port, config)
-        socket = sslSocket
-        inputStream.changeStream(socket.getInputStream())
-        outputStream.changeStream(socket.getOutputStream())
-    }
-
-    /** Whether the connection ended up encrypted, whatever `sslmode` asked for. */
-    val isSecure: Boolean
-        get() = socket is SSLSocket
-
-    /** The certificate the server presented, verified or not, which channel binding hashes; `null` in plaintext. */
-    val peerCertificate: X509Certificate?
-        get() {
-            val sslSocket = socket as? SSLSocket ?: return null
-            return try {
-                sslSocket.session.peerCertificates.firstOrNull() as? X509Certificate
-            } catch (_: SSLPeerUnverifiedException) {
-                null
-            }
-        }
-
-
-    val parameters = mutableMapOf<String, String>()
-
-    /**
-     * Whether the server sent `AuthenticationOk`. Until it does, a message with a length below 4 or above
-     * [MAX_PRE_AUTH_MESSAGE_LENGTH] is refused before anything is allocated for it.
-     */
-    var authenticated: Boolean = false
-        private set
-
-    /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
-    var startupComplete: Boolean = false
+    /** The read timeout in force instead of [configuredTimeout] while [withReadTimeout] runs, or `null`. */
+    private var temporaryTimeout: Int? = null
 
     /**
      * The read timeout in milliseconds, `0` for none: the one set here, whatever [withReadTimeout] has in force for a
@@ -269,12 +253,8 @@ internal class PgStream(
             throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
     }
-    private val _notifications = MutableSharedFlow<PgNotification>(
-        extraBufferCapacity = notificationBufferCapacity,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    val notifications: SharedFlow<PgNotification> = _notifications
 
+    //-----------------------------------------------------WRITING------------------------------------------------------
     /**
      * Writes [msg] to the buffer, which goes out to the socket whenever it fills up.
      *
@@ -321,6 +301,14 @@ internal class PgStream(
         }
         return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
     }
+
+    //-----------------------------------------------------READING------------------------------------------------------
+    var maxCachedRowSize: Int = 65536
+
+    /** Buffers reused for each `DataRow`, which a `Row` decodes as it is built. */
+    private var sharedRowData = ByteArray(1024)
+    private var sharedColumnOffsets = IntArray(16)
+    private var sharedColumnLengths = IntArray(16)
 
     /**
      * The next message, waiting for it.
@@ -647,6 +635,26 @@ internal class PgStream(
         return ErrorOrNoticeMessage(fields)
     }
 
+    //--------------------------------------------------BROKEN STREAM---------------------------------------------------
+    /** Whether the stream broke, after which nothing more is sent or read on it; [brokenBecause] says how. */
+    @Volatile
+    var isBroken: Boolean = false
+        private set
+
+    /**
+     * How the stream broke, for the `details` of every call after the one that found it: the `FATAL` the server ended
+     * the session with, or else the first thing that failed here.
+     */
+    @Volatile
+    var brokenBecause: String? = null
+        private set
+
+    /** Marks the stream broken, keeping [because] unless something broke it first. */
+    private fun markBroken(because: String) {
+        if (brokenBecause == null) brokenBecause = because
+        isBroken = true
+    }
+
     /**
      * Gives the connection up once the session's `client_encoding` is [value]: text goes both ways as UTF-8, which the
      * server would read and write as [value] from then on. What is left of the response is never read.
@@ -671,6 +679,7 @@ internal class PgStream(
         if (startupComplete) throw ExceptionTranslator.translateTermination(error)
     }
 
+    //-----------------------------------------------------CLOSING------------------------------------------------------
     /**
      * Waits, within the read timeout, for the server to close this connection, which is how it answers a cancel
      * request. Never throws.
