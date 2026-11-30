@@ -5,6 +5,8 @@ import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
+import io.github.octaviusframework.driver.type.PgStandardType
+import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.driver.util.reflection.toDataMap
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.AfterAll
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertIs
 
 /**
  * Every dimension of a PostgreSQL array is its own level on the Kotlin side, and each level can be any shape the
@@ -221,6 +224,20 @@ class NestedArrayTest : AbstractIntegrationTest() {
 
         val none: List<Allegiance> = roundTrip(map.getValue("campaigns")!!)
         assertEquals(emptyList<Allegiance>(), none)
+    }
+
+    @Test
+    fun `a collection, an Array or a primitive array sent as a type of another kind is refused as not an array`() {
+        fun refused(value: Any): TypeException {
+            val ex = assertThrows<MappingException> { declaredType(value) }
+            return assertIs<TypeException>(ex.cause)
+        }
+
+        for (value in listOf(listOf(1, 2), arrayOf(1, 2), intArrayOf(1, 2))) {
+            val ex = refused(value.withPgType(PgStandardType.INT4))
+            assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason, value::class.simpleName)
+            assertEquals("Type 'int4' is not an array", ex.details)
+        }
     }
 
     @Test

@@ -88,19 +88,20 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
         val expectedSize = dimensions.fold(1) { acc, dim -> acc * dim.size }
 
         val arrayType = if (expectedOid.isKnownOid) {
-            context.types.dictionary.getBaseType(expectedOid) as? PgType.Array
+            val type = context.types.dictionary.getBaseType(expectedOid)
+            type as? PgType.Array ?: throw TypeException(
+                TypeExceptionReason.NOT_A_CONTAINER,
+                oid = expectedOid,
+                details = "Type '${type.name}' is not an array"
+            )
         } else {
             val elementOid = findFirstNonNull(source)?.let { elementOidOf(it, context) }
                 ?: elementClassOf(source)?.let { context.defaultOidForClass(it) }
-
-            elementOid?.let { context.types.dictionary.getArrayType(it) }
-        }
-
-        if (arrayType == null) {
-            throw TypeException(
-                TypeExceptionReason.TYPE_NOT_FOUND,
-                details = "Cannot infer array type for the collection. The collection is empty, contains only nulls, or the element type is unknown. Use explicit typing (e.g. .withPgType(...))."
-            )
+                ?: throw TypeException(
+                    TypeExceptionReason.TYPE_NOT_FOUND,
+                    details = "Cannot infer array type for the collection. The collection is empty, contains only nulls, or the element type is unknown. Use explicit typing (e.g. .withPgType(...))."
+                )
+            context.types.dictionary.getArrayType(elementOid)
         }
 
         val elementOid = arrayType.elementOid

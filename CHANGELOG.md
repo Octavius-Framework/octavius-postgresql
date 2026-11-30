@@ -58,6 +58,11 @@
   private properties already were. Building one failed with `MappingException(CONVERSION_ERROR)`, caused by
   kotlin-reflect's `IllegalCallableAccessException`.
 
+- A collection, an `Array` or a primitive array sent as a type that is not an array, through `withPgType` or as the
+  attribute of a composite, fails with `MappingException(CONVERSION_ERROR)` caused by `TypeException(NOT_A_CONTAINER)`
+  naming that type, as a `Range` already did. The cause was `TYPE_NOT_FOUND`, saying the collection was empty or its
+  element type unknown and suggesting the `withPgType` that had named the type.
+
 - The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.
   They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed
   `@name` in the SQL sent, and `SqlScript.split` took the rest of the script for the comment.

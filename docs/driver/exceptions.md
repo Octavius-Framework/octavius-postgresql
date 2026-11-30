@@ -386,7 +386,7 @@ Raised by the driver itself, so it has no `sqlState` and no `serverErrorMessage`
 | Reason (`TypeExceptionReason`) | When                                                                                                              |
 |:-------------------------------|:------------------------------------------------------------------------------------------------------------------|
 | `TYPE_NOT_FOUND`               | The type is not in the catalog — often a `CREATE TYPE` after it was loaded, which `session.reloadTypes()` fixes   |
-| `NOT_A_CONTAINER`              | The OID is not the composite, record, range or multirange the call needs                                          |
+| `NOT_A_CONTAINER`              | The OID is not the array, composite, record, range or multirange the call needs                                   |
 | `MISSING_CODEC`                | The driver has no codec for that OID — see [Type System](type-system.md#base-types-the-driver-does-not-implement) |
 
 ### 15. `CodecException`

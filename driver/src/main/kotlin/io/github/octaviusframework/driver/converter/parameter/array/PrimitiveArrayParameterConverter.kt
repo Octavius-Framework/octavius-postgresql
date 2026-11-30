@@ -23,17 +23,18 @@ internal object PrimitiveArrayParameterConverter : ParameterConverter<Any> {
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
 
         val arrayType = if (expectedOid.isKnownOid) {
-            context.types.dictionary.getBaseType(expectedOid) as? PgType.Array
+            val type = context.types.dictionary.getBaseType(expectedOid)
+            type as? PgType.Array ?: throw TypeException(
+                TypeExceptionReason.NOT_A_CONTAINER,
+                oid = expectedOid,
+                details = "Type '${type.name}' is not an array"
+            )
         } else {
-            context.defaultOidForClass(source.javaClass.componentType.kotlin)
-                ?.let { context.types.dictionary.getArrayType(it) }
-        }
-
-        if (arrayType == null) {
-            throw TypeException(
+            val elementOid = context.defaultOidForClass(source.javaClass.componentType.kotlin) ?: throw TypeException(
                 TypeExceptionReason.TYPE_NOT_FOUND,
                 details = "Cannot infer array type for the primitive array: ${source.javaClass.componentType} has no default PostgreSQL type. Use explicit typing (e.g. .withPgType(...))."
             )
+            context.types.dictionary.getArrayType(elementOid)
         }
 
         val elementOid = arrayType.elementOid
