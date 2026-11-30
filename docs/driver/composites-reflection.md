@@ -650,12 +650,10 @@ in the class body is left out, as everywhere [reflection reads a class](#what-re
 Keys are the mapped names, the `snake_case` form or `@PgName`, and `excludeKeys` names keys, not properties: a
 `legioStatus` is left out by `toDataMap("legio_status")`, while `toDataMap("legioStatus")` leaves out nothing.
 
-A list or a set goes in as a read-only view equal to it that keeps the element class its property declares. An empty
-one, or one of nothing but nulls, goes out as an array of that class's type, nested lists included, as an `Array` of
-the same declared type would, where on its own it would
-[need its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated). Where the element
-class settles no type on its own, an empty list still needs `withPgType`: a type parameter names no class, and in a
-`List<Range<Int>>` the class is `Range`, whose range type follows from the `Int` the class does not carry.
+A list or a set goes in as a read-only view equal to it that keeps the element class its property declares, nested
+lists included. An empty one, or one of nothing but nulls, then goes out as an array of that class's type instead of
+[needing its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated), as long as the
+class settles one alone.
 
 It takes a data class, and anything else raises `InvalidOperationException(INVALID_ARGUMENT)`. The class needs no
 registration, since its values go out one by one rather than as a composite.
