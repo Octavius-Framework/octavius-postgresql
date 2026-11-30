@@ -6,6 +6,7 @@ import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.type.PgStandardType
+import io.github.octaviusframework.driver.type.range.rangeOf
 import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.driver.util.reflection.toDataMap
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
@@ -16,7 +17,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertIs
 
 /**
  * Every dimension of a PostgreSQL array is its own level on the Kotlin side, and each level can be any shape the
@@ -228,13 +228,8 @@ class NestedArrayTest : AbstractIntegrationTest() {
 
     @Test
     fun `a collection, an Array or a primitive array sent as a type of another kind is refused as not an array`() {
-        fun refused(value: Any): TypeException {
-            val ex = assertThrows<MappingException> { declaredType(value) }
-            return assertIs<TypeException>(ex.cause)
-        }
-
         for (value in listOf(listOf(1, 2), arrayOf(1, 2), intArrayOf(1, 2))) {
-            val ex = refused(value.withPgType(PgStandardType.INT4))
+            val ex = assertThrows<TypeException> { declaredType(value.withPgType(PgStandardType.INT4)) }
             assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason, value::class.simpleName)
             assertEquals("Type 'int4' is not an array", ex.details)
         }
@@ -242,11 +237,18 @@ class NestedArrayTest : AbstractIntegrationTest() {
 
     @Test
     fun `an empty list still has no element type to go by`() {
-        val ex = assertThrows<MappingException> { declaredType(emptyList<String>()) }
+        val ex = assertThrows<TypeException> { declaredType(emptyList<String>()) }
 
-        assertTrue(
-            (ex.cause as? TypeException)?.reason == TypeExceptionReason.TYPE_NOT_FOUND,
-            "expected TYPE_NOT_FOUND underneath, got ${ex.cause}"
-        )
+        assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, ex.reason)
+    }
+
+    @Test
+    fun `an element refused as not the container it is declared as is named by its position`() {
+        val terms = listOf(rangeOf(1, 5), rangeOf(6, 9)).withPgType(PgStandardType.INT4_ARRAY)
+
+        val ex = assertThrows<TypeException> { declaredType(terms) }
+
+        assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason)
+        assertEquals(listOf("\$1", "[0]"), ex.path.asReversed())
     }
 }

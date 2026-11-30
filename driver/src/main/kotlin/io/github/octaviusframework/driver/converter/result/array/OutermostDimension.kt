@@ -6,6 +6,7 @@ import io.github.octaviusframework.driver.converter.result.mapper.ResultConverte
 import io.github.octaviusframework.driver.converter.result.mapper.wrongConverterResult
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.PgType
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -78,13 +79,10 @@ internal fun convertOutermostDimension(
                         throw wrongConverterResult(converter, converted, elementType)
                     }
                     converted
-                } catch (e: MappingException) {
-                    e.path.add("[$i]")
-                    throw e
                 } catch (e: Exception) {
                     // The converter is called here rather than through the context, so this is where its failure
                     // is wrapped - one level up, it would be wrapped without the index.
-                    val ex = MappingException(
+                    val ex = unwrappedByConversion(e) ?: MappingException(
                         MappingExceptionReason.CONVERSION_ERROR,
                         details = "Error during result deserialization: ${e.message}",
                         cause = e

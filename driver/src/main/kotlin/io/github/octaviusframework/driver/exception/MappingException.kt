@@ -40,3 +40,10 @@ private fun generateDeveloperMessage(reason: MappingExceptionReason): String =
         MappingExceptionReason.BLOCK_FAILED -> "The block handed to a streaming terminal threw; see the cause."
     }
 
+/**
+ * [e] itself where a conversion lets it through rather than wrap it in `MappingException(CONVERSION_ERROR)`: the
+ * conversion's own [MappingException], or a [TypeException], which names a type the catalog lacks, or has no codec
+ * for, wherever it is found. Otherwise `null`.
+ */
+internal fun unwrappedByConversion(e: Throwable): OctaviusException? =
+    if (e is MappingException || e is TypeException) e else null

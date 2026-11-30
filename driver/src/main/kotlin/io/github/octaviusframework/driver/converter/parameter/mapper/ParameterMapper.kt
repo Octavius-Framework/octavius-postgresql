@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.converter.parameter.mapper
 import io.github.octaviusframework.driver.container.PgContainer
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeLookup
 import io.github.octaviusframework.driver.type.PgTyped
@@ -28,6 +29,7 @@ internal class ParameterMapper(
      *   `NO_CONVERTER_FOUND` if nothing claims the value and no codec takes its class: the target's, or with no
      *   target the one for that class,
      *   `CONVERSION_ERROR` if a converter failed or returned a value no such codec takes.
+     * @throws io.github.octaviusframework.driver.exception.TypeException as a conversion raised it, unwrapped.
      */
     fun convert(source: Any?, expectedOid: Int): Any? {
         if (source == null) return null
@@ -63,11 +65,8 @@ internal class DefaultSerializationContext(
             // Nothing claimed the value; fail here, while the path still names it, if no codec takes it.
             rejectIfNoCodecTakes(source, expectedOid)
             return source
-        } catch (e: MappingException) {
-            if (pathSegment != null) e.path.add(pathSegment)
-            throw e
         } catch (e: Exception) {
-            val ex = MappingException(
+            val ex = unwrappedByConversion(e) ?: MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
                 details = "Error during parameter serialization: ${e.message}",
                 cause = e

@@ -195,7 +195,7 @@ Tidiness is the obvious half. The half worth the section is that an **empty coll
 `withPgType`**:
 
 ```kotlin
-// Column by column: MappingException(CONVERSION_ERROR), caused by TypeException(TYPE_NOT_FOUND)
+// Column by column: TypeException(TYPE_NOT_FOUND)
 session.createNamedQuery("INSERT INTO senators (cognomen, tags) VALUES (@c, @t)")
     .executeUpdate("c" to "Brutus", "t" to emptyList<String>())
 
@@ -516,8 +516,8 @@ val assessed = rangeOf(lowerBound = Tribute(1, "denarii"), upperBound = Tribute(
 session.createNativeQuery("SELECT $1 AS r").fetchRowStrict(assessed)
 ```
 
-Without the override that throws `MappingException(CONVERSION_ERROR)` caused by `TypeException(TYPE_NOT_FOUND)`, whose
-details name `Tribute` as a class with no PostgreSQL type for range bounds. The range converter has a `Range<Tribute>`,
+Without the override that throws `TypeException(TYPE_NOT_FOUND)`, whose details name `Tribute` as a class with no
+PostgreSQL type for range bounds. The range converter has a `Range<Tribute>`,
 needs the OID of `tribute` to find `tribute_range`, and asks the parameter converter for that class what type name it
 declares. With the override, or with `registerAutoComposite` (which supplies its own), the same call succeeds. Pinning
 the parameter works too, if you would rather not carry the override:

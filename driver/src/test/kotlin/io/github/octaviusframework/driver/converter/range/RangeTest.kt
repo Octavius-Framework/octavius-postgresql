@@ -16,7 +16,6 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -122,8 +121,7 @@ class RangeTest : AbstractIntegrationTest() {
     data class Milestone(val road: Int, val mile: Int)
 
     private fun typeExceptionFor(param: Any): TypeException = openSession().use { session ->
-        val ex = assertFailsWith<MappingException> { session.createNativeQuery("SELECT $1").fetchRowStrict(param) }
-        assertIs<TypeException>(ex.cause)
+        assertFailsWith<TypeException> { session.createNativeQuery("SELECT $1").fetchRowStrict(param) }
     }
 
     @Test

@@ -4,6 +4,7 @@ import io.github.octaviusframework.driver.container.PgMultirange
 import io.github.octaviusframework.driver.converter.result.mapper.DeserializationContext
 import io.github.octaviusframework.driver.converter.result.mapper.ResultConverter
 import io.github.octaviusframework.driver.exception.MappingException
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.range.MultiRange
 import io.github.octaviusframework.driver.type.PgType
 import kotlin.reflect.KClass
@@ -27,9 +28,10 @@ internal object MultiRangeResultConverter : ResultConverter<PgMultirange, MultiR
         val ranges = source.ranges.mapIndexed { i, pgRange ->
             try {
                 rangeFrom(pgRange, elementType, context)
-            } catch (e: MappingException) {
-                e.path.add("[$i]")
-                throw e
+            } catch (e: Exception) {
+                val ex = unwrappedByConversion(e) ?: throw e
+                ex.path.add("[$i]")
+                throw ex
             }
         }
 

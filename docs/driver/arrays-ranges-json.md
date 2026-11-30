@@ -118,12 +118,11 @@ goes out as `text[]`, and `arrayOfNulls<LegioStatus>(3)` as `legio_status[]` onc
 
 ```kotlin
 session.createNativeQuery("SELECT * FROM UNNEST($1)").fetchFields<Int>(emptyList<Int>())
-// MappingException(CONVERSION_ERROR), caused by TypeException(TYPE_NOT_FOUND)
+// TypeException(TYPE_NOT_FOUND)
 ```
 
-The `TypeException` is the one naming the problem; it arrives wrapped because the converter layer wraps everything that
-fails under it. A list holding nothing but nulls fails the same way, and so does an empty one whose declaration names a
-class that settles no type without its type arguments: `emptyArray<List<Int>>()` keeps `List`, and an empty
+A list holding nothing but nulls fails the same way, and so does an empty one whose declaration names a class that
+settles no type without its type arguments: `emptyArray<List<Int>>()` keeps `List`, and an empty
 `List<Range<Int>>` from `toDataMap` keeps `Range`, whose range type needs the `Int`. The fix is to say what it is:
 
 ```kotlin

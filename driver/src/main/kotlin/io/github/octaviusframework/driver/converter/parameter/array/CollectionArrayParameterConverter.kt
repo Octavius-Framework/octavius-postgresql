@@ -9,6 +9,7 @@ import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.PgTyped
 import io.github.octaviusframework.driver.type.UNRESOLVED_OID
@@ -142,9 +143,10 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
             if (item != null) {
                 try {
                     convertedElements.add(context.convert(item, elementOid, null))
-                } catch (e: MappingException) {
-                    e.path.add("[$globalIndex]")
-                    throw e
+                } catch (e: Exception) {
+                    val ex = unwrappedByConversion(e) ?: throw e
+                    ex.path.add("[$globalIndex]")
+                    throw ex
                 }
             } else {
                 convertedElements.add(null)

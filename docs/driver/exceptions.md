@@ -80,7 +80,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
 * If the server *also* reported an error, the server's error wins.
-* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, the driver's own exceptions included, so a type missing from the catalog is a `TypeException` under it. Only a `MappingException` from a nested conversion passes as it is, with its `path` extended. Whatever a codec throws arrives as a `CodecException`. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason — `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`. A `CancellationException` or an `InterruptedException` from the block is not wrapped: it is thrown as it came, ahead of any error the server sent while the rest was drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it.
+* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason — `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`. A `CancellationException` or an `InterruptedException` from the block is not wrapped: it is thrown as it came, ahead of any error the server sent while the rest was drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it.
 
 ## Message format and logging
 
@@ -391,9 +391,10 @@ Raised by the driver itself, so it has no `sqlState` and no `serverErrorMessage`
 ### 15. `CodecException`
 
 Whatever a codec throws arrives as this, the codec's own failure as the `cause` and `action` saying whether it was
-`ENCODING` or `DECODING`. On `DECODING`, `value` keeps at most the first 100 bytes; on `ENCODING` it is the value as it
-was, and only its rendering is shortened — a `ByteArray` shows as `ByteArray(n bytes)`, a longer text is cut at 100
-characters.
+`ENCODING` or `DECODING`. A value inside a container whose type has no codec is not such a failure: it is
+`TypeException(MISSING_CODEC)`, as a column of that type is. On `DECODING`, `value` keeps at most the first 100 bytes;
+on `ENCODING` it is the value as it was, and only its rendering is shortened — a `ByteArray` shows as
+`ByteArray(n bytes)`, a longer text is cut at 100 characters.
 
 ### 16. `MappingException`
 

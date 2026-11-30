@@ -56,6 +56,19 @@
   `'Krakﾃｳw'`, which reading it back through the same session hid. A script from `pg_dump` of a database in another
   encoding begins with such a `SET`, and needs it taken out.
 
+- **[BREAKING]** A `TypeException` raised while a value is converted or encoded arrives as it is, with the `path` to
+  where it was raised, array positions included, rather than inside a `MappingException(CONVERSION_ERROR)` or a
+  `CodecException`. A value inside an array, a composite, a `ROW(...)` or a range whose type has no codec, `money` or
+  `hstore` for one, raises `TypeException(MISSING_CODEC)` naming that type, on reading and on writing alike, as a
+  column or a parameter of the type does; an empty list, a value sent as a container its declared type is not, and a
+  range over a class with no type raise `TYPE_NOT_FOUND` or `NOT_A_CONTAINER` themselves. The same gap came out under
+  three names, depending on where it was looked up: as itself for a column or a `withPgType`, under a
+  `MappingException` inside a converter, under a `CodecException` inside a container. The wrapper's line led the log,
+  a conversion error whose details gave only the reason, or a container's codec failing on bytes it had not failed
+  on, with those bytes shown, and the type at fault was named only in the `cause`. A `catch` of `MappingException`
+  or `CodecException` meant for these needs `TypeException`. A `TypeException` thrown by an application's own
+  converter or codec goes on unwrapped as well.
+
 - A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
   composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
   had its map grown on the way.
@@ -85,9 +98,9 @@
   kotlin-reflect's `IllegalCallableAccessException`.
 
 - A collection, an `Array` or a primitive array sent as a type that is not an array, through `withPgType` or as the
-  attribute of a composite, fails with `MappingException(CONVERSION_ERROR)` caused by `TypeException(NOT_A_CONTAINER)`
-  naming that type, as a `Range` already did. The cause was `TYPE_NOT_FOUND`, saying the collection was empty or its
-  element type unknown and suggesting the `withPgType` that had named the type.
+  attribute of a composite, is refused with `TypeException(NOT_A_CONTAINER)` naming that type, as a `Range` is. It
+  was refused with `TYPE_NOT_FOUND`, saying the collection was empty or its element type unknown and suggesting the
+  `withPgType` that had named the type.
 
 - The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.
   They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed

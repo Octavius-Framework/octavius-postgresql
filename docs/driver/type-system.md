@@ -78,7 +78,7 @@ Selecting such a column throws `TypeException(MISSING_CODEC)` naming the OID, ra
 
 A codec needs the type to have a binary format, and a base type does not have to: an extension may give it only text input and output, as `seg` and the `isn` types (`isbn13`, `ean13`, ...) do, with `typsend` and `typreceive` empty in `pg_type`. The driver asks for every result column in binary, so the server refuses a statement returning such a column with `StatementException(UNDEFINED_OBJECT)` before any row comes back, and no codec changes that. Only the cast works, in both directions: `SELECT span::text` to read, `$1::seg` with a `String` to write.
 
-The same applies inside containers: an `int4[]` decodes fine, a `tsquery[]` fails on its elements, since the array codec still has to decode each element through the element type's codec. It surfaces under a different name there, though — the gap is reported by the container's own decode, so you get `CodecException(DECODING)` rather than the `TypeException(MISSING_CODEC)` the bare column would have given you.
+The same applies inside containers: an `int4[]` decodes fine, a `tsquery[]` fails on its elements, since the array codec still has to decode each element through the element type's codec, and so it goes for a composite's attributes and a range's bounds. The failure is the same `TypeException(MISSING_CODEC)`, naming the type with no codec, on reading and on writing alike. An empty array, an array of nothing but `NULL`s and an empty range have no value to decode and read fine. A domain over such a type has no codec either.
 
 ### Keeping the catalog fresh — `reloadTypes()`
 
@@ -117,7 +117,7 @@ Credentials, SSL settings and timeouts have no effect on the type catalog. Keyin
     * **Role:** the direct translation between basic Kotlin types and PostgreSQL's native binary format (`ByteArray` and `PgByteWriter`).
     * **Operation:** codecs work at a low level, serializing and deserializing with full awareness of PostgreSQL type OIDs. The interface is deliberately tiny — `pgTypeName`, `pgSchema`, `oid`, `kotlinClass`, `isDefaultForKotlinType`, plus the `fromBinary` / `toBinary` function pair.
     * **Registration:** every codec lands in the `TypeCatalog`, associated by Kotlin class or by the OID defined in the database.
-    * **Errors:** anything thrown inside `fromBinary` / `toBinary` is caught and re-thrown as a `CodecException` carrying the type name, schema, OID and a truncated copy of the offending bytes.
+    * **Errors:** anything thrown inside `fromBinary` / `toBinary` is caught and re-thrown as a `CodecException` carrying the type name, schema, OID and a truncated copy of the offending bytes. A `TypeException` goes on as it is.
 
 2. **Converters Layer (`ResultConverter<S, T>` / `ParameterConverter<T>`)**
     * **Role:** a higher level of abstraction, mapping the intermediate structures codecs decode (`PgComposite`, `PgArray`, `PgRecord`, `Row`) onto whatever complex, user-defined structures you actually want.

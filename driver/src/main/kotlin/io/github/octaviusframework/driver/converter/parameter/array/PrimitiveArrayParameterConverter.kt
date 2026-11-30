@@ -7,6 +7,7 @@ import io.github.octaviusframework.driver.converter.parameter.mapper.Serializati
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.isKnownOid
 import kotlin.reflect.KClass
@@ -46,9 +47,10 @@ internal object PrimitiveArrayParameterConverter : ParameterConverter<Any> {
             val item = java.lang.reflect.Array.get(source, i)
             try {
                 convertedElements.add(context.convert(item, elementOid, null))
-            } catch (e: MappingException) {
-                e.path.add("[$i]")
-                throw e
+            } catch (e: Exception) {
+                val ex = unwrappedByConversion(e) ?: throw e
+                ex.path.add("[$i]")
+                throw ex
             }
         }
 
