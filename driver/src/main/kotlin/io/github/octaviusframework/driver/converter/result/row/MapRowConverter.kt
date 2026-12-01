@@ -22,8 +22,8 @@ internal object MapRowConverter : ResultConverter<Row, Map<String, Any?>> {
         requireStringKeys(expectedType, "A row is keyed by its column names")
         val valueType = expectedType.arguments.getOrNull(1)?.type ?: typeOf<Any?>()
 
-        val result = mutableMapOf<String, Any?>()
         val columns = source.metadata.columns
+        val result = LinkedHashMap.newLinkedHashMap<String, Any?>(columns.size)
         for (index in columns.indices) {
             val column = columns[index]
             result[column.name] = context.convert<Any?>(source.getRaw(index), valueType, column.type, column.name)

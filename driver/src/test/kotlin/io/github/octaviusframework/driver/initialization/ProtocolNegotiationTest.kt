@@ -4,12 +4,14 @@ import io.github.octaviusframework.driver.ScriptedServer
 import io.github.octaviusframework.driver.auth.Authenticator
 import io.github.octaviusframework.driver.auth.ChannelBinding
 import io.github.octaviusframework.driver.auth.OAuthTokenRequest
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.backendKey
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.fatal
 import io.github.octaviusframework.driver.io.PgStream
-import io.github.octaviusframework.driver.message
+import io.github.octaviusframework.driver.login
 import io.github.octaviusframework.driver.message.frontend.StartupMessage
 import io.github.octaviusframework.driver.negotiate
 import io.github.octaviusframework.driver.parameter
@@ -28,21 +30,6 @@ import kotlin.test.assertTrue
  * messages each case is about.
  */
 class ProtocolNegotiationTest {
-
-    /** Runs the login against [script] and hands [check] the stream it left, for what it recorded. */
-    private fun login(script: ByteArray, check: (PgStream, ScriptedServer) -> Unit) {
-        ScriptedServer(script).use { server ->
-            PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
-                stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
-                stream.flush()
-                Authenticator.authenticate(
-                    stream, null, ChannelBinding.PREFER, null,
-                    OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
-                )
-                check(stream, server)
-            }
-        }
-    }
 
     // Bounded by socketTimeout: a login let through would wait forever on catalog queries the script never answers.
     private fun connect(script: ByteArray): InitializationException =
@@ -87,7 +74,8 @@ class ProtocolNegotiationTest {
                     stream.flush()
                     assertThrows<InitializationException> {
                         Authenticator.authenticate(
-                            stream, null, ChannelBinding.PREFER, null,
+                            stream, null, ChannelBinding.PREFER,
+                            ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
                             OAuthTokenRequest("localhost", server.port, "postgres", "postgres")
                         )
                     }
@@ -96,6 +84,72 @@ class ProtocolNegotiationTest {
 
             assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason)
             assertTrue(ex.details!!.contains("${version ushr 16}.${version and 0xFFFF}"), ex.details)
+        }
+    }
+
+    /** Runs the login against [script] under [channelBinding] and returns its refusal. */
+    private fun refusedLogin(
+        script: ByteArray,
+        channelBinding: ChannelBinding = ChannelBinding.PREFER
+    ): InitializationException =
+        ScriptedServer(script).use { server ->
+            PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
+                stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
+                stream.flush()
+                assertThrows<InitializationException> {
+                    Authenticator.authenticate(
+                        stream, null, channelBinding,
+                        ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
+                        OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
+                    )
+                }
+            }
+        }
+
+    @Test
+    fun `should refuse a login that reports parameters, a key or readiness before AuthenticationOk`() {
+        // channelBinding=require is checked at AuthenticationOk, so a server that skipped it would get past unbound.
+        val skippingOk = mapOf(
+            "ParameterStatusMessage" to parameter("server_version", "18.6") + readyForQuery,
+            "BackendKeyDataMessage" to backendKey(32) + readyForQuery,
+            "ReadyForQueryMessage" to readyForQuery
+        )
+        for ((first, script) in skippingOk) {
+            val ex = refusedLogin(script, ChannelBinding.REQUIRE)
+
+            assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason, first)
+            assertTrue(ex.details!!.contains(first), ex.details)
+        }
+    }
+
+    @Test
+    fun `should refuse a message shorter than its length word or longer than 30000 bytes before AuthenticationOk`() {
+        // A refusal is the longest message a server sends before AuthenticationOk, and 30000 bytes is libpq's bound.
+        fun refusalDeclaring(length: Int): ByteArray {
+            val empty = fatal("28P01", "")
+            return fatal("28P01", "x".repeat(length - (empty.size - 1)))
+        }
+        assertEquals(30_000, refusalDeclaring(30_000).size - 1)
+        assertEquals(
+            InitializationExceptionReason.SERVER_REJECTED_CREDENTIALS,
+            refusedLogin(refusalDeclaring(30_000)).reason
+        )
+
+        val tooLong = refusedLogin(refusalDeclaring(30_001))
+        assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooLong.reason)
+        assertTrue(tooLong.details!!.contains("30001"), tooLong.details)
+
+        // A length word of 3 leaves a backend key of -1 bytes, which would be allocated as such.
+        val tooShort = refusedLogin(byteArrayOf('K'.code.toByte(), 0, 0, 0, 3) + ByteArray(8))
+        assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooShort.reason)
+        assertTrue(tooShort.details!!.contains("declaring 3 bytes"), tooShort.details)
+    }
+
+    @Test
+    fun `should take a message of any length once AuthenticationOk came`() {
+        val longName = "x".repeat(40_000)
+        login(authenticationOk + parameter("application_name", longName) + backendKey(4) + readyForQuery) { stream, _ ->
+            assertEquals(longName, stream.parameters["application_name"])
         }
     }
 

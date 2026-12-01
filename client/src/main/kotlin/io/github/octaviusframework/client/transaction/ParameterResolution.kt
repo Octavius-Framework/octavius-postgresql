@@ -42,7 +42,8 @@ private fun resolveOne(
 ): Any? = when (value) {
     is TransactionValue.Value -> value.value
 
-    is TransactionValue.FromStep -> resultOf(value.handle, results, paramName, stepIndex)
+    // Already in results: validatePlan admitted only handles of steps ahead of this one.
+    is TransactionValue.FromStep -> results[value.handle]
 
     is TransactionValue.Transformed<*, *> -> {
         val input = resolveOne(value.source, results, paramName, stepIndex, stepIndices)
@@ -89,19 +90,3 @@ private fun spreadOf(
                 "under '$paramName', which is not a Map."
         )
     }
-
-private fun resultOf(
-    handle: StepHandle<*>,
-    results: Map<StepHandle<*>, Any?>,
-    paramName: String,
-    stepIndex: Int
-): Any? {
-    if (!results.containsKey(handle)) {
-        throw InvalidOperationException(
-            InvalidOperationExceptionReason.INVALID_ARGUMENT,
-            details = "Step $stepIndex of the plan binds '$paramName' to a step that runs after it or comes from " +
-                "another plan. A step can only use results from steps added before it."
-        )
-    }
-    return results[handle]
-}

@@ -25,7 +25,7 @@ class Row internal constructor(
     private val resultMapper: ResultMapper
 ) {
 
-    private val values: List<Any?> = List(metadata.size) { index ->
+    private val values: Array<Any?> = Array(metadata.size) { index ->
         val colLength = columnLengths[index]
         if (colLength == -1) null
         else {

@@ -23,8 +23,9 @@ enum class InitializationExceptionReason {
      */
     TOKEN_PROVIDER_FAILED,
     /**
-     * The driver withheld the credentials the server asked for: an MD5 password, or a cleartext password or an
-     * OAuth token outside TLS or with none configured. Nothing was sent.
+     * The driver withheld the credentials the server asked for: an MD5 password, a SCRAM proof over more iterations
+     * than `scramMaxIterations`, or a cleartext password or an OAuth token outside TLS or with none configured.
+     * Nothing was sent.
      */
     WITHHELD_CREDENTIALS,
     /** TLS was refused or failed, or a certificate did not verify. */

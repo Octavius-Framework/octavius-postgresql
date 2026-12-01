@@ -70,8 +70,9 @@ open class SimpleTypeBenchmark {
     @Benchmark
     fun octavius_simpleTypes(): Int {
         var count = 0
-        val rows = octaviusQuery.fetchRows()
-        for (row in rows) {
+        // One pass as the rows arrive, in one Execute. fetchRows would keep all 10 000 decoded Rows to walk them
+        // again, a cost of the second pass rather than of reading, which the mapped run does not pay either.
+        octaviusQuery.forEachRow(fetchSize = 0) { row ->
             val i = row.get<Int>(0)
             val s = row.get<String>(1)
             val b = row.get<Boolean>(2)

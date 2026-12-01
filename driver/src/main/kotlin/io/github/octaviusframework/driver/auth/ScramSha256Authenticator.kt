@@ -29,6 +29,12 @@ internal object ScramSha256Authenticator {
     /** The only channel binding type PostgreSQL implements. */
     private const val BINDING_TYPE = "tls-server-end-point"
 
+    /**
+     * The default of `scramMaxIterations`. PostgreSQL stores 4096 unless `scram_iterations` says otherwise, and
+     * PBKDF2 over a count the server picks runs on the connecting thread, which no timeout stops.
+     */
+    const val DEFAULT_MAX_ITERATIONS = 100_000
+
     private val logger = KotlinLogging.logger {}
 
     /** The client proof and the server signature to expect, both base64. */
@@ -37,14 +43,15 @@ internal object ScramSha256Authenticator {
     /**
      * Authenticates with the mechanism [mechanisms] and [channelBinding] allow, and returns whether it was bound.
      *
-     * @throws InitializationException if no mechanism fits, the certificate cannot be bound to, the server breaks
-     *   the protocol, or its signature does not verify.
+     * @throws InitializationException if no mechanism fits, the certificate cannot be bound to, the server asks
+     *   for more than [maxIterations], breaks the protocol, or its signature does not verify.
      */
     fun authenticate(
         stream: PgStream,
         password: String?,
         mechanisms: List<String>,
-        channelBinding: ChannelBinding
+        channelBinding: ChannelBinding,
+        maxIterations: Int
     ): Boolean {
         // Non-null only over TLS with binding allowed.
         val certificate = if (channelBinding == ChannelBinding.DISABLE) null else stream.peerCertificate
@@ -106,6 +113,14 @@ internal object ScramSha256Authenticator {
                 InitializationExceptionReason.PROTOCOL_VIOLATION,
                 details = "Iteration count in serverFirstMessage is not a positive number: ${serverFirst["i"]}"
             )
+        if (iterations > maxIterations) {
+            throw InitializationException(
+                InitializationExceptionReason.WITHHELD_CREDENTIALS,
+                details = "The server asked for a SCRAM proof over $iterations iterations, more than " +
+                    "scramMaxIterations ($maxIterations) allows. Nothing was computed or sent. Raise " +
+                    "scramMaxIterations if this server is trusted to ask for that many."
+            )
+        }
 
         // The server nonce must extend the client's, or a replayed message would pass.
         if (!serverNonce.startsWith(clientNonce)) {

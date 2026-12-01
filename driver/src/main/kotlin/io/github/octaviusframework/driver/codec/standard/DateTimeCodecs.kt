@@ -11,26 +11,23 @@ import io.github.octaviusframework.type.datetime.MAX
 import kotlinx.datetime.*
 import kotlin.time.Instant
 
-private const val PG_EPOCH_MICROS = 946684800000000L
+/** 2000-01-01, PostgreSQL's epoch, in seconds since 1970-01-01. */
+private const val PG_EPOCH_SECONDS = 946684800L
 private const val PG_EPOCH_DAYS = 10957
 
-private fun microsToInstant(pgMicros: Long): Instant {
-    val totalMicros = pgMicros + PG_EPOCH_MICROS
-    var seconds = totalMicros / 1000000
-    var micros = totalMicros % 1000000
-    if (micros < 0) {
-        seconds -= 1
-        micros += 1000000
-    }
-    return Instant.fromEpochSeconds(seconds, micros * 1000)
-}
+// Both ways go through seconds: microseconds from 1970 run out at 294247 AD, while PostgreSQL goes on to 294276.
+
+private fun microsToInstant(pgMicros: Long): Instant =
+    Instant.fromEpochSeconds(
+        PG_EPOCH_SECONDS + Math.floorDiv(pgMicros, 1_000_000L),
+        Math.floorMod(pgMicros, 1_000_000L) * 1000
+    )
 
 private fun instantToPgMicros(instant: Instant): Long {
     try {
-        val seconds = instant.epochSeconds
-        val nanos = instant.nanosecondsOfSecond
-        val totalMicros = Math.addExact(Math.multiplyExact(seconds, 1000000L), (nanos / 1000).toLong())
-        val pgMicros = Math.subtractExact(totalMicros, PG_EPOCH_MICROS)
+        val pgSeconds = Math.subtractExact(instant.epochSeconds, PG_EPOCH_SECONDS)
+        val micros = (instant.nanosecondsOfSecond / 1000).toLong()
+        val pgMicros = Math.addExact(Math.multiplyExact(pgSeconds, 1_000_000L), micros)
         require(!(pgMicros == Long.MAX_VALUE || pgMicros == Long.MIN_VALUE)) { "Instant value overlaps with PostgreSQL infinity representation" }
         return pgMicros
     } catch (e: ArithmeticException) {

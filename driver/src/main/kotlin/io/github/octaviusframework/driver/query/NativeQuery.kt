@@ -1,9 +1,7 @@
 package io.github.octaviusframework.driver.query
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
-import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
-import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.execution.QueryExecutor
 
@@ -49,11 +47,7 @@ class NativeQuery internal constructor(
         val execution = beginExecution()
         return withPositionalContext(params) {
             val rows = queryExecutor.query(sql, params, execution.parameterSerializer, execution.resultMapper, maxRows = 2)
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 0 or 1, got at least 2 rows."
-            )
-            rows.firstOrNull()
+            atMostOne(rows)
         }
     }
 
@@ -66,15 +60,7 @@ class NativeQuery internal constructor(
         val execution = beginExecution()
         return withPositionalContext(params) {
             val rows = queryExecutor.query(sql, params, execution.parameterSerializer, execution.resultMapper, maxRows = 2)
-            if (rows.isEmpty()) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got 0 rows."
-            )
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got at least 2 rows."
-            )
-            rows.first()
+            exactlyOne(rows)
         }
     }
 
@@ -83,7 +69,8 @@ class NativeQuery internal constructor(
      * of them under `0`. The iteration is one running statement: `statement_timeout` covers [block], and [block]
      * must not query this session.
      *
-     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws that is not an [OctaviusException].
+     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws other than an [OctaviusException], a
+     * `CancellationException` or an [InterruptedException], which pass as they are.
      */
     fun forEachRow(vararg params: Any?, fetchSize: Int, block: (Row) -> Unit) {
         val execution = beginExecution()
@@ -126,11 +113,7 @@ class NativeQuery internal constructor(
             val rows = queryExecutor.query(sql, params, execution.parameterSerializer, execution.resultMapper, maxRows = 2) {
                 execution.resultMapper.deserialize<T>(it, targetType, PgType.Record)
             }
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 0 or 1, got at least 2 rows."
-            )
-            rows.firstOrNull()
+            atMostOne(rows)
         }
     }
 
@@ -149,15 +132,7 @@ class NativeQuery internal constructor(
             val rows = queryExecutor.query(sql, params, execution.parameterSerializer, execution.resultMapper, maxRows = 2) {
                 execution.resultMapper.deserialize<T>(it, targetType, PgType.Record)
             }
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got at least 2 rows."
-            )
-            if (rows.isEmpty()) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got 0 rows."
-            )
-            rows.first()
+            exactlyOne(rows)
         }
     }
 
@@ -214,19 +189,7 @@ class NativeQuery internal constructor(
                     targetType
                 )
             }
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 0 or 1, got at least 2 rows."
-            )
-            // No row is the same absence as a NULL.
-            if (rows.isEmpty() && !targetType.isMarkedNullable) throw MappingException(
-                MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
-                details = "No rows returned, and the requested type $targetType is not nullable. " +
-                        "Declare it nullable to receive null when nothing matched."
-            )
-            // Empty here means T is nullable, checked just above; a present row already holds a T.
-            @Suppress("UNCHECKED_CAST")
-            rows.firstOrNull() as T
+            atMostOneField(rows, targetType)
         }
     }
 
@@ -250,15 +213,7 @@ class NativeQuery internal constructor(
                     targetType
                 )
             }
-            if (rows.isEmpty()) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got 0 rows."
-            )
-            if (rows.size > 1) throw InvalidOperationException(
-                InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE,
-                details = "Expected 1, got at least 2 rows."
-            )
-            rows.first()
+            exactlyOne(rows)
         }
     }
 

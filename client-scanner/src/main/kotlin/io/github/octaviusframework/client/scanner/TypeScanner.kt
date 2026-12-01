@@ -100,6 +100,15 @@ fun OctaviusClient.registerAnnotatedTypes(
     val unresolved = mutableListOf<RegisteredType>()
 
     execute {
+        // Reported, not refused: a type created later is picked up by a reload, and the converters survive it.
+        fun checkResolves(registered: RegisteredType, schema: String) {
+            try {
+                typeManager.resolveOid(registered.name, schema)
+            } catch (_: OctaviusException) {
+                unresolved += registered
+            }
+        }
+
         for (kClass in found.enums) {
             val annotation = kClass.findAnnotation<PgEnumType>()!!
             typeManager.registerEnum(
@@ -109,21 +118,16 @@ fun OctaviusClient.registerAnnotatedTypes(
                 annotation.pgConvention,
                 annotation.kotlinConvention
             )
-            enums += RegisteredType(kClass, annotation.name.ifEmpty { derivedNameOf(kClass) })
+            val registered = RegisteredType(kClass, annotation.name.ifEmpty { derivedNameOf(kClass) })
+            enums += registered
+            checkResolves(registered, annotation.schema)
         }
         for (kClass in found.composites) {
             val annotation = kClass.findAnnotation<PgCompositeType>()!!
             typeManager.registerAutoComposite(kClass, annotation.name, annotation.schema)
-            composites += RegisteredType(kClass, annotation.name.ifEmpty { derivedNameOf(kClass) })
-        }
-
-        // Reported, not refused: a type created later is picked up by a reload, and the converters survive it.
-        for (registered in enums + composites) {
-            try {
-                typeManager.resolveOid(registered.name, schemaOf(registered.kClass))
-            } catch (_: OctaviusException) {
-                unresolved += registered
-            }
+            val registered = RegisteredType(kClass, annotation.name.ifEmpty { derivedNameOf(kClass) })
+            composites += registered
+            checkResolves(registered, annotation.schema)
         }
     }
 
@@ -151,12 +155,6 @@ fun OctaviusClient.registerAnnotatedTypes(
     }
     return report
 }
-
-/** The schema the class's annotation named, or empty for "resolve through the search path". */
-private fun schemaOf(kClass: KClass<*>): String =
-    kClass.findAnnotation<PgEnumType>()?.schema
-        ?: kClass.findAnnotation<PgCompositeType>()?.schema
-        ?: ""
 
 /** The three lists a scan produces, before anything is registered. */
 private class Annotated(

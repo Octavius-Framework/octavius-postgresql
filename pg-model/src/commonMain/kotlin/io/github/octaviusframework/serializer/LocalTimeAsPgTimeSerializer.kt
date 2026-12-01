@@ -21,10 +21,10 @@ private const val END_OF_DAY = "24:00:00"
  *
  * Registered contextually by [octaviusSerializersModule]; `@Contextual` on the property is what selects it.
  */
-object LocalTimeWithEndOfDaySerializer : KSerializer<LocalTime> {
+object LocalTimeAsPgTimeSerializer : KSerializer<LocalTime> {
 
     override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor(
-        "io.github.octaviusframework.serializer.LocalTimeWithEndOfDaySerializer",
+        "io.github.octaviusframework.serializer.LocalTimeAsPgTimeSerializer",
         PrimitiveKind.STRING
     )
 

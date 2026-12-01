@@ -5,16 +5,15 @@ import io.github.octaviusframework.driver.message.ServerErrorMessage
 
 /** What happened to the connection. */
 enum class NetworkExceptionReason {
-    /** Any other I/O failure. */
+    /**
+     * The connection broke, at this call or an earlier one: a read or a write failed, the server closed it or sent a
+     * class `08` error, or the session was set to something the driver cannot work with. `details` says which.
+     */
     CONNECTION_ERROR,
-    /** A read or a connect timed out. */
+    /** A read, the connect or the login timed out. */
     CONNECTION_TIMEOUT,
-    /** The connection was already closed here, or the session aborted. */
-    CONNECTION_CLOSED,
-    /** The server closed the connection. */
-    CONNECTION_CLOSED_BY_PEER,
-    /** The connection was aborted here, by `abort()` or an interrupt. */
-    CONNECTION_ABORTED
+    /** The connection was closed on this side, by `close()`, an abort or a pool; a call that raises this sent no statement. */
+    CONNECTION_CLOSED
 }
 
 /** The connection failed or was already closed. */
@@ -33,10 +32,8 @@ class NetworkException(
 
 private fun generateDeveloperMessage(reason: NetworkExceptionReason): String =
     when (reason) {
-        NetworkExceptionReason.CONNECTION_ERROR -> "A network error occurred while communicating with the database."
+        NetworkExceptionReason.CONNECTION_ERROR -> "The connection to the database broke."
         NetworkExceptionReason.CONNECTION_TIMEOUT -> "The network connection to the database timed out."
         NetworkExceptionReason.CONNECTION_CLOSED -> "Operation cannot be performed because the connection is closed."
-        NetworkExceptionReason.CONNECTION_CLOSED_BY_PEER -> "The connection was unexpectedly closed by the peer."
-        NetworkExceptionReason.CONNECTION_ABORTED -> "The connection was explicitly aborted by the client."
     }
 

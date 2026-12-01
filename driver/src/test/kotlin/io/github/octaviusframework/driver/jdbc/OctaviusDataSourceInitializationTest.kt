@@ -50,6 +50,7 @@ class OctaviusDataSourceInitializationTest {
         assertEquals(256, ds.notificationBufferCapacity)
         assertEquals(1024, ds.initialParameterWriterCapacity)
         assertEquals(65536, ds.maxParameterWriterCapacity)
+        assertEquals(100_000, ds.scramMaxIterations)
         assertNull(ds.noticeHandlerClassName)
         assertNull(ds.oauthTokenProviderClassName)
 
@@ -59,6 +60,7 @@ class OctaviusDataSourceInitializationTest {
         ds.notificationBufferCapacity = 512
         ds.initialParameterWriterCapacity = 2048
         ds.maxParameterWriterCapacity = 131072
+        ds.scramMaxIterations = 600_000
         ds.noticeHandlerClassName = "com.example.MyNoticeHandler"
         ds.oauthTokenProviderClassName = "com.example.LegatusTokenProvider"
 
@@ -70,6 +72,7 @@ class OctaviusDataSourceInitializationTest {
         assertTrue(rendered.contains("notificationBufferCapacity=512"), rendered)
         assertTrue(rendered.contains("initialParameterWriterCapacity=2048"), rendered)
         assertTrue(rendered.contains("maxParameterWriterCapacity=131072"), rendered)
+        assertTrue(rendered.contains("scramMaxIterations=600000"), rendered)
         assertTrue(rendered.contains("noticeHandlerClassName=com.example.MyNoticeHandler"), rendered)
         assertTrue(rendered.contains("oauthTokenProviderClassName=com.example.LegatusTokenProvider"), rendered)
     }

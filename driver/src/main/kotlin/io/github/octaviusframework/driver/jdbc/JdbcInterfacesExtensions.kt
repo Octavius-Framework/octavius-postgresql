@@ -20,7 +20,8 @@ private inline fun <T> obtainingSession(from: Any, block: () -> T): T {
         return block()
     } catch (e: Exception) {
         throw e.findOctaviusCause() ?: InitializationException(
-            // A pool's borrow that timed out is transient, and worth retrying; failing to open one is not.
+            // A transient failure is how a pool reports having none free, and nothing reached the server; anything
+            // else is the data source failing to open one.
             if (e is SQLTransientConnectionException) InitializationExceptionReason.CONNECTION_UNAVAILABLE
             else InitializationExceptionReason.CONNECTION_ERROR,
             "Could not obtain a session from ${from.javaClass.name}: ${e.message}",

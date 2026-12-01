@@ -64,6 +64,10 @@ class MigrationException(
     }
 }
 
+/** `INVALID_MIGRATION` for [problem], its details opening with [origin]: the file, class or version it is about. */
+internal fun invalidMigration(origin: String, problem: String) =
+    MigrationException(MigrationExceptionReason.INVALID_MIGRATION, "$origin: $problem")
+
 private fun generateDeveloperMessage(reason: MigrationExceptionReason): String =
     when (reason) {
         MigrationExceptionReason.INVALID_MIGRATION ->

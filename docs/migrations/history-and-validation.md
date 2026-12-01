@@ -128,7 +128,9 @@ orders.
 
 The run holds a PostgreSQL advisory lock for its whole length, and **waits** for it rather than failing: the
 instance that lost the race starts a moment later. `lockTimeout` — thirty seconds by default — bounds the wait,
-and running out of it raises `LOCK_NOT_ACQUIRED`, which is the one failure here worth retrying on.
+and running out of it raises `LOCK_NOT_ACQUIRED`, which is the one failure here worth retrying on. It bounds that
+wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
+no limit unless the connection or the migration sets one.
 
 The lock key comes from the history table's name, so two applications keeping separate histories in one
 database do not wait for each other.

@@ -129,7 +129,7 @@ class SessionTerminationProtocolTest {
                 assertEquals(SessionTerminatedExceptionReason.ADMINISTRATOR_COMMAND, ex.reason)
                 assertEquals("57P01", ex.sqlState)
                 assertTrue(stream.isBroken)
-                assertEquals("57P01", stream.terminatedBy?.code)
+                assertTrue(stream.brokenBecause!!.contains("57P01"), stream.brokenBecause)
             }
             released.countDown()
         }
@@ -244,12 +244,9 @@ class SessionTerminationProtocolTest {
             loggedIn(server.port).use { stream ->
                 val ex = assertThrows<NetworkException> { executorOver(stream).execute("SELECT 1") }
 
-                assertTrue(
-                    ex.reason == NetworkExceptionReason.CONNECTION_CLOSED_BY_PEER ||
-                        ex.reason == NetworkExceptionReason.CONNECTION_ERROR,
-                    "expected the connection reported as lost, got ${ex.reason}"
-                )
-                assertEquals(null, stream.terminatedBy)
+                // An end of stream here, a reset on Windows: one failure either way.
+                assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
+                assertEquals(ex.details, stream.brokenBecause)
             }
         }
     }

@@ -18,14 +18,14 @@ class SQLExceptionWrapperTest {
 
     @Test
     fun `the wrapper records no stack trace and leaves the wrapped exception's intact`() {
-        val wrapped = NetworkException(NetworkExceptionReason.CONNECTION_ABORTED, sqlState = "08000")
+        val wrapped = NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
 
         val wrapper = SQLExceptionWrapper(wrapped)
 
         assertEquals(0, wrapper.stackTrace.size)
         assertTrue(wrapped.stackTrace.isNotEmpty())
         assertSame(wrapped, wrapper.wrappedException)
-        assertEquals("08000", wrapper.sqlState)
+        assertEquals("08003", wrapper.sqlState)
         assertNull(wrapper.cause)
         assertNull(wrapper.nextException)
     }

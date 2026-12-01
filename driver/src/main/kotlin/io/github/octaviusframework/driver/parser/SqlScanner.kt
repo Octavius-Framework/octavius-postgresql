@@ -20,10 +20,10 @@ internal object SqlScanner {
      */
     fun findConstructEnd(sql: String, i: Int): Int {
         return when (sql[i]) {
-            '\'' -> skipUntil(sql, i, '\'', throwOnEof = true, exceptionMessage = StatementExceptionReason.UNCLOSED_TOKEN)
+            '\'' -> skipUntil(sql, i, '\'')
             'E', 'e' -> if (i + 1 < sql.length && sql[i + 1] == '\'') skipEscapedLiteral(sql, i + 1) else i
-            '"' -> skipUntil(sql, i, '"', throwOnEof = true, exceptionMessage = StatementExceptionReason.UNCLOSED_TOKEN)
-            '-' -> if (i + 1 < sql.length && sql[i + 1] == '-') skipUntil(sql, i, '\n', throwOnEof = false) else i
+            '"' -> skipUntil(sql, i, '"')
+            '-' -> if (i + 1 < sql.length && sql[i + 1] == '-') lineCommentEnd(sql, i) else i
             '/' -> if (i + 1 < sql.length && sql[i + 1] == '*') skipComment(sql, i) else i
             '$' -> {
                 val end = findDollarQuoteEnd(sql, i)
@@ -72,14 +72,22 @@ internal object SqlScanner {
             when {
                 c == '\n' || c == '\r' -> sawNewline = true
                 c == ' ' || c == '\t' || c == '\u000C' || c == '\u000B' -> {}
-                c == '-' && j + 1 < sql.length && sql[j + 1] == '-' -> {
-                    while (j + 1 < sql.length && sql[j + 1] != '\n' && sql[j + 1] != '\r') j++
-                }
+                c == '-' && j + 1 < sql.length && sql[j + 1] == '-' -> j = lineCommentEnd(sql, j) - 1
                 else -> break
             }
             j++
         }
         return if (sawNewline && j < sql.length && sql[j] == '\'') j else -1
+    }
+
+    /**
+     * The newline ending the `--` comment at [start], or the length of [sql] where none does. As in PostgreSQL's
+     * lexer, a lone `\r` ends it as well as `\n`.
+     */
+    private fun lineCommentEnd(sql: String, start: Int): Int {
+        var i = start + 2
+        while (i < sql.length && sql[i] != '\n' && sql[i] != '\r') i++
+        return i
     }
 
     private fun findDollarQuoteEnd(sql: String, start: Int): Int {
@@ -147,17 +155,14 @@ internal object SqlScanner {
         )
     }
 
-    private fun skipUntil(sql: String, start: Int, endChar: Char, throwOnEof: Boolean = false, exceptionMessage: StatementExceptionReason? = null): Int {
+    private fun skipUntil(sql: String, start: Int, endChar: Char): Int {
         val index = sql.indexOf(endChar, start + 1)
         if (index == -1) {
-            if (throwOnEof) {
-                throw StatementException(
-                    exceptionMessage ?: StatementExceptionReason.UNCLOSED_TOKEN,
-                    "Unclosed token - [${endChar}]",
-                    position = start + 1
-                )
-            }
-            return sql.length
+            throw StatementException(
+                StatementExceptionReason.UNCLOSED_TOKEN,
+                "Unclosed token - [${endChar}]",
+                position = start + 1
+            )
         }
         return index
     }

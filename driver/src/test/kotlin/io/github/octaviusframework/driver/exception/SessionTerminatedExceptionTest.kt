@@ -102,6 +102,34 @@ class SessionTerminatedExceptionTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `every call after the session ended names the server's reason`() {
+        openSession().use { session ->
+            val pid = session.backendPid()
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                executor.submit {
+                    awaitBackend(pid, "active") { it == "active" }
+                    terminate(pid)
+                }
+                assertFailsWith<SessionTerminatedException> {
+                    session.createNativeQuery("SELECT pg_sleep(10)").fetchRows()
+                }
+            } finally {
+                executor.shutdownNow()
+            }
+
+            repeat(2) { attempt ->
+                val next = assertFailsWith<NetworkException> {
+                    session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>()
+                }
+                val call = "call ${attempt + 1} after the FATAL"
+                assertEquals(NetworkExceptionReason.CONNECTION_ERROR, next.reason, call)
+                assertTrue(next.details!!.contains("57P01"), "expected the server's reason in: ${next.details}")
+            }
+        }
+    }
+
+    @Test
     fun `idle_in_transaction_session_timeout ends the session, and the block reports that rather than its rollback`() {
         assumeUnreadFatalSurvives()
         openSession().use { session ->

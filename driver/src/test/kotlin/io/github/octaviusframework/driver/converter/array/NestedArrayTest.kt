@@ -5,6 +5,10 @@ import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
+import io.github.octaviusframework.driver.type.PgStandardType
+import io.github.octaviusframework.driver.type.range.rangeOf
+import io.github.octaviusframework.driver.type.withPgType
+import io.github.octaviusframework.driver.util.reflection.toDataMap
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertArrayEquals
@@ -191,13 +195,60 @@ class NestedArrayTest : AbstractIntegrationTest() {
         assertArrayEquals(arrayOf<Allegiance?>(null, null), none)
     }
 
+    data class Legatus(
+        val allegiances: List<Allegiance>,
+        val domiciles: Set<Domicile>,
+        val epithets: List<String?>,
+        val cohorts: List<IntArray>,
+        val seals: List<ByteArray>,
+        val campaigns: List<List<Allegiance>>
+    )
+
+    @Test
+    fun `a collection from toDataMap takes its type from the element class its property declares`() {
+        val map = Legatus(
+            allegiances = emptyList(),
+            domiciles = emptySet(),
+            epithets = listOf(null, null),
+            cohorts = emptyList(),
+            seals = emptyList(),
+            campaigns = listOf(emptyList())
+        ).toDataMap()
+
+        assertEquals("allegiance[]", declaredType(map.getValue("allegiances")!!))
+        assertEquals("domicile[]", declaredType(map.getValue("domiciles")!!))
+        assertEquals("text[]", declaredType(map.getValue("epithets")!!))
+        assertEquals("integer[]", declaredType(map.getValue("cohorts")!!))
+        assertEquals("bytea[]", declaredType(map.getValue("seals")!!))
+        assertEquals("allegiance[]", declaredType(map.getValue("campaigns")!!))
+
+        val none: List<Allegiance> = roundTrip(map.getValue("campaigns")!!)
+        assertEquals(emptyList<Allegiance>(), none)
+    }
+
+    @Test
+    fun `a collection, an Array or a primitive array sent as a type of another kind is refused as not an array`() {
+        for (value in listOf(listOf(1, 2), arrayOf(1, 2), intArrayOf(1, 2))) {
+            val ex = assertThrows<TypeException> { declaredType(value.withPgType(PgStandardType.INT4)) }
+            assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason, value::class.simpleName)
+            assertEquals("Type 'int4' is not an array", ex.details)
+        }
+    }
+
     @Test
     fun `an empty list still has no element type to go by`() {
-        val ex = assertThrows<MappingException> { declaredType(emptyList<String>()) }
+        val ex = assertThrows<TypeException> { declaredType(emptyList<String>()) }
 
-        assertTrue(
-            (ex.cause as? TypeException)?.reason == TypeExceptionReason.TYPE_NOT_FOUND,
-            "expected TYPE_NOT_FOUND underneath, got ${ex.cause}"
-        )
+        assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, ex.reason)
+    }
+
+    @Test
+    fun `an element refused as not the container it is declared as is named by its position`() {
+        val terms = listOf(rangeOf(1, 5), rangeOf(6, 9)).withPgType(PgStandardType.INT4_ARRAY)
+
+        val ex = assertThrows<TypeException> { declaredType(terms) }
+
+        assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason)
+        assertEquals(listOf("\$1", "[0]"), ex.path.asReversed())
     }
 }

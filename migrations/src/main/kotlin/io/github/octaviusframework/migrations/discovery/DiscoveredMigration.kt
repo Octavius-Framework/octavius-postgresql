@@ -2,6 +2,7 @@ package io.github.octaviusframework.migrations.discovery
 
 import io.github.octaviusframework.migrations.MigrationVersion
 import io.github.octaviusframework.migrations.OctaviusMigration
+import io.github.octaviusframework.migrations.labelOf
 
 /**
  * A migration the scan found, before anything about the database is known: a `.sql` file with its text and
@@ -82,6 +83,9 @@ internal sealed interface DiscoveredMigration {
     }
 }
 
-/** How a migration is named in a message: `2 add indexes`, or `R rebuild views` for a repeatable one. */
+/** How a migration is named in a message, as [labelOf] names it. */
 internal val DiscoveredMigration.label: String
-    get() = "${version?.text ?: "R"} $description"
+    get() = labelOf(version, description)
+
+/** Which line of [content] [offset] falls on, counting from one - a position somebody can navigate to. */
+internal fun lineOf(content: String, offset: Int): Int = content.take(offset).count { it == '\n' } + 1

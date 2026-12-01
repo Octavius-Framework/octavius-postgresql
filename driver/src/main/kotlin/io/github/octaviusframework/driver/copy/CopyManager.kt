@@ -40,7 +40,21 @@ class CopyManager internal constructor(
      *
      * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY IN.
      */
-    fun copyIn(sql: String): CopyIn {
+    fun copyIn(sql: String): CopyIn = start<CopyInResponseMessage, CopyIn>(sql, "COPY IN") { CopyIn(stream) }
+
+    /**
+     * Starts [sql], a `COPY … TO STDOUT`, and returns the handle to read it through. The connection runs nothing
+     * else until the transfer ends; closing the handle cancels one still running.
+     *
+     * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY OUT.
+     */
+    fun copyOut(sql: String): CopyOut = start<CopyOutResponseMessage, CopyOut>(sql, "COPY OUT") { CopyOut(stream) }
+
+    /**
+     * Sends [sql] and, once the server answers with an [R], returns the handle [handle] makes. A server that ran it
+     * to the end without one raises its error, or `UNEXPECTED_RESULT` where it had none.
+     */
+    private inline fun <reified R : BackendMessage, H> start(sql: String, kind: String, handle: () -> H): H {
         stream.lock.lock()
         try {
             stream.checkAvailable()
@@ -51,58 +65,16 @@ class CopyManager internal constructor(
             var errorResponse: ErrorOrNoticeMessage? = null
             while (true) {
                 when (val msg = stream.receiveMessage()) {
-                    is ErrorOrNoticeMessage -> errorResponse = msg
-                    is CopyInResponseMessage -> {
-                        logger.debug { "[PID: ${stream.processId}] COPY IN started:\n$sql" }
-                        return CopyIn(stream)
+                    is R -> {
+                        logger.debug { "[PID: ${stream.processId}] $kind started:\n$sql" }
+                        return handle()
                     }
+                    is ErrorOrNoticeMessage -> errorResponse = msg
                     is ReadyForQueryMessage -> {
-                        if (errorResponse != null) {
-                            throw ExceptionTranslator.translate(errorResponse)
-                        }
+                        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
                         throw InvalidOperationException(
                             InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                            "Query did not initiate a COPY IN operation."
-                        )
-                    }
-                    else -> { /* Ignore */ }
-                }
-            }
-        } finally {
-            stream.lock.unlock()
-        }
-    }
-
-    /**
-     * Starts [sql], a `COPY … TO STDOUT`, and returns the handle to read it through. The connection runs nothing
-     * else until the transfer ends; closing the handle cancels one still running.
-     *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY OUT.
-     */
-    fun copyOut(sql: String): CopyOut {
-        stream.lock.lock()
-        try {
-            stream.checkAvailable()
-            queryExecutor.beginWaitingTransactionNow()
-            stream.writeMessage(SimpleQueryMessage(sql))
-            stream.flush()
-
-            var errorResponse: ErrorOrNoticeMessage? = null
-            while (true) {
-                val msg = stream.receiveMessage()
-                when (msg) {
-                    is ErrorOrNoticeMessage -> errorResponse = msg
-                    is CopyOutResponseMessage -> {
-                        logger.debug { "[PID: ${stream.processId}] COPY OUT started:\n$sql" }
-                        return CopyOut(stream)
-                    }
-                    is ReadyForQueryMessage -> {
-                        if (errorResponse != null) {
-                            throw ExceptionTranslator.translate(errorResponse)
-                        }
-                        throw InvalidOperationException(
-                            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                            "Query did not initiate a COPY OUT operation."
+                            "Query did not initiate a $kind operation."
                         )
                     }
                     else -> { /* Ignore */ }
@@ -197,10 +169,18 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
      * @throws SessionTerminatedException if the server ended the session.
      */
     fun writeToCopy(data: ByteArray, offset: Int = 0, length: Int = data.size) = stream.lock.withLock {
-        if (!isActive) throw InvalidOperationException(InvalidOperationExceptionReason.RESOURCE_CLOSED, "This COPY operation is no longer active. Handles are single-use - start a new one through the CopyManager.")
+        checkActive()
         raiseIfServerEnded()
         stream.writeMessage(FrontendCopyDataMessage(data, offset, length))
         stream.flush()
+    }
+
+    /** Refuses a handle whose transfer has ended, with `RESOURCE_CLOSED`. */
+    private fun checkActive() {
+        if (!isActive) throw InvalidOperationException(
+            InvalidOperationExceptionReason.RESOURCE_CLOSED,
+            "This COPY operation is no longer active. Handles are single-use - start a new one through the CopyManager."
+        )
     }
 
     /**
@@ -211,9 +191,7 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
         while (true) {
             val msg = stream.receivePendingMessage() ?: return
             if (msg is ErrorOrNoticeMessage) {
-                do {
-                    val next = stream.receiveMessage()
-                } while (next !is ReadyForQueryMessage)
+                while (stream.receiveMessage() !is ReadyForQueryMessage) { /* up to the end of the transfer */ }
                 isActive = false
                 throw ExceptionTranslator.translate(msg)
             }
@@ -229,7 +207,7 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
     fun endCopy(): Long {
         stream.lock.lock()
         try {
-            if (!isActive) throw InvalidOperationException(InvalidOperationExceptionReason.RESOURCE_CLOSED, "This COPY operation is no longer active. Handles are single-use - start a new one through the CopyManager.")
+            checkActive()
             stream.writeMessage(FrontendCopyDoneMessage())
             stream.flush()
 
@@ -239,12 +217,7 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
                 val msg = stream.receiveMessage()
                 when (msg) {
                     is ErrorOrNoticeMessage -> errorResponse = msg
-                    is CommandCompleteMessage -> {
-                        val parts = msg.tag.split(" ")
-                        if (parts.size >= 2) {
-                            rowsAffected = parts.last().toLongOrNull() ?: 0L
-                        }
-                    }
+                    is CommandCompleteMessage -> rowsAffected = msg.rowCount
                     is ReadyForQueryMessage -> {
                         isActive = false
                         if (errorResponse != null) {
@@ -274,14 +247,7 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
             stream.flush()
             isActive = false
             logger.debug { "[PID: ${stream.processId}] COPY IN cancelled" }
-            
-            // Discard messages until ReadyForQuery
-            while (true) {
-                val msg = stream.receiveMessage()
-                if (msg is ReadyForQueryMessage) {
-                    break
-                }
-            }
+            while (stream.receiveMessage() !is ReadyForQueryMessage) { /* up to the end of the transfer */ }
         } finally {
             stream.lock.unlock()
         }
@@ -352,13 +318,7 @@ class CopyOut internal constructor(private val stream: PgStream) : CopyOperation
             // Nothing left to drain on a connection that is gone; see CopyIn.cancelCopy.
             if (stream.isBroken) return
             logger.debug { "[PID: ${stream.processId}] COPY OUT cancelled" }
-            // Wait for ReadyForQuery
-            while (true) {
-                val msg = stream.receiveMessage()
-                if (msg is ReadyForQueryMessage) {
-                    break
-                }
-            }
+            while (stream.receiveMessage() !is ReadyForQueryMessage) { /* up to the end of the transfer */ }
         } finally {
             stream.lock.unlock()
         }

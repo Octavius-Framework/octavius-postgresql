@@ -63,7 +63,8 @@ converts what it can by itself: an `int4[]` fills a `bigint[]` column, its unnes
 
 An `emptyList()` has no element to take a type from, so it fails with `MappingException(CONVERSION_ERROR)` caused by
 `TypeException(TYPE_NOT_FOUND)`. Return early where an empty batch means no work, or state its type as
-[Empty collections need their type stated](arrays-ranges-json.md#empty-collections-need-their-type-stated) shows.
+[An empty collection on its own needs its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated)
+shows.
 
 ## Updating
 

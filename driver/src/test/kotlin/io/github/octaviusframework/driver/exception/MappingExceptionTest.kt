@@ -89,7 +89,7 @@ class MappingExceptionTest {
         // every layer writes to it, not only the mapper that raised this.
         val rendered = ex.toString()
         assertTrue(rendered.contains("PATH: employees -> [1] -> address -> city"), "Expected path missing, got: $rendered")
-        assertTrue(details.contains("Missing non-nullable attribute 'city'"), "Expected missing attribute message, got: $details")
+        assertTrue(details.contains("Missing attribute 'city'"), "Expected missing attribute message, got: $details")
     }
 
     @Test
@@ -116,9 +116,8 @@ class MappingExceptionTest {
             deserializer.deserialize<Company>(companyComposite, typeOf<Company>(), companyComposite.type)
         }
         logger.error(ex) {}
-        val details = ex.getDetailedMessage()
+        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, ex.reason)
         assertEquals(listOf("employees", "[0]", "name"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
-        assertTrue(details.contains("Null value for non-nullable attribute 'name'"), "Expected null property message, got: $details")
     }
 
     @Test

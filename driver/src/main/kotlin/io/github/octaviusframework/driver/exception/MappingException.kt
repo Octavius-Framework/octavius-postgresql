@@ -8,7 +8,7 @@ enum class MappingExceptionReason {
     COLUMN_NOT_FOUND,
     /** A converter failed, or a value is not of the type asked for. */
     CONVERSION_ERROR,
-    /** A `NULL` where a non-nullable type was asked for. */
+    /** A `NULL` where a non-nullable type was asked for, or an attribute a written class has no property for. */
     REQUIRED_ATTRIBUTE_MISSING,
     /** The block handed to a streaming terminal threw; what it threw is the `cause`. */
     BLOCK_FAILED
@@ -40,3 +40,10 @@ private fun generateDeveloperMessage(reason: MappingExceptionReason): String =
         MappingExceptionReason.BLOCK_FAILED -> "The block handed to a streaming terminal threw; see the cause."
     }
 
+/**
+ * [e] itself where a conversion lets it through rather than wrap it in `MappingException(CONVERSION_ERROR)`: the
+ * conversion's own [MappingException], or a [TypeException], which names a type the catalog lacks, or has no codec
+ * for, wherever it is found. Otherwise `null`.
+ */
+internal fun unwrappedByConversion(e: Throwable): OctaviusException? =
+    if (e is MappingException || e is TypeException) e else null

@@ -83,6 +83,11 @@ class SqlScriptTest {
     }
 
     @Test
+    fun `a lone carriage return ends a line comment`() {
+        assertEquals(listOf("-- first\rSELECT 1", "SELECT 2"), sqlOf("-- first\rSELECT 1; SELECT 2"))
+    }
+
+    @Test
     fun `a semicolon inside a nested block comment is not a separator`() {
         assertEquals(listOf("SELECT /* a; /* b; */ c; */ 1"), sqlOf("SELECT /* a; /* b; */ c; */ 1"))
     }

@@ -20,6 +20,9 @@ class MigrationLockTest {
         MigrationLock(MigrationTestDatabase.SCHEMA, table, timeout)
 
     companion object {
+        /** An advisory lock in the single-key space, which the migrator's two-key lock never meets. */
+        private const val OTHER_KEY = 1_487_000_000L
+
         @JvmStatic
         @AfterAll
         fun cleanUp() = MigrationTestDatabase.drop()
@@ -144,6 +147,33 @@ class MigrationLockTest {
             }
         } finally {
             releaseFirst.countDown()
+            holder.join()
+        }
+    }
+
+    @Test
+    fun `the block waits for its own locks as long as the session would, not as long as for the migration lock`() {
+        val otherHasIt = CountDownLatch(1)
+        val held = 600L
+
+        val holder = thread {
+            MigrationTestDatabase.session().use { session ->
+                session.createNativeQuery("SELECT pg_advisory_lock($OTHER_KEY)").execute(ignoreRows = true)
+                otherHasIt.countDown()
+                Thread.sleep(held)
+            }
+        }
+        assertTrue(otherHasIt.await(10, TimeUnit.SECONDS), "the other session never took its lock")
+
+        try {
+            MigrationTestDatabase.session().use { session ->
+                session.createNativeQuery("SET lock_timeout = '10s'").execute()
+                // Under the migration lock's 200 ms, this would give up before the holder lets go.
+                lock(timeout = 200.milliseconds).withLock(session) {
+                    session.createNativeQuery("SELECT pg_advisory_lock($OTHER_KEY)").execute(ignoreRows = true)
+                }
+            }
+        } finally {
             holder.join()
         }
     }

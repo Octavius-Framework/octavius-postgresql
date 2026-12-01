@@ -3,6 +3,13 @@ package io.github.octaviusframework.client.transaction
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 
+/** Each step's place in [steps] by its handle, the number a failure or a description names it by. */
+internal fun stepIndices(steps: List<TransactionPlan.PlannedStep>): Map<StepHandle<*>, Int> {
+    val indices = HashMap<StepHandle<*>, Int>(steps.size)
+    steps.forEachIndexed { index, step -> indices[step.handle] = index }
+    return indices
+}
+
 /**
  * Checks a plan before a transaction is opened, so a malformed one fails before any step has done its work: a
  * query that cannot render, and a handle naming no step ahead of it in this plan. The second can only come from
@@ -13,8 +20,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationExceptionRea
  * parameter to a handle from another plan or to a step that runs after it.
  */
 internal fun validatePlan(steps: List<TransactionPlan.PlannedStep>): Map<StepHandle<*>, Int> {
-    val indexByHandle = HashMap<StepHandle<*>, Int>(steps.size)
-    steps.forEachIndexed { index, step -> indexByHandle[step.handle] = index }
+    val indexByHandle = stepIndices(steps)
 
     steps.forEachIndexed { index, step ->
         try {

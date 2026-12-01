@@ -88,9 +88,7 @@ session.createNativeQuery("INSERT INTO provinces (id, legion_ids) VALUES ($1, $2
 ```
 
 The element type is inferred from the first non-null element — `List<Int>` goes out as `int4[]`, `List<String>` as
-`text[]`. An `Array<T>` with no non-null element takes `T` instead, which the array keeps at runtime:
-`emptyArray<String>()` goes out as `text[]`, and `arrayOfNulls<LegioStatus>(3)` as `legio_status[]` once the enum is
-registered. Usually that is the end of it, including when the column is wider than what you sent: a `List<Int>` inserted
+`text[]`. Usually that is the end of it, including when the column is wider than what you sent: a `List<Int>` inserted
 into a `bigint[]` column is widened by PostgreSQL's own assignment cast, with nothing needed on the Kotlin side.
 
 Where you do have to intervene, [`withPgType`](type-system.md#pgtyped) is not a cast: it names what you are sending
@@ -104,22 +102,28 @@ listOf(1, 2, 3).withPgType(PgStandardType.INT8_ARRAY)
 session.createNativeQuery("SELECT $1::int8[]").fetchRowStrict(listOf(1, 2, 3))
 ```
 
-`withPgType` is for a collection the driver cannot type at all, [an empty one](#empty-collections-need-their-type-stated).
+`withPgType` is for a collection the driver cannot type at all,
+[an empty one on its own](#an-empty-collection-on-its-own-needs-its-type-stated).
 A cast in SQL is for what has to become something else on the server, and [When a cast earns its
 place](bulk-writes.md#when-a-cast-earns-its-place) draws that boundary for arrays.
 
-### Empty collections need their type stated
+### An empty collection on its own needs its type stated
 
-An `emptyList()` has no first element to infer from, and erasure means there is nothing else to look at:
+An array parameter takes its type from its first non-null element, and where it has none, from whatever declares its
+element type: the `T` an `Array<T>` keeps at runtime, the attribute of the
+[composite it sits in](composites-reflection.md#nested-values-take-their-oid-from-the-catalog), or the property
+[`toDataMap`](composites-reflection.md#a-class-as-named-parameters-todatamap) read it from. So `emptyArray<String>()`
+goes out as `text[]`, and `arrayOfNulls<LegioStatus>(3)` as `legio_status[]` once the enum is registered. An
+`emptyList()` passed on its own has neither, and erasure means there is nothing else to look at:
 
 ```kotlin
 session.createNativeQuery("SELECT * FROM UNNEST($1)").fetchFields<Int>(emptyList<Int>())
-// MappingException(CONVERSION_ERROR), caused by TypeException(TYPE_NOT_FOUND)
+// TypeException(TYPE_NOT_FOUND)
 ```
 
-The `TypeException` is the one naming the problem; it arrives wrapped because the converter layer wraps everything that
-fails under it. A list holding nothing but nulls fails the same way; an `Array<T>` does neither, since it keeps `T`. The
-fix is to say what it is:
+A list holding nothing but nulls fails the same way, and so does an empty one whose declaration names a class that
+settles no type without its type arguments: `emptyArray<List<Int>>()` keeps `List`, and an empty
+`List<Range<Int>>` from `toDataMap` keeps `Range`, whose range type needs the `Int`. The fix is to say what it is:
 
 ```kotlin
 import io.github.octaviusframework.driver.type.PgStandardType
@@ -384,8 +388,8 @@ converter is the shape.
 
 * **Nullable elements go in the element type.** `List<Int?>` for an array that may hold `NULL`; `List<Int>` throws
   `REQUIRED_ATTRIBUTE_MISSING` when one turns up.
-* **Empty collections need `withPgType`.** And read the `cause` when one slips through — the outer exception is a
-  `MappingException`, the useful one under it is a `TypeException`.
+* **An empty collection on its own needs `withPgType`.** Read the `cause` when one slips through — the outer exception
+  is a `MappingException`, the useful one under it is a `TypeException`.
 * **Discrete ranges come back normalized.** `[1,5]` is stored as `[1,6)`. Compare ranges by what they contain, not field
   by field.
 * **A custom range type over a built-in subtype hijacks unqualified parameters** of that element type, database-wide.

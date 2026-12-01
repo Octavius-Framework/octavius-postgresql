@@ -100,8 +100,7 @@ class TransactionPlan {
             )
         }
 
-        val indexHere = HashMap<StepHandle<*>, Int>(entries.size)
-        entries.forEachIndexed { index, step -> indexHere[step.handle] = index }
+        val indexHere = stepIndices(entries)
         for ((index, step) in other.entries.withIndex()) {
             val here = indexHere[step.handle] ?: continue
             throw InvalidOperationException(

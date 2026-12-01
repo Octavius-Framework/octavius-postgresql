@@ -50,14 +50,9 @@ class DefaultSessionProvider(private val dataSource: DataSource) : SessionProvid
         }
 
         return if (definition.propagation == TransactionPropagation.REQUIRED) {
-            // Joining, so this does not commit. The terms go to the driver anyway, which decides what a joined
-            // transaction can honour and warns about the rest.
-            active.session.transaction.required(
-                definition.isolation,
-                definition.readOnly,
-                definition.statementTimeout,
-                definition.transactionTimeout
-            ) { block() }
+            // The driver's required joins the running transaction, so this does not commit. The terms go to it
+            // anyway, and it decides what a joined transaction can honour and warns about the rest.
+            open(active.session, definition, block)
         } else {
             active.session.transaction.nested(
                 definition.isolation,
@@ -73,8 +68,9 @@ class DefaultSessionProvider(private val dataSource: DataSource) : SessionProvid
         inNewSession(inTransaction = true) { session -> open(session, definition, block) }
 
     /**
-     * Opens a transaction on [session] and runs [block] inside it. Every term goes out with the `BEGIN` and ends
-     * with the transaction, so none follows the connection back to the pool.
+     * Runs [block] in a transaction on [session]: a new one, or the one running there, which it joins. Every term of
+     * a new one goes out with the `BEGIN` and ends with the transaction, so none follows the connection back to the
+     * pool.
      */
     private fun <T> open(session: OctaviusSession, definition: TransactionDefinition, block: () -> T): T =
         session.transaction.required(

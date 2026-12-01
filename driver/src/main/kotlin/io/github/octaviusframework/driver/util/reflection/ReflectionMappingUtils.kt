@@ -30,16 +30,23 @@ internal fun requireStringKeys(mapType: KType, keyedBy: String) {
 
 /**
  * Builds a data class from [metadata], each parameter's value from [resolveValue]. A [MissingToken] takes the
- * declared default, or `null`; a `NULL` is a value, which a default never replaces.
+ * declared default, and nothing else; a `NULL` is a value, which a default never replaces.
  *
  * @param kClass Named in the exception only.
- * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a non-nullable property has no value to take.
+ * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a property is missing and declares no default, or is
+ *   `NULL` and not nullable, `CONVERSION_ERROR` before any value is resolved if the primary constructor is private.
  */
 fun <T : Any> instantiateDataObject(
     kClass: KClass<T>,
     metadata: DataObjectClassMetadata<T>,
     resolveValue: (ConstructorParamMetadata<T>) -> Any?
 ): T {
+    if (metadata.constructorIsPrivate) throw MappingException(
+        MappingExceptionReason.CONVERSION_ERROR,
+        details = "Class ${kClass.qualifiedName ?: kClass.simpleName} has a private primary constructor, which " +
+                "reflective mapping does not call. Register a ResultConverter that builds it through its factory."
+    )
+
     val properties = metadata.constructorProperties
     // In constructor order, MissingToken standing for a parameter its declared default is to cover.
     val args = arrayOfNulls<Any?>(properties.size)
@@ -50,18 +57,16 @@ fun <T : Any> instantiateDataObject(
         val param = meta.parameter
 
         when (val result = resolveValue(meta)) {
-            // Nothing in the result set under this name: the default is what covers it.
+            // Nothing in the result set under this name: only a declared default covers it.
             MissingToken -> {
-                if (param.isOptional) {
-                    args[i] = MissingToken
-                    defaultsNeeded = true
-                } else if (!meta.type.isMarkedNullable) {
-                    throw MappingException(
-                        MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
-                        "Missing non-nullable attribute '${meta.keyName}' for $kClass",
-                        path = mutableListOf(meta.keyName)
-                    )
-                }
+                if (!param.isOptional) throw MappingException(
+                    MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING,
+                    "Missing attribute '${meta.keyName}' for $kClass, whose property declares no default to stand " +
+                            "in for it" + if (meta.type.isMarkedNullable) ". Declare `= null` to read it as null." else "",
+                    path = mutableListOf(meta.keyName)
+                )
+                args[i] = MissingToken
+                defaultsNeeded = true
             }
             // Present and NULL: a value
             null -> {
@@ -89,7 +94,9 @@ fun <T : Any> instantiateDataObject(
 
 /**
  * This data class's constructor properties by their `snake_case` names or their
- * [PgName][io.github.octaviusframework.annotation.PgName], without the keys in [excludeKeys].
+ * [PgName][io.github.octaviusframework.annotation.PgName], without the keys in [excludeKeys]. A list or a set goes in
+ * as a read-only view equal to it that keeps the element class its property declares, so an empty one goes out as the
+ * array an `Array` of that declared type would.
  *
  * @throws InvalidOperationException `INVALID_ARGUMENT` if the class is not a data class.
  */
@@ -108,7 +115,10 @@ fun <T : Any> T.toDataMap(
             return@mapNotNull null
         }
         val value = meta.property.get(this)
-        
-        keyName to value
+        val elementClass = meta.elementClass
+        if (elementClass == null || value == null) return@mapNotNull keyName to value
+
+        // Only a property that declares a collection has an element class.
+        keyName to DeclaredCollection.of(value as Collection<*>, elementClass)
     }.associate { it }
 }

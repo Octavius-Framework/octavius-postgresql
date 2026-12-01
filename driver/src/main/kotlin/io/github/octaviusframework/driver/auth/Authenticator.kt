@@ -18,12 +18,14 @@ internal object Authenticator {
     /**
      * Logs in with SCRAM-SHA-256, or with an OAuth bearer token or a cleartext password over TLS; MD5 is refused.
      *
-     * @throws InitializationException if the login is refused or fails.
+     * @throws InitializationException if the login is refused or fails, or the server sends anything but an
+     *   authentication request, an error or a protocol negotiation before `AuthenticationOk`.
      */
     fun authenticate(
         stream: PgStream,
         password: String?,
         channelBinding: ChannelBinding,
+        scramMaxIterations: Int,
         tokenProvider: OAuthTokenProvider?,
         tokenRequest: OAuthTokenRequest
     ) {
@@ -31,6 +33,17 @@ internal object Authenticator {
 
         while (true) {
             val msg = stream.receiveMessage()
+
+            // Only the exchange until AuthenticationOk, as libpq insists: a server that went straight to ReadyForQuery
+            // would skip the check the Ok branch makes.
+            if (!stream.authenticated && msg !is AuthenticationMessage && msg !is ErrorOrNoticeMessage &&
+                msg !is NegotiateProtocolVersionMessage
+            ) {
+                throw InitializationException(
+                    InitializationExceptionReason.PROTOCOL_VIOLATION,
+                    details = "Expected an authentication request from the server, got ${msg::class.simpleName}."
+                )
+            }
 
             when (msg) {
                 is AuthenticationMessage.Ok -> {
@@ -51,7 +64,7 @@ internal object Authenticator {
                     OAuthBearerAuthenticator.authenticate(stream, tokenProvider, tokenRequest, channelBinding)
                 } else {
                     boundToChannel = ScramSha256Authenticator.authenticate(
-                        stream, password, msg.mechanisms, channelBinding
+                        stream, password, msg.mechanisms, channelBinding, scramMaxIterations
                     )
                 }
 

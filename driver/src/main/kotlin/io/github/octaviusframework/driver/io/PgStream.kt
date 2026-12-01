@@ -9,7 +9,6 @@ import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
-import io.github.octaviusframework.driver.message.ServerErrorMessage
 import io.github.octaviusframework.driver.message.backend.*
 import io.github.octaviusframework.driver.message.frontend.FrontendMessage
 import io.github.octaviusframework.driver.message.frontend.TerminateMessage
@@ -34,12 +33,15 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
+import kotlin.concurrent.withLock
 
 /**
  * One socket to the server, reading and writing protocol messages.
  *
  * @property host The host as written, which a certificate is matched against.
  * @property address The address [host] resolved to that the socket reached, where a cancel request goes too.
+ * @param connectTimeoutSecs Seconds allowed for the connect and for every read until [networkTimeout] is set, `0`
+ *   standing for 10: `loginTimeout` for a connection, `cancelSignalTimeout` for a cancel request.
  * @property sslConfiguration The TLS settings, which a cancel request is sent under too.
  * @property cancelSignalTimeoutSecs Seconds allowed for a cancel request's connect and reads.
  */
@@ -47,7 +49,7 @@ internal class PgStream(
     val host: String,
     val port: Int,
     val address: InetAddress,
-    val loginTimeoutSecs: Int = 10,
+    connectTimeoutSecs: Int = 10,
     notificationBufferCapacity: Int = 256,
     val noticeHandler: NoticeHandler? = null,
     val sslConfiguration: SslConfiguration? = null,
@@ -60,19 +62,85 @@ internal class PgStream(
 
         /** How long a failed write may read what the server sent before closing, for a message that arrived in part. */
         private const val WRITE_FAILURE_READ_TIMEOUT_MS = 1000
+
+        /**
+         * The longest message taken before `AuthenticationOk`, libpq's bound for every type that is never long; none
+         * that comes before it is.
+         */
+        private const val MAX_PRE_AUTH_MESSAGE_LENGTH = 30_000
     }
-    val lock = ReentrantLock()
-    private var socket: Socket = Socket()
+
+    //------------------------------------------------------SOCKET------------------------------------------------------
+    /** The TCP socket, beneath the TLS one [socket] becomes; closing it fails whatever either is doing. */
+    private val plainSocket = Socket()
+    private var socket: Socket = plainSocket
+
+    /** The timeout of the connect and of every read until [networkTimeout] is set, in milliseconds. */
+    val connectTimeoutMs: Int = if (connectTimeoutSecs > 0) connectTimeoutSecs * 1000 else 10_000
+
     var inputStream: PgInputStream
     var outputStream: PgOutputStream
+
+    init {
+        socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
+        socket.soTimeout = connectTimeoutMs
+        socket.tcpNoDelay = true
+        inputStream = PgInputStream(socket.getInputStream(), ::outOfStep)
+        outputStream = PgOutputStream(socket.getOutputStream())
+    }
+
+    /** Wraps the socket in TLS, verifying [host] as [config] says. */
+    fun upgradeToSSL(host: String, port: Int, config: SslConfiguration) {
+        val sslSocket = SslNegotiator.upgrade(socket, host, port, config)
+        socket = sslSocket
+        inputStream.changeStream(socket.getInputStream())
+        outputStream.changeStream(socket.getOutputStream())
+    }
+
+    /** Whether the connection ended up encrypted, whatever `sslmode` asked for. */
+    val isSecure: Boolean
+        get() = socket is SSLSocket
+
+    /** The certificate the server presented, verified or not, which channel binding hashes; `null` in plaintext. */
+    val peerCertificate: X509Certificate?
+        get() {
+            val sslSocket = socket as? SSLSocket ?: return null
+            return try {
+                sslSocket.session.peerCertificates.firstOrNull() as? X509Certificate
+            } catch (_: SSLPeerUnverifiedException) {
+                null
+            }
+        }
+
+    //-----------------------------------------------------SESSION------------------------------------------------------
     var processId: Int = -1
     var secretKey: ByteArray = ByteArray(0)
-    var isBroken: Boolean = false
-    var maxCachedRowSize: Int = 65536
 
-    /** The `FATAL` or `PANIC` the server ended the session with, kept so later failures can say why. */
-    var terminatedBy: ServerErrorMessage? = null
+    val parameters = mutableMapOf<String, String>()
+
+    /**
+     * Whether the server sent `AuthenticationOk`. Until it does, a message longer than [MAX_PRE_AUTH_MESSAGE_LENGTH]
+     * is refused before anything is allocated for it, and one whose contents do not agree with its length fails the
+     * login rather than breaking the stream.
+     */
+    var authenticated: Boolean = false
         private set
+
+    /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
+    var startupComplete: Boolean = false
+
+    /** The status of the last `ReadyForQuery`: `I` idle, `T` in a transaction, `E` in a failed one. */
+    var transactionStatus: Char = 'I'
+        private set
+
+    private val _notifications = MutableSharedFlow<PgNotification>(
+        extraBufferCapacity = notificationBufferCapacity,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val notifications: SharedFlow<PgNotification> = _notifications
+
+    //----------------------------------------------------EXCHANGES-----------------------------------------------------
+    val lock = ReentrantLock()
 
     /**
      * The transfer that last held this connection in copy mode, live or spent; [CopyOperation.isActive] says which.
@@ -128,76 +196,66 @@ internal class PgStream(
         exchangeInProgress = false
     }
 
-    /** The status of the last `ReadyForQuery`: `I` idle, `T` in a transaction, `E` in a failed one. */
-    var transactionStatus: Char = 'I'
-        private set
+    //---------------------------------------------------READ TIMEOUT---------------------------------------------------
+    /** Guards [configuredTimeout] and [temporaryTimeout] together with the socket's timeout, which follows them. */
+    private val timeoutLock = ReentrantLock()
 
+    /** The read timeout [networkTimeout] holds, which every temporary one returns to. */
+    private var configuredTimeout = connectTimeoutMs
 
-    /** Buffers reused for each `DataRow`, which a `Row` decodes as it is built. */
-    private var sharedRowData = ByteArray(1024)
-    private var sharedColumnOffsets = IntArray(16)
-    private var sharedColumnLengths = IntArray(16)
+    /** The read timeout in force instead of [configuredTimeout] while [withReadTimeout] runs, or `null`. */
+    private var temporaryTimeout: Int? = null
 
-    init {
-        val connectTimeoutMs = if (loginTimeoutSecs > 0) loginTimeoutSecs * 1000 else 10000
-        socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
-        socket.soTimeout = connectTimeoutMs
-        socket.tcpNoDelay = true
-        inputStream = PgInputStream(socket.getInputStream())
-        outputStream = PgOutputStream(socket.getOutputStream())
-    }
-
-    /** Wraps the socket in TLS, verifying [host] as [config] says. */
-    fun upgradeToSSL(host: String, port: Int, config: SslConfiguration) {
-        val sslSocket = SslNegotiator.upgrade(socket, host, port, config)
-        socket = sslSocket
-        inputStream.changeStream(socket.getInputStream())
-        outputStream.changeStream(socket.getOutputStream())
-    }
-
-    /** Whether the connection ended up encrypted, whatever `sslmode` asked for. */
-    val isSecure: Boolean
-        get() = socket is SSLSocket
-
-    /** The certificate the server presented, verified or not, which channel binding hashes; `null` in plaintext. */
-    val peerCertificate: X509Certificate?
-        get() {
-            val sslSocket = socket as? SSLSocket ?: return null
-            return try {
-                sslSocket.session.peerCertificates.firstOrNull() as? X509Certificate
-            } catch (_: SSLPeerUnverifiedException) {
-                null
-            }
-        }
-
-
-    val parameters = mutableMapOf<String, String>()
-
-    /** Whether login reached its first `ReadyForQuery`; a parameter reported after it is logged as a change. */
-    var startupComplete: Boolean = false
-
-    /** The socket's read timeout in milliseconds, `0` for none. A dead socket raises a [NetworkException]. */
+    /**
+     * The read timeout in milliseconds, `0` for none: the one set here, whatever [withReadTimeout] has in force for a
+     * while. Set during one, it applies once that one ends. A dead socket raises a [NetworkException].
+     */
     var networkTimeout: Int
-        get() = try {
-            socket.soTimeout
-        } catch (e: SocketException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+        get() = timeoutLock.withLock { configuredTimeout }
+        set(value) = timeoutLock.withLock {
+            if (temporaryTimeout == null) applyTimeout(value)
+            configuredTimeout = value
         }
-        set(value) {
-            try {
-                socket.soTimeout = value
-            } catch (e: SocketException) {
-                isBroken = true
-                throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
-            }
-        }
-    private val _notifications = MutableSharedFlow<PgNotification>(
-        extraBufferCapacity = notificationBufferCapacity,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    val notifications: SharedFlow<PgNotification> = _notifications
 
+    /**
+     * Runs [block] under the read timeout [ms], then returns the socket to [networkTimeout] as it stands by then, so
+     * a timeout set meanwhile from another thread is not lost.
+     */
+    fun <T> withReadTimeout(ms: Int, block: () -> T): T {
+        timeoutLock.withLock {
+            applyTimeout(ms)
+            temporaryTimeout = ms
+        }
+        val result = try {
+            block()
+        } catch (t: Throwable) {
+            try {
+                endTemporaryTimeout()
+            } catch (restore: Exception) {
+                t.addSuppressed(restore)
+            }
+            throw t
+        }
+        endTemporaryTimeout()
+        return result
+    }
+
+    private fun endTemporaryTimeout() = timeoutLock.withLock {
+        temporaryTimeout = null
+        applyTimeout(configuredTimeout)
+    }
+
+    private fun applyTimeout(ms: Int) {
+        try {
+            socket.soTimeout = ms
+        } catch (e: SocketException) {
+            val because = "Setting the read timeout failed: ${e.message}"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
+        }
+    }
+
+    //-----------------------------------------------------WRITING------------------------------------------------------
     /**
      * Writes [msg] to the buffer, which goes out to the socket whenever it fills up.
      *
@@ -231,7 +289,8 @@ internal class PgStream(
      * a `NetworkException`. Over TLS nothing can be read after a failed write.
      */
     private fun writeFailed(e: IOException): OctaviusException {
-        isBroken = true
+        val because = "A write failed: ${e.message}"
+        markBroken(because)
         try {
             socket.soTimeout = WRITE_FAILURE_READ_TIMEOUT_MS
             readUnsolicited()
@@ -241,8 +300,22 @@ internal class PgStream(
         } catch (_: Exception) {
             // Nothing to read, or nothing that could be: the failed write is all there is to report.
         }
-        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
     }
+
+    //-----------------------------------------------------READING------------------------------------------------------
+    var maxCachedRowSize: Int = 65536
+
+    /** Buffers reused for each `DataRow`, which a `Row` decodes as it is built. */
+    private var sharedRowData = ByteArray(1024)
+    private var sharedColumnOffsets = IntArray(16)
+    private var sharedColumnLengths = IntArray(16)
+
+    /**
+     * The columns of the `RowDescription` the next `DataRow` belongs to, or `-1` once its result is complete or the
+     * exchange is over.
+     */
+    private var describedColumns = -1
 
     /**
      * The next message, waiting for it.
@@ -254,9 +327,13 @@ internal class PgStream(
         return receiveMessageInternal(isPolling = false)!!
     }
 
-    /** The next message, or `null` if none starts within the read timeout. */
-    fun pollMessage(): BackendMessage? {
-        return receiveMessageInternal(isPolling = true)
+    /**
+     * The next message, or `null` if none starts within [startWithinMs], or within [networkTimeout] for `0`. Only
+     * the wait for its first byte is bounded so; the rest is read under [networkTimeout], so a large message that
+     * arrives slowly is not cut off.
+     */
+    fun pollMessage(startWithinMs: Int): BackendMessage? {
+        return receiveMessageInternal(isPolling = true, startWithinMs = startWithinMs)
     }
 
     /**
@@ -286,199 +363,253 @@ internal class PgStream(
      *
      * @param isPolling Returns `null` on a read timeout before the message starts.
      * @param pendingOnly Returns `null` rather than wait for a message that has not started.
+     * @param startWithinMs Where positive, the read timeout while waiting for a message to start; the rest of it is
+     *   read under [networkTimeout].
      */
-    private fun receiveMessageInternal(isPolling: Boolean = false, pendingOnly: Boolean = false): BackendMessage? {
+    private fun receiveMessageInternal(
+        isPolling: Boolean = false,
+        pendingOnly: Boolean = false,
+        startWithinMs: Int = 0
+    ): BackendMessage? {
         var readingTag = true
         try {
             while (true) {
                 if (pendingOnly && !inputStream.hasPending()) return null
                 readingTag = true
-                val tag = inputStream.readByte().toInt().toChar()
+                val tagByte = if (startWithinMs > 0) {
+                    withReadTimeout(startWithinMs) { inputStream.readByte() }
+                } else {
+                    inputStream.readByte()
+                }
+                val tag = tagByte.toInt().toChar()
                 readingTag = false
                 val length = inputStream.readInt()
-                val payloadLength = length - 4
-
-                when (tag) {
-                    'S' -> {
-                        val name = inputStream.readCString()
-                        val value = inputStream.readCString()
-                        val previous = parameters.put(name, value)
-                        // Logged only where the value moved; a rollback re-reports parameters unchanged.
-                        if (startupComplete && previous != value) {
-                            logger.trace {
-                                if (previous == null) "[PID: $processId] Session parameter set: $name = $value"
-                                else "[PID: $processId] Session parameter changed: $name = $value (was $previous)"
-                            }
-                        }
-                        return ParameterStatusMessage(name, value)
-                    }
-                    'N' -> {
-                        val notice = PgNotice.from(processId, parseErrorOrNotice())
-
-                        when (notice.severity) {
-                            "WARNING" -> noticeLogger.warn { "$notice" }
-                            "NOTICE", "INFO", "LOG" -> noticeLogger.info { "$notice" }
-                            "DEBUG" -> noticeLogger.debug { "$notice" }
-                            else -> noticeLogger.info { "$notice" }
-                        }
-
-                        if (noticeHandler != null) {
-                            try {
-                                noticeHandler.handleNotice(notice)
-                            } catch (e: Exception) {
-                                logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
-                            }
-                        }
-                    }
-                    'A' -> {
-                        val pid = inputStream.readInt()
-                        val channel = inputStream.readCString()
-                        val payload = inputStream.readCString()
-                        _notifications.tryEmit(PgNotification(pid, channel, payload))
-                    }
-                    'R' -> return parseAuthentication(payloadLength)
-                    'E' -> {
-                        val error = parseErrorOrNotice()
-                        if (error.isFatal) endedByServer(error)
-                        return error
-                    }
-                    'v' -> {
-                        val newestVersion = inputStream.readInt()
-                        val numUnrecognizedOptions = inputStream.readInt()
-                        val unrecognizedOptions = mutableListOf<String>()
-                        for (i in 0 until numUnrecognizedOptions) {
-                            unrecognizedOptions.add(inputStream.readCString())
-                        }
-                        return NegotiateProtocolVersionMessage(newestVersion, unrecognizedOptions)
-                    }
-                    'K' -> {
-                        val pid = inputStream.readInt()
-                        val keyBytes = inputStream.readBytes(payloadLength - 4)
-                        return BackendKeyDataMessage(pid, keyBytes)
-                    }
-                    'Z' -> {
-                        val status = inputStream.readByte().toInt().toChar()
-                        transactionStatus = status
-                        return ReadyForQueryMessage(status)
-                    }
-                    '1' -> return ParseCompleteMessage
-                    '2' -> return BindCompleteMessage
-                    'n' -> return NoDataMessage
-                    's' -> return PortalSuspendedMessage
-                    'I' -> return EmptyQueryResponseMessage
-                    'C' -> {
-                        val commandTag = inputStream.readCString()
-                        return CommandCompleteMessage(commandTag)
-                    }
-                    'T' -> {
-                        val numFields = inputStream.readShort().toInt()
-                        val fields = mutableListOf<FieldDescription>()
-                        for (i in 0 until numFields) {
-                            val fieldName = inputStream.readCString()
-                            val tableOid = inputStream.readInt()
-                            val columnAttr = inputStream.readShort()
-                            val dataTypeOid = inputStream.readInt()
-                            val dataTypeSize = inputStream.readShort()
-                            val typeModifier = inputStream.readInt()
-                            val formatCode = inputStream.readShort()
-                            fields.add(
-                                FieldDescription(
-                                    fieldName, tableOid, columnAttr, dataTypeOid, dataTypeSize, typeModifier, formatCode
-                                )
-                            )
-                        }
-                        return RowDescriptionMessage(fields)
-                    }
-                    'D' -> {
-                        val numColumns = inputStream.readShort().toInt()
-                        val rowDataSize = payloadLength - 2
-                        
-                        val rowDataBuffer: ByteArray
-                        if (rowDataSize > maxCachedRowSize) { // Don't cache arrays larger than maxCachedRowSize to avoid memory leaks on huge values
-                            rowDataBuffer = ByteArray(rowDataSize)
-                        } else {
-                            if (sharedRowData.size < rowDataSize) {
-                                var newSize = sharedRowData.size * 2
-                                while (newSize < rowDataSize) newSize *= 2
-                                sharedRowData = ByteArray(newSize)
-                            }
-                            rowDataBuffer = sharedRowData
-                        }
-
-                        if (sharedColumnOffsets.size < numColumns) {
-                            var newSize = sharedColumnOffsets.size * 2
-                            while (newSize < numColumns) newSize *= 2
-                            sharedColumnOffsets = IntArray(newSize)
-                            sharedColumnLengths = IntArray(newSize)
-                        }
-
-                        inputStream.readFully(rowDataBuffer, rowDataSize)
-
-                        var offset = 0
-                        for (i in 0 until numColumns) {
-                            val colLength = rowDataBuffer.getIntBE(offset)
-                            offset += 4
-                            sharedColumnLengths[i] = colLength
-                            if (colLength == -1) {
-                                sharedColumnOffsets[i] = -1
-                            } else {
-                                sharedColumnOffsets[i] = offset
-                                offset += colLength
-                            }
-                        }
-                        return DataRowMessage(rowDataBuffer, sharedColumnOffsets, sharedColumnLengths)
-                    }
-                    'G' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyInResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'H' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyOutResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'W' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyBothResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'd' -> {
-                        val data = inputStream.readBytes(payloadLength)
-                        return BackendCopyDataMessage(data)
-                    }
-                    'c' -> return BackendCopyDoneMessage
-                    else -> {
-                        inputStream.skip(payloadLength)
-                        logger.trace { "IGNORING: Unsupported synchronous message type: $tag" }
-                    }
+                if (!authenticated && length > MAX_PRE_AUTH_MESSAGE_LENGTH) {
+                    throw InitializationException(
+                        InitializationExceptionReason.PROTOCOL_VIOLATION,
+                        details = "The server sent a '$tag' message declaring $length bytes before authenticating; " +
+                            "until it does, a message is at most $MAX_PRE_AUTH_MESSAGE_LENGTH bytes long."
+                    )
                 }
+                inputStream.startMessage(tag, length)
+                val message = readBody(tag, length - 4)
+                inputStream.endMessage()
+                if (message != null) return message
             }
         } catch (e: SocketTimeoutException) {
             if (isPolling && readingTag) {
                 return null
             }
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_TIMEOUT, cause = e)
+            val because = "A read timed out after ${temporaryTimeout ?: configuredTimeout} ms"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_TIMEOUT, details = because, cause = e)
         } catch (e: EOFException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED_BY_PEER, cause = e)
+            // On Windows the same close can arrive as the reset below, so both are one failure.
+            val because = "The server closed the connection"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         } catch (e: IOException) {
-            isBroken = true
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, cause = e)
+            val because = "A read failed: ${e.message}"
+            markBroken(because)
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
+    }
+
+    /**
+     * Reads the body of a [tag] message, [payloadLength] bytes; `null` for a notice, a notification or a type the
+     * driver skips.
+     */
+    private fun readBody(tag: Char, payloadLength: Int): BackendMessage? {
+        when (tag) {
+            'S' -> {
+                val name = inputStream.readCString()
+                val value = inputStream.readCString()
+                val previous = parameters.put(name, value)
+                if (name == "client_encoding" && !value.equals("UTF8", ignoreCase = true)) {
+                    throw clientEncodingChanged(value)
+                }
+                // Logged only where the value moved; a rollback re-reports parameters unchanged.
+                if (startupComplete && previous != value) {
+                    logger.trace {
+                        if (previous == null) "[PID: $processId] Session parameter set: $name = $value"
+                        else "[PID: $processId] Session parameter changed: $name = $value (was $previous)"
+                    }
+                }
+                return ParameterStatusMessage(name, value)
+            }
+            'N' -> {
+                val notice = PgNotice.from(processId, parseErrorOrNotice())
+
+                when (notice.severity) {
+                    "WARNING" -> noticeLogger.warn { "$notice" }
+                    "NOTICE", "INFO", "LOG" -> noticeLogger.info { "$notice" }
+                    "DEBUG" -> noticeLogger.debug { "$notice" }
+                    else -> noticeLogger.info { "$notice" }
+                }
+
+                if (noticeHandler != null) {
+                    try {
+                        noticeHandler.handleNotice(notice)
+                    } catch (e: Exception) {
+                        logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
+                    }
+                }
+            }
+            'A' -> {
+                val pid = inputStream.readInt()
+                val channel = inputStream.readCString()
+                val payload = inputStream.readCString()
+                _notifications.tryEmit(PgNotification(pid, channel, payload))
+            }
+            'R' -> return parseAuthentication(payloadLength)
+            'E' -> {
+                val error = parseErrorOrNotice()
+                if (error.isFatal) endedByServer(error)
+                return error
+            }
+            'v' -> {
+                val newestVersion = inputStream.readInt()
+                val numUnrecognizedOptions = inputStream.readInt()
+                val unrecognizedOptions = mutableListOf<String>()
+                for (i in 0 until numUnrecognizedOptions) {
+                    unrecognizedOptions.add(inputStream.readCString())
+                }
+                return NegotiateProtocolVersionMessage(newestVersion, unrecognizedOptions)
+            }
+            'K' -> {
+                val pid = inputStream.readInt()
+                val keyBytes = inputStream.readBytes(payloadLength - 4)
+                return BackendKeyDataMessage(pid, keyBytes)
+            }
+            'Z' -> {
+                val status = inputStream.readByte().toInt().toChar()
+                transactionStatus = status
+                describedColumns = -1
+                return ReadyForQueryMessage(status)
+            }
+            '1' -> return ParseCompleteMessage
+            '2' -> return BindCompleteMessage
+            'n' -> return NoDataMessage
+            's' -> return PortalSuspendedMessage
+            'I' -> return EmptyQueryResponseMessage
+            'C' -> {
+                val commandTag = inputStream.readCString()
+                describedColumns = -1
+                return CommandCompleteMessage(commandTag)
+            }
+            'T' -> {
+                val numFields = inputStream.readShort().toInt()
+                val fields = mutableListOf<FieldDescription>()
+                for (i in 0 until numFields) {
+                    val fieldName = inputStream.readCString()
+                    val tableOid = inputStream.readInt()
+                    val columnAttr = inputStream.readShort()
+                    val dataTypeOid = inputStream.readInt()
+                    val dataTypeSize = inputStream.readShort()
+                    val typeModifier = inputStream.readInt()
+                    val formatCode = inputStream.readShort()
+                    fields.add(
+                        FieldDescription(
+                            fieldName, tableOid, columnAttr, dataTypeOid, dataTypeSize, typeModifier, formatCode
+                        )
+                    )
+                }
+                describedColumns = numFields
+                return RowDescriptionMessage(fields)
+            }
+            'D' -> {
+                val numColumns = inputStream.readShort().toInt()
+                if (numColumns != describedColumns) {
+                    val how = if (describedColumns == -1) "with no RowDescription before it"
+                    else "with $numColumns columns where its RowDescription has $describedColumns"
+                    outOfStep(tag, payloadLength + 4, how)
+                }
+                val rowDataSize = payloadLength - 2
+
+                val rowDataBuffer: ByteArray
+                if (rowDataSize > maxCachedRowSize) { // Don't cache arrays larger than maxCachedRowSize to avoid memory leaks on huge values
+                    rowDataBuffer = ByteArray(rowDataSize)
+                } else {
+                    if (sharedRowData.size < rowDataSize) {
+                        var newSize = sharedRowData.size * 2
+                        while (newSize < rowDataSize) newSize *= 2
+                        sharedRowData = ByteArray(newSize)
+                    }
+                    rowDataBuffer = sharedRowData
+                }
+
+                if (sharedColumnOffsets.size < numColumns) {
+                    var newSize = sharedColumnOffsets.size * 2
+                    while (newSize < numColumns) newSize *= 2
+                    sharedColumnOffsets = IntArray(newSize)
+                    sharedColumnLengths = IntArray(newSize)
+                }
+
+                inputStream.readFully(rowDataBuffer, rowDataSize)
+
+                // Read from the buffer, which the stream's bound does not cover; past this row, a shared one still
+                // holds the last.
+                var offset = 0
+                for (i in 0 until numColumns) {
+                    if (rowDataSize - offset < 4) outOfStep(tag, payloadLength + 4, "fewer than its columns take")
+                    val colLength = rowDataBuffer.getIntBE(offset)
+                    offset += 4
+                    sharedColumnLengths[i] = colLength
+                    if (colLength == -1) {
+                        sharedColumnOffsets[i] = -1
+                    } else {
+                        if (colLength < 0 || colLength > rowDataSize - offset) {
+                            val how = if (colLength < 0) "one column $colLength bytes long"
+                            else "fewer than its columns take"
+                            outOfStep(tag, payloadLength + 4, how)
+                        }
+                        sharedColumnOffsets[i] = offset
+                        offset += colLength
+                    }
+                }
+                if (offset != rowDataSize) {
+                    outOfStep(tag, payloadLength + 4, "${rowDataSize - offset} more than its columns take")
+                }
+                return DataRowMessage(rowDataBuffer, sharedColumnOffsets, sharedColumnLengths, numColumns)
+            }
+            'G' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyInResponseMessage(format, numColumns, columnFormats)
+            }
+            'H' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyOutResponseMessage(format, numColumns, columnFormats)
+            }
+            'W' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyBothResponseMessage(format, numColumns, columnFormats)
+            }
+            'd' -> {
+                val data = inputStream.readBytes(payloadLength)
+                return BackendCopyDataMessage(data)
+            }
+            'c' -> return BackendCopyDoneMessage
+            else -> {
+                inputStream.skip(payloadLength)
+                logger.trace { "IGNORING: Unsupported synchronous message type: $tag" }
+            }
+        }
+        return null
     }
 
     /**
@@ -488,7 +619,10 @@ internal class PgStream(
      */
     private fun parseAuthentication(payloadLength: Int): BackendMessage {
         return when (val type = inputStream.readInt()) {
-            0 -> AuthenticationMessage.Ok
+            0 -> {
+                authenticated = true
+                AuthenticationMessage.Ok
+            }
             3 -> AuthenticationMessage.CleartextPassword
             5 -> {
                 val salt = inputStream.readBytes(4)
@@ -530,17 +664,65 @@ internal class PgStream(
         return ErrorOrNoticeMessage(fields)
     }
 
+    //--------------------------------------------------BROKEN STREAM---------------------------------------------------
+    /** Whether the stream broke, after which nothing more is sent or read on it; [brokenBecause] says how. */
+    @Volatile
+    var isBroken: Boolean = false
+        private set
+
+    /**
+     * How the stream broke, for the `details` of every call after the one that found it: the `FATAL` the server ended
+     * the session with, or else the first thing that failed here.
+     */
+    @Volatile
+    var brokenBecause: String? = null
+        private set
+
+    /** Marks the stream broken, keeping [because] unless something broke it first. */
+    private fun markBroken(because: String) {
+        if (brokenBecause == null) brokenBecause = because
+        isBroken = true
+    }
+
+    /**
+     * Fails on a [tag] message of [length] whose contents do not agree with it, [how]: a refused login before
+     * `AuthenticationOk`, a broken stream after it.
+     */
+    private fun outOfStep(tag: Char, length: Int, how: String): Nothing {
+        val because = "The server sent a '$tag' message declaring $length bytes, $how: the stream is out of step " +
+            "with the protocol"
+        if (!authenticated) {
+            throw InitializationException(InitializationExceptionReason.PROTOCOL_VIOLATION, details = because)
+        }
+        markBroken(because)
+        throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
+    }
+
+    /**
+     * Gives the connection up once the session's `client_encoding` is [value]: text goes both ways as UTF-8, which the
+     * server would read and write as [value] from then on. What is left of the response is never read.
+     */
+    private fun clientEncodingChanged(value: String): NetworkException {
+        val because = "The session's client_encoding was set to $value, and this driver sends and reads text as " +
+            "UTF-8 only, so the server would misread every character outside ASCII. The connection is closed."
+        markBroken(because)
+        dropSocket()
+        return NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
+    }
+
     /**
      * Gives the connection up on a `FATAL` or `PANIC`, which only the close follows, and raises it as
      * [SessionTerminatedException]. During login it returns, and the handshake reports it as a refusal.
      */
     private fun endedByServer(error: ErrorOrNoticeMessage) {
+        // The server's own reason, over a write that failed on finding the session gone.
+        brokenBecause = "The server ended this session (${error.code}): ${error.message}"
         isBroken = true
-        terminatedBy = ServerErrorMessage.from(error)
         dropSocket()
         if (startupComplete) throw ExceptionTranslator.translateTermination(error)
     }
 
+    //-----------------------------------------------------CLOSING------------------------------------------------------
     /**
      * Waits, within the read timeout, for the server to close this connection, which is how it answers a cancel
      * request. Never throws.
@@ -556,6 +738,18 @@ internal class PgStream(
         }
     }
 
+    /**
+     * Closes the TCP socket beneath TLS at once, from any thread, without the Terminate [close] sends or the TLS
+     * close [dropSocket] makes. Whatever is reading, writing or in a TLS handshake on it fails.
+     */
+    fun abortSocket() {
+        try {
+            plainSocket.close()
+        } catch (e: IOException) {
+            logger.trace(e) { "[PID: $processId] Failed to close the socket" }
+        }
+    }
+
     /** Closes the socket without the Terminate [close] sends, for a connection with no session behind it. */
     fun dropSocket() {
         if (!socket.isClosed) {
@@ -567,25 +761,25 @@ internal class PgStream(
         }
     }
 
-    /** Sends Terminate, if the socket is open, and closes it. */
+    /**
+     * Closes the socket, sending Terminate first unless another thread is in an exchange. That thread may be writing
+     * into the same buffer, so it gets the closed socket alone, which ends its exchange anyway.
+     */
     override fun close() {
-        if (!socket.isClosed) {
+        if (socket.isClosed) return
+        if (lock.tryLock()) {
             try {
-                // Not through writeMessage, whose failed write reads: an abort runs here while another thread may
-                // be reading.
+                // Not through writeMessage, whose failed write waits to read what the server sent.
                 TerminateMessage().encode(outputStream)
                 outputStream.flush()
             } catch (e: Exception) {
-                // Ignoring errors during close
                 logger.trace(e) { "[PID: $processId] Failed to send Terminate before closing" }
+            } finally {
+                lock.unlock()
             }
-            try {
-                socket.close()
-            } catch (e: Exception) {
-                logger.trace(e) { "[PID: $processId] Failed to close socket" }
-            }
-            logger.debug { "[PID: $processId] Connection to $host:$port closed" }
         }
+        dropSocket()
+        logger.debug { "[PID: $processId] Connection to $host:$port closed" }
     }
 }
 

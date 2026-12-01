@@ -39,6 +39,29 @@ class ToDataMapTest {
         assertEquals(mapOf("cognomen" to "Curius", "source" to "Fulvia"), Informer("Curius", "Fulvia").toDataMap())
     }
 
+    data class Legatus(
+        val cognomen: String,
+        val legions: List<Int>,
+        val provinces: Set<String>,
+        val auxilia: List<String>?
+    )
+
+    @Test
+    fun `a collection goes into the map equal to it, compared either way round`() {
+        val map = Legatus("Agricola", listOf(9, 20), setOf("Britannia"), null).toDataMap()
+        val expected = mapOf(
+            "cognomen" to "Agricola",
+            "legions" to listOf(9, 20),
+            "provinces" to setOf("Britannia"),
+            "auxilia" to null
+        )
+
+        assertEquals(expected, map)
+        assertEquals(map, expected)
+        assertEquals(expected.hashCode(), map.hashCode())
+        assertEquals("{cognomen=Agricola, legions=[9, 20], provinces=[Britannia], auxilia=null}", map.toString())
+    }
+
     @Test
     fun `a class that is not a data class is refused, naming it`() {
         val ex = assertThrows<InvalidOperationException> { Magistrate("Cato", "censor").toDataMap() }

@@ -63,21 +63,15 @@ val LocalTime.Companion.MIN: LocalTime
 val LocalTime.Companion.MAX: LocalTime
     get() = LocalTime(23, 59, 59, NANOS_PER_SECOND - 1)
 
-// Kotlinx.Datetime throw exception if years + months overflows Int
-//    require(it / 12 in Int.MIN_VALUE..Int.MAX_VALUE) {
-//        "The total number of years in $years years and $months months overflows an Int"
-// Or nanoseconds overflow Long
-//       } catch (_: ArithmeticException) {
-//        throw IllegalArgumentException("The total number of nanoseconds in $hours hours, $minutes minutes, $seconds seconds, and $nanoseconds nanoseconds overflows a Long")
-//    }
-//
-
 /**
  * The 'infinity' representation for DateTimePeriod.
  *
  * **WARNING:** This is strictly a marker value used for mapping PostgreSQL 'infinity' interval.
  * Do NOT use it for actual date arithmetic (e.g., `date + DateTimePeriod.INFINITY`),
  * as it will cause an overflow in kotlinx-datetime.
+ *
+ * Its months stay at `0` and its time part is all nanoseconds, since kotlinx-datetime refuses a period whose years
+ * and months together come to more than `Int.MAX_VALUE` years, or whose time part overflows a `Long` of nanoseconds.
  */
 val DateTimePeriod.Companion.INFINITY: DateTimePeriod
     get() = DateTimePeriod(

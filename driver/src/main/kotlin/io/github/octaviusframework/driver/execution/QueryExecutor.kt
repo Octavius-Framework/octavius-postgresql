@@ -13,6 +13,7 @@ import io.github.octaviusframework.driver.util.formatDiagnosticValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.Locale
 import kotlin.concurrent.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 private val logger = KotlinLogging.logger {}
 
@@ -128,6 +129,20 @@ internal class QueryExecutor(
         return refusal
     }
 
+    /**
+     * Raises what went wrong in an exchange, its cause first: a refused `BEGIN`, of which the statement's own error
+     * is only the failed transaction refusing it, then the server's error, then the driver's.
+     */
+    private fun raiseFailure(
+        beginRefusal: ErrorOrNoticeMessage?,
+        errorResponse: ErrorOrNoticeMessage?,
+        executionError: OctaviusException?
+    ) {
+        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
+        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
+        if (executionError != null) throw executionError
+    }
+
     /** Sends the waiting `BEGIN` now and reads its answer, for a `COPY`, which starts outside an exchange. */
     fun beginWaitingTransactionNow() = exchange {
         val messages = sendWaitingBegin()
@@ -175,13 +190,7 @@ internal class QueryExecutor(
             }
         }
 
-        // Ahead of the statement's own error, which is only the failed transaction refusing it.
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "done" }
     }
@@ -239,24 +248,7 @@ internal class QueryExecutor(
             val msg = stream.receiveMessage()
             when (msg) {
                 is ParseCompleteMessage, is BindCompleteMessage, is NoDataMessage -> { /* Expected */ }
-                is CommandCompleteMessage -> {
-                    // tag format is e.g., "INSERT 0 1", "UPDATE 5", "DELETE 2"
-                    val tag = msg.tag
-                    val lastSpace = tag.lastIndexOf(' ')
-                    if (lastSpace != -1) {
-                        var parsed = 0L
-                        for (i in lastSpace + 1 until tag.length) {
-                            val c = tag[i]
-                            if (c in '0'..'9') {
-                                parsed = parsed * 10 + (c - '0')
-                            } else {
-                                parsed = 0L
-                                break
-                            }
-                        }
-                        rowsAffected = parsed
-                    }
-                }
+                is CommandCompleteMessage -> rowsAffected = msg.rowCount
                 is DataRowMessage, is RowDescriptionMessage -> {
                     if (errorResponse == null && executionError == null) {
                         executionError = InvalidOperationException(
@@ -272,13 +264,7 @@ internal class QueryExecutor(
             }
         }
 
-        // Ahead of the statement's own error, which is only the failed transaction refusing it.
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         // A val: the trace lambda capturing the var would box it on every statement, tracing or not.
         val affected = rowsAffected
@@ -331,21 +317,14 @@ internal class QueryExecutor(
                 }
                 is NoDataMessage -> { /* Expected if query returns no rows */ }
                 is DataRowMessage -> {
-                    if (rowMetadata == null) {
-                        if (executionError == null) {
-                            executionError = InvalidOperationException(
-                                InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                                "Received DataRow before RowDescription"
-                            )
-                        }
-                    } else if (executionError == null && errorResponse == null) {
+                    if (executionError == null && errorResponse == null) {
                         try {
                             rows.add(transform(
                                 Row(
                                     msg.rawData,
                                     msg.columnOffsets,
                                     msg.columnLengths,
-                                    rowMetadata,
+                                    rowMetadata!!,
                                     mapper.catalog,
                                     mapper
                                 )
@@ -369,12 +348,7 @@ internal class QueryExecutor(
             }
         }
         
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) {
-            throw ExceptionTranslator.translate(errorResponse)
-        } else if (executionError != null) {
-            throw executionError
-        }
+        raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "${rows.size} rows" }
         return rows
@@ -382,7 +356,10 @@ internal class QueryExecutor(
 
     /**
      * Runs a query and hands each row through [transform] to [block], fetching [fetchSize] rows at a time, or all
-     * of them under `0`.
+     * of them under `0`. A [CancellationException] or an [InterruptedException] from [block] is rethrown as it came,
+     * once the result is drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an
+     * interrupted thread still learns of it. The interrupt flag is not set again: on a virtual thread it would close
+     * the socket at the next read or write, the rollback after this failure among them.
      *
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [fetchSize] is negative.
      */
@@ -411,6 +388,8 @@ internal class QueryExecutor(
             var rowMetadata: RowMetadata? = null
             var errorResponse: ErrorOrNoticeMessage? = null
             var executionError: OctaviusException? = null
+            // A CancellationException or an InterruptedException: a signal to stop, which a wrapper would hide.
+            var cancellation: Exception? = null
             // Counted whatever the log level: cheaper than a branch per row.
             var rowCount = 0L
 
@@ -437,27 +416,34 @@ internal class QueryExecutor(
                             }
                         }
                         is DataRowMessage -> {
-                            if (rowMetadata == null) {
-                                executionError = InvalidOperationException(
-                                    InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                                    "Received DataRow before RowDescription"
+                            try {
+                                block(transform(
+                                    Row(
+                                        msg.rawData,
+                                        msg.columnOffsets,
+                                        msg.columnLengths,
+                                        rowMetadata!!,
+                                        mapper.catalog,
+                                        mapper
+                                    )
+                                ))
+                                rowCount++
+                            } catch (e: OctaviusException) {
+                                executionError = e
+                                break@fetchLoop
+                            } catch (e: CancellationException) {
+                                cancellation = e
+                                break@fetchLoop
+                            } catch (e: InterruptedException) {
+                                cancellation = e
+                                break@fetchLoop
+                            } catch (e: Exception) {
+                                executionError = MappingException(
+                                    MappingExceptionReason.BLOCK_FAILED,
+                                    "Exception in block: ${e.message}",
+                                    e
                                 )
                                 break@fetchLoop
-                            } else {
-                                try {
-                                    block(transform(Row(msg.rawData, msg.columnOffsets, msg.columnLengths, rowMetadata, mapper.catalog, mapper)))
-                                    rowCount++
-                                } catch (e: OctaviusException) {
-                                    executionError = e
-                                    break@fetchLoop
-                                } catch (e: Exception) {
-                                    executionError = MappingException(
-                                        MappingExceptionReason.BLOCK_FAILED,
-                                        "Exception in block: ${e.message}",
-                                        e
-                                    )
-                                    break@fetchLoop
-                                }
                             }
                         }
                         is PortalSuspendedMessage -> {
@@ -488,9 +474,10 @@ internal class QueryExecutor(
                 }
             }
 
-            if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-            if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
-            if (executionError != null) throw executionError
+            // Ahead of an error the server sent meanwhile: whoever cancelled has given up on the result.
+            if (cancellation != null) throw cancellation
+
+            raiseFailure(beginRefusal, errorResponse, executionError)
 
             // A val, as in executeUpdate().
             val streamed = rowCount

@@ -61,20 +61,24 @@ Loading the catalog also rebuilds the `CodecDictionary`. An OID with no explicit
 | anonymous `record`    | `DynamicContainerCodec` | `PgRecord`                           |
 | range / multirange    | `DynamicContainerCodec` | `PgRange` / `PgMultirange`           |
 
-This is why a type *you* create is never a hard failure: worst case you get the generic representation back (`PgComposite`, `String`, ...) and can map it upward yourself. The converter layer is what turns those into your own classes.
+So the types a schema declares in plain SQL — `CREATE TYPE` `AS ENUM`, `AS (...)` and `AS RANGE`, `CREATE DOMAIN`, the row type of every `CREATE TABLE` — are read with nothing registered, as long as the types they are built from have codecs too. Worst case you get the generic representation back (`PgComposite`, `String`, ...) and map it upward yourself, which is what the converter layer is for. The one form of `CREATE TYPE` left out, `CREATE TYPE name (INPUT = ..., OUTPUT = ...)`, makes a base type from functions written in C, and its bytes are whatever those functions make them. That is the next section.
 
 ### Base types the driver does not implement
 
-A `PgType.Base` is a different story. Its binary layout is specific to that one type and can't be inferred from the catalog, so it needs a hand-written codec — and only the ones in [Basic codecs](#basic-codecs) have one. Everything else is discovered by the loader, appears in the `TypeDictionary`, and still has **no codec**. Notably absent today:
+A `PgType.Base` is a different story. Its binary layout is specific to that one type and can't be inferred from the catalog, so it needs a hand-written codec — and only the ones in [Basic codecs](#basic-codecs) have one. Everything else is discovered by the loader, appears in the `TypeDictionary`, and still has **no codec**. Notably absent among the built-ins:
 
 `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath`, `pg_lsn`, `pg_snapshot`/`txid_snapshot`, `aclitem`, `tid`/`xid`/`cid`, the `reg*` types (`regclass`, `regproc`, ...), `int2vector`/`oidvector`.
 
-Selecting such a column throws `TypeException(MISSING_CODEC)` naming the OID, rather than returning something plausible-but-wrong. Two ways forward:
+The same goes for every base type created with `CREATE TYPE name (INPUT = ..., OUTPUT = ...)`, which in practice means every base type an extension brings: `citext`, `hstore`, `ltree`, `cube`, PostGIS's `geometry`, pgvector's `vector`.
 
-* **Cast in SQL** — `SELECT to_tsvector('latin') :: text` or `SELECT amount::numeric`. Cheap, and usually enough.
+Selecting such a column throws `TypeException(MISSING_CODEC)` naming the OID, rather than returning something plausible-but-wrong, and passing a value declared as such a type throws the same before anything is sent. Two ways forward:
+
+* **Cast in SQL** — `SELECT to_tsvector('latin') :: text`, `SELECT amount::numeric`, or `$1::hstore` with a `String` going out as `text`. Cheap, and usually enough.
 * **Write the codec** — implement `TypeCodec<T>` against PostgreSQL's binary format for that type and `registerCodec` it. See [Custom codecs](#custom-codecs).
 
-The same applies inside containers: an `int4[]` decodes fine, a `tsquery[]` fails on its elements, since the array codec still has to decode each element through the element type's codec. It surfaces under a different name there, though — the gap is reported by the container's own decode, so you get `CodecException(DECODING)` rather than the `TypeException(MISSING_CODEC)` the bare column would have given you.
+A codec needs the type to have a binary format, and a base type does not have to: an extension may give it only text input and output, as `seg` and the `isn` types (`isbn13`, `ean13`, ...) do, with `typsend` and `typreceive` empty in `pg_type`. The driver asks for every result column in binary, so the server refuses a statement returning such a column with `StatementException(UNDEFINED_OBJECT)` before any row comes back, and no codec changes that. Only the cast works, in both directions: `SELECT span::text` to read, `$1::seg` with a `String` to write.
+
+The same applies inside containers: an `int4[]` decodes fine, a `tsquery[]` fails on its elements, since the array codec still has to decode each element through the element type's codec, and so it goes for a composite's attributes and a range's bounds. The failure is the same `TypeException(MISSING_CODEC)`, naming the type with no codec, on reading and on writing alike. An empty array, an array of nothing but `NULL`s and an empty range have no value to decode and read fine. A domain over such a type has no codec either.
 
 ### Keeping the catalog fresh — `reloadTypes()`
 
@@ -113,7 +117,7 @@ Credentials, SSL settings and timeouts have no effect on the type catalog. Keyin
     * **Role:** the direct translation between basic Kotlin types and PostgreSQL's native binary format (`ByteArray` and `PgByteWriter`).
     * **Operation:** codecs work at a low level, serializing and deserializing with full awareness of PostgreSQL type OIDs. The interface is deliberately tiny — `pgTypeName`, `pgSchema`, `oid`, `kotlinClass`, `isDefaultForKotlinType`, plus the `fromBinary` / `toBinary` function pair.
     * **Registration:** every codec lands in the `TypeCatalog`, associated by Kotlin class or by the OID defined in the database.
-    * **Errors:** anything thrown inside `fromBinary` / `toBinary` is caught and re-thrown as a `CodecException` carrying the type name, schema, OID and a truncated copy of the offending bytes.
+    * **Errors:** anything thrown inside `fromBinary` / `toBinary` is caught and re-thrown as a `CodecException` carrying the type name, schema, OID and a truncated copy of the offending bytes. A `TypeException` goes on as it is.
 
 2. **Converters Layer (`ResultConverter<S, T>` / `ParameterConverter<T>`)**
     * **Role:** a higher level of abstraction, mapping the intermediate structures codecs decode (`PgComposite`, `PgArray`, `PgRecord`, `Row`) onto whatever complex, user-defined structures you actually want.
@@ -420,8 +424,8 @@ If your application consistently wants, say, an approximate `Duration`, a `Resul
 `PgTyped` wraps a value to declare the PostgreSQL type it goes out as, wherever the driver cannot work the type out or
 works out one the server will not take:
 
-* an empty collection, or one holding only nulls, whose element type erasure has removed —
-  [Empty collections need their type stated](arrays-ranges-json.md#empty-collections-need-their-type-stated);
+* an empty collection passed on its own, or one holding only nulls, whose element type erasure has removed —
+  [An empty collection on its own needs its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated);
 * a `String` bound for `jsonb`, `json`, `inet` or an enum you have not registered, which would otherwise go out as
   `text` — [One default per Kotlin class](#one-default-per-kotlin-class);
 * a `null` passed to an overloaded routine, so that PostgreSQL can pick the variant —
@@ -658,7 +662,7 @@ Registration is last-wins in both layers, so overriding the defaults means regis
 * **Register before running the query, not before building it.** A query pins the catalog when a terminal runs, so a `registerCodec(...)` or a converter registration between `createNativeQuery(...)` and the `fetch*` call is picked up. What it will not do is reach a terminal already in flight, or rows a previous terminal returned.
 * **Same database, different credentials, same catalog.** The cache key is the servers and the database only.
 * **A type off the search path needs a schema.** A name the path does not reach is refused, naming the schemas that have it, rather than taken from whichever schema happens to define it.
-* **Empty collections need `PgTyped`.** Erasure leaves nothing in an `emptyList()` for the driver to infer an element type from — the same goes for a list of nothing but nulls.
-* **Not every PostgreSQL type has a codec.** `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath` and friends throw `TypeException(MISSING_CODEC)`. Cast them in SQL or write the codec.
+* **An empty collection on its own needs `PgTyped`.** Erasure leaves nothing in an `emptyList()` for the driver to infer an element type from — the same goes for a list of nothing but nulls.
+* **Not every PostgreSQL type has a codec.** `money`, `timetz`, `tsvector`, `tsquery`, `jsonpath` and friends, and the base types extensions bring (`citext`, `hstore`, PostGIS's `geometry`), throw `TypeException(MISSING_CODEC)`. Cast them in SQL or write the codec.
 * **`MappingException.path` points at the failure.** For nested composites and arrays, read the path before reading the message.
 * **Thousands of dynamic database URLs?** Call `GlobalCatalogStore.removeCatalog(url)` when tearing down a data source. Otherwise, ignore it.

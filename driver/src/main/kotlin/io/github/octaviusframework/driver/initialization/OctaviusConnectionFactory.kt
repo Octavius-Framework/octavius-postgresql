@@ -2,11 +2,14 @@ package io.github.octaviusframework.driver.initialization
 
 import io.github.octaviusframework.driver.auth.Authenticator
 import io.github.octaviusframework.driver.auth.ChannelBinding
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.auth.OAuthTokenProvider
 import io.github.octaviusframework.driver.auth.OAuthTokenRequest
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.jdbc.OctaviusConnection
@@ -167,12 +170,14 @@ internal object OctaviusConnectionFactory {
         val databaseName = databaseKey.database
         val user = properties.user ?: "postgres"
 
+        // loginTimeout counts from the connect, which constructing the stream makes.
+        val connectStartedAt = System.nanoTime()
         val stream = try {
             PgStream(
                 host = server.host,
                 port = server.port,
                 address = address,
-                loginTimeoutSecs = properties.loginTimeout ?: DriverManager.getLoginTimeout(),
+                connectTimeoutSecs = properties.loginTimeout ?: DriverManager.getLoginTimeout(),
                 notificationBufferCapacity = properties.notificationBufferCapacity ?: 256,
                 noticeHandler = noticeHandler,
                 sslConfiguration = sslConfiguration,
@@ -182,8 +187,9 @@ internal object OctaviusConnectionFactory {
             return Attempt.Unreachable(Failure(where, InitializationException(InitializationExceptionReason.CONNECTION_ERROR, e.message, e)))
         }
 
-        // Whatever fails from here drops the socket, or a pool retrying a bad password leaks one per attempt.
-        // Dropped rather than closed: a failed login has no session to send Terminate for.
+        val deadline = LoginDeadline(stream, connectStartedAt + stream.connectTimeoutMs * 1_000_000L)
+
+        // Whatever fails from here ends the stream, or a pool retrying a bad password leaks a socket per attempt.
         try {
             SslNegotiator.negotiate(stream, server.host, server.port, sslConfiguration)
 
@@ -203,27 +209,21 @@ internal object OctaviusConnectionFactory {
                 stream,
                 properties.password,
                 properties.channelBinding ?: ChannelBinding.PREFER,
+                properties.scramMaxIterations ?: ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS,
                 tokenProvider,
                 OAuthTokenRequest(server.host, server.port, user, databaseName)
             )
+            // The deadline may have closed the socket after the last read; a connection on it would fail at its first call.
+            if (deadline.end()) throw loginTimedOut(stream, cause = null)
 
             stream.networkTimeout = properties.socketTimeout?.let { it * 1000 } ?: 0
             properties.maxCachedRowSize?.let { stream.maxCachedRowSize = it }
 
             // Without it the version would be guessed, and a server older than 18 let in.
             val serverVersion = stream.parameters["server_version"]
-            if (serverVersion == null) {
-                stream.close()
-                throw InitializationException(
-                    InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                    "The server did not report server_version at login, and PostgreSQL 18 or higher is required. " +
-                        "PostgreSQL reports it on every connection, so something in between is not passing it on - " +
-                        "a connection pooler or a proxy, most likely."
-                )
-            }
+            if (serverVersion == null) throw notReported("server_version", "and PostgreSQL 18 or higher is required")
             val majorVersion = serverVersion.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
             if (majorVersion < 18) {
-                stream.close()
                 throw InitializationException(
                     InitializationExceptionReason.UNSUPPORTED_SERVER_VERSION,
                     "Octavius Driver requires PostgreSQL database version 18 or higher. Received version: $serverVersion"
@@ -231,15 +231,7 @@ internal object OctaviusConnectionFactory {
             }
 
             // Type names resolve against the search path the server reports; without it they would be guessed.
-            if (stream.parameters["search_path"] == null) {
-                stream.close()
-                throw InitializationException(
-                    InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                    "The server did not report search_path at login. PostgreSQL 18 reports it on every " +
-                        "connection, so something in between is not passing it on - a connection pooler or a " +
-                        "proxy, most likely."
-                )
-            }
+            if (stream.parameters["search_path"] == null) throw notReported("search_path")
 
             mismatch(stream, wanted, target)?.let { reason ->
                 stream.close()
@@ -277,12 +269,27 @@ internal object OctaviusConnectionFactory {
             }
             return Attempt.Connected(connection)
         } catch (e: Throwable) {
-            stream.dropSocket()
-            if (e.timedOut()) return Attempt.Unreachable(Failure(where, e))
-            if ((e as? OctaviusException)?.sqlState == CANNOT_CONNECT_NOW) return Attempt.Unsuitable(Failure(where, e))
-            throw e
+            val expired = deadline.end()
+            // Both are the login running out: what fails on a socket the deadline closed says only that it was closed,
+            // and a bare SocketTimeoutException comes only from the SSLRequest's answer or the TLS handshake.
+            val failure = if (!e.timedOut() && (expired || e is SocketTimeoutException)) loginTimedOut(stream, e) else e
+            // Past login there is a session to send Terminate for; before it, only a socket to drop.
+            if (stream.startupComplete) stream.close() else stream.dropSocket()
+            if (failure.timedOut()) return Attempt.Unreachable(Failure(where, failure))
+            if ((failure as? OctaviusException)?.sqlState == CANNOT_CONNECT_NOW) {
+                return Attempt.Unsuitable(Failure(where, failure))
+            }
+            throw failure
         }
     }
+
+    /** The failure of a login the deadline cut off; [cause] is what the closed socket made of what it was doing. */
+    private fun loginTimedOut(stream: PgStream, cause: Throwable?) = NetworkException(
+        NetworkExceptionReason.CONNECTION_TIMEOUT,
+        details = "The connect and login to ${stream.host}:${stream.port} did not finish within loginTimeout " +
+            "(${stream.connectTimeoutMs / 1000} s).",
+        cause = cause
+    )
 
     /** Why the server [stream] logged into is not the kind [wanted] asks for, or `null`; read from the login. */
     private fun mismatch(stream: PgStream, wanted: TargetSessionAttrs, target: TargetSessionAttrs): String? {
@@ -309,17 +316,20 @@ internal object OctaviusConnectionFactory {
      */
     private fun reported(stream: PgStream, name: String, target: TargetSessionAttrs): Boolean {
         val value = stream.parameters[name]
-        if (value == null) {
-            stream.close()
-            throw InitializationException(
-                InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
-                "The server did not report $name at login, and target_session_attrs=${target.value} is decided by it. " +
-                    "PostgreSQL 18 reports it on every connection, so something in between is not passing it on - " +
-                    "a connection pooler or a proxy, most likely."
-            )
-        }
+            ?: throw notReported(name, "and target_session_attrs=${target.value} is decided by it")
         return value == "on"
     }
+
+    /**
+     * The refusal of a login whose server did not report [name], which PostgreSQL 18 reports on every connection.
+     * [why] says what the driver needs it for, where the name alone does not.
+     */
+    private fun notReported(name: String, why: String? = null) = InitializationException(
+        InitializationExceptionReason.MISSING_PROTOCOL_PARAMETER,
+        "The server did not report $name at login" + (why?.let { ", $it" } ?: "") + ". PostgreSQL 18 reports it on " +
+            "every connection, so something in between is not passing it on - a connection pooler or a proxy, " +
+            "most likely."
+    )
 
     /**
      * Why the server [connection] reached is not of the cluster [key]'s type catalog belongs to, or `null`. Asked
@@ -358,19 +368,25 @@ internal object OctaviusConnectionFactory {
 
     /**
      * The [T] [className] names: a Kotlin `object` as it is, a class through its no-arg constructor, looked up
-     * through the thread's context class loader and then the driver's.
+     * through the thread's context class loader and then the driver's. A class that is not a [T] is refused before its
+     * static initializer or its constructor runs, since the name can come from a URL.
+     *
+     * @throws ClassCastException if the class is not a [T].
      */
     private inline fun <reified T : Any> instanceOf(className: String?): T? {
         if (className == null) return null
         val clazz = Thread.currentThread().contextClassLoader
             ?.let { loader -> try { loader.loadClass(className) } catch (_: ClassNotFoundException) { null } }
-            ?: Class.forName(className)
-        return clazz.kotlin.objectInstance as? T
-            ?: clazz.getDeclaredConstructor().newInstance() as T
+            ?: Class.forName(className, false, OctaviusConnectionFactory::class.java.classLoader)
+        if (!T::class.java.isAssignableFrom(clazz)) {
+            throw ClassCastException("$className is not a ${T::class.java.name}")
+        }
+        return (clazz.kotlin.objectInstance ?: clazz.getDeclaredConstructor().newInstance()) as T
     }
 
-    /** Whether this is, or was caused by, a socket wait running out - `loginTimeout` spent at one address. */
-    private fun Throwable.timedOut(): Boolean = generateSequence(this) { it.cause }.any { it is SocketTimeoutException }
+    /** Whether this is a read or the login running out, `loginTimeout` or `socketTimeout` spent at one address. */
+    private fun Throwable.timedOut(): Boolean =
+        (this as? NetworkException)?.reason == NetworkExceptionReason.CONNECTION_TIMEOUT
 
     /** The part of this a person reads, for a line in a list - an [OctaviusException]'s `message` is its identifier. */
     private fun Throwable.summary(): String = when (this) {

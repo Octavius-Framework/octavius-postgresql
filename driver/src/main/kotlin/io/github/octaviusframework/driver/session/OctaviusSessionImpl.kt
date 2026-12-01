@@ -101,9 +101,7 @@ internal class OctaviusSessionImpl(
      * given back, with this session still holding on to it.
      */
     private fun connectionTakenBack(): Boolean {
-        // Asked only of one still alive: isClosed latches a broken connection, and what is asked next would no
-        // longer say what broke it.
-        if (octaviusConnection.isClosedFlag || octaviusConnection.stream.isBroken) return false
+        if (octaviusConnection.isClosed) return false
         return try {
             rawConnection.isClosed
         } catch (_: SQLException) {
@@ -264,7 +262,7 @@ internal class OctaviusSessionImpl(
             if (connectionTakenBack()) {
                 // Not this session's to touch any more: what is on the connection may be the next borrower's.
                 logger.warn { "$pid Session closed after its connection had gone back; what it left on the connection stays there" }
-            } else if (octaviusConnection.isClosed || octaviusConnection.stream.isBroken) {
+            } else if (octaviusConnection.isClosed) {
                 // Broken underneath, so the pool has to evict it.
                 discardConnection()
             } else if (octaviusConnection.stream.copyInProgress) {

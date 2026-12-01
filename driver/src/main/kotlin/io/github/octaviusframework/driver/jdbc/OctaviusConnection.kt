@@ -15,6 +15,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import java.sql.*
 import java.util.*
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.withLock
 
 private val logger = KotlinLogging.logger {}
@@ -40,49 +41,38 @@ internal class OctaviusConnection(
     private val pid: String get() = "[PID: ${stream.processId}]"
 
     //---------------------------------------------------ABORT/CLOSE----------------------------------------------------
-    @Volatile
-    var isClosedFlag: Boolean = false
+    /** Taken by whichever of [close] and [abort] runs first, so two at once close the stream once. */
+    private val closing = AtomicBoolean(false)
 
     /**
-     * Whether [close] or [abort] has run. Unlike [isClosedFlag], a broken stream does not set it, so the first
-     * [abort] on one still raises and the pool lets it go.
+     * Whether [close] or [abort] has run. A stream that broke underneath does not count, so the first [abort] on one
+     * still raises and the pool lets it go; [isClosed] says either.
      */
-    @Volatile
-    private var closeRequested: Boolean = false
+    val closeRequested: Boolean get() = closing.get()
 
     /**
-     * Raises unless this connection is usable. A broken stream latches [isClosedFlag].
+     * Raises unless this connection is usable.
      *
      * @throws NetworkException `CONNECTION_CLOSED` (`08003`) if it was closed, `CONNECTION_ERROR` (`08006`)
-     *   if the stream broke, with the server's reason in `details` where the server ended the session.
+     *   if the stream broke, with how it broke in `details`.
      */
     fun checkClosed() {
-        if (isClosedFlag) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
+        if (closeRequested) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
         if (stream.isBroken) {
-            isClosedFlag = true
-            val terminatedBy = stream.terminatedBy
-            val details = if (terminatedBy != null) {
-                "The server ended this session (${terminatedBy.code}): ${terminatedBy.message}"
-            } else {
-                "Underlying stream is broken"
-            }
-            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = details, sqlState = "08006")
+            throw NetworkException(
+                NetworkExceptionReason.CONNECTION_ERROR,
+                details = "This connection broke earlier. ${stream.brokenBecause}",
+                sqlState = "08006"
+            )
         }
     }
 
     override fun close() {
-        if (!closeRequested) {
-            closeRequested = true
-            isClosedFlag = true
-            // Also on a stream that broke: a socket a read timed out on is still open until this closes it.
-            stream.close()
-        }
+        // Also on a stream that broke: a socket a read timed out on is still open until this closes it.
+        if (closing.compareAndSet(false, true)) stream.close()
     }
 
-    override fun isClosed(): Boolean {
-        if (stream.isBroken) isClosedFlag = true
-        return isClosedFlag
-    }
+    override fun isClosed(): Boolean = closeRequested || stream.isBroken
 
     override fun abort(executor: Executor?) = wrapSqlException {
         if (executor == null) throw InvalidOperationException(
@@ -90,21 +80,18 @@ internal class OctaviusConnection(
             details = "Executor cannot be null"
         )
 
-        // Not isClosedFlag, which a broken stream latches too; see closeRequested.
-        if (closeRequested) return@wrapSqlException
-        closeRequested = true
-        isClosedFlag = true
+        if (!closing.compareAndSet(false, true)) return@wrapSqlException
 
         logger.debug { "$pid Connection aborted" }
 
         executor.execute {
             stream.close()
         }
-        // Signal for Hikari to evict Connection
+        // Raised on purpose, against the JDBC contract, so a pool evicts the connection rather than hand it on.
         throw NetworkException(
-            NetworkExceptionReason.CONNECTION_ABORTED,
-            details = "Connection explicitly aborted by Octavius",
-            sqlState = "08000"
+            NetworkExceptionReason.CONNECTION_CLOSED,
+            details = "The connection was aborted",
+            sqlState = "08003"
         )
     }
 
@@ -118,21 +105,19 @@ internal class OctaviusConnection(
 
         // Under the exchange lock, so the swapped timeout never shortens a query running on another thread.
         stream.lock.withLock {
-            val originalTimeout = try {
-                stream.networkTimeout
-            } catch (e: NetworkException) {
-                logger.debug(e) { "$pid Could not read the network timeout; reporting the connection as invalid" }
-                return@withLock false
-            }
+            val configuredTimeout = stream.networkTimeout
             // Seconds, 0 for none; widened first so a large value saturates instead of overflowing.
             val requested = (timeout.toLong() * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             // Only ever tightened: isValid(0) must not leave the probe hanging on a dead socket.
-            val tightens = requested != 0 && (originalTimeout == 0 || requested < originalTimeout)
+            val tightens = requested != 0 && (configuredTimeout == 0 || requested < configuredTimeout)
 
             try {
-                if (tightens) stream.networkTimeout = requested
                 // A probe, so it opens nothing: a health check must not begin the transaction a BEGIN is waiting for.
-                queryExecutor.control("")
+                if (tightens) {
+                    stream.withReadTimeout(requested) { queryExecutor.control("") }
+                } else {
+                    queryExecutor.control("")
+                }
                 true
             } catch (e: InvalidOperationException) {
                 // Called from inside this thread's own exchange: a caller bug, not a dead connection.
@@ -140,14 +125,6 @@ internal class OctaviusConnection(
             } catch (e: Exception) {
                 logger.debug(e) { "$pid Validation probe failed; reporting the connection as invalid" }
                 false
-            } finally {
-                if (tightens) {
-                    try {
-                        stream.networkTimeout = originalTimeout
-                    } catch (e: Exception) {
-                        logger.debug(e) { "$pid Failed to restore network timeout after validation" }
-                    }
-                }
             }
         }
     }
@@ -181,7 +158,7 @@ internal class OctaviusConnection(
 
         // To the address this connection reached, not by name: the key means something only to this server.
         val cancelStream = try {
-            PgStream(stream.host, stream.port, stream.address, stream.cancelSignalTimeoutSecs)
+            PgStream(stream.host, stream.port, stream.address, connectTimeoutSecs = stream.cancelSignalTimeoutSecs)
         } catch (e: Exception) {
             // Never opened, so there is nothing to clean up and nothing to report.
             logger.debug(e) { "$pid Could not open a connection to carry the cancel request" }

@@ -2,6 +2,7 @@ package io.github.octaviusframework.migrations.history
 
 import io.github.octaviusframework.migrations.MigrationVersion
 import io.github.octaviusframework.migrations.OctaviusMigration
+import io.github.octaviusframework.migrations.labelOf
 import kotlin.time.Instant
 
 /** What kind of thing a history row records. */
@@ -68,5 +69,5 @@ class AppliedMigration internal constructor(
     val installedBy: String,
     val installedOn: Instant
 ) {
-    override fun toString(): String = "${version?.canonical ?: "R"} $description ($state)"
+    override fun toString(): String = "${labelOf(version, description)} ($state)"
 }

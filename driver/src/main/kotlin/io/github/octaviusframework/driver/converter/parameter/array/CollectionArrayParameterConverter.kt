@@ -9,10 +9,12 @@ import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.PgTyped
 import io.github.octaviusframework.driver.type.UNRESOLVED_OID
 import io.github.octaviusframework.driver.type.isKnownOid
+import io.github.octaviusframework.driver.util.reflection.DeclaredCollection
 import kotlin.reflect.KClass
 
 internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
@@ -60,8 +62,12 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
         return null
     }
 
-    /** The class of the elements an `Array<T>` holds, however deeply nested, or `null` where it says nothing. */
+    /**
+     * The class of the elements an `Array<T>` or a [DeclaredCollection] holds, however deeply nested, or `null` where
+     * it says nothing.
+     */
     private fun elementClassOf(source: Any): KClass<*>? {
+        if (source is DeclaredCollection) return source.elementClass
         var jClass: Class<*> = source.javaClass
         if (!jClass.isArray) return null
         while (jClass.isArray && jClass != ByteArray::class.java) jClass = jClass.componentType
@@ -83,19 +89,20 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
         val expectedSize = dimensions.fold(1) { acc, dim -> acc * dim.size }
 
         val arrayType = if (expectedOid.isKnownOid) {
-            context.types.dictionary.getBaseType(expectedOid) as? PgType.Array
+            val type = context.types.dictionary.getBaseType(expectedOid)
+            type as? PgType.Array ?: throw TypeException(
+                TypeExceptionReason.NOT_A_CONTAINER,
+                oid = expectedOid,
+                details = "Type '${type.name}' is not an array"
+            )
         } else {
             val elementOid = findFirstNonNull(source)?.let { elementOidOf(it, context) }
                 ?: elementClassOf(source)?.let { context.defaultOidForClass(it) }
-
-            elementOid?.let { context.types.dictionary.getArrayType(it) }
-        }
-
-        if (arrayType == null) {
-            throw TypeException(
-                TypeExceptionReason.TYPE_NOT_FOUND,
-                details = "Cannot infer array type for the collection. The collection is empty, contains only nulls, or the element type is unknown. Use explicit typing (e.g. .withPgType(...))."
-            )
+                ?: throw TypeException(
+                    TypeExceptionReason.TYPE_NOT_FOUND,
+                    details = "Cannot infer array type for the collection. The collection is empty, contains only nulls, or the element type is unknown. Use explicit typing (e.g. .withPgType(...))."
+                )
+            context.types.dictionary.getArrayType(elementOid)
         }
 
         val elementOid = arrayType.elementOid
@@ -136,9 +143,10 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
             if (item != null) {
                 try {
                     convertedElements.add(context.convert(item, elementOid, null))
-                } catch (e: MappingException) {
-                    e.path.add("[$globalIndex]")
-                    throw e
+                } catch (e: Exception) {
+                    val ex = unwrappedByConversion(e) ?: throw e
+                    ex.path.add("[$globalIndex]")
+                    throw ex
                 }
             } else {
                 convertedElements.add(null)

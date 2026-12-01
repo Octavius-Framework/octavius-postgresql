@@ -21,9 +21,10 @@ import kotlin.time.Instant
  * column are both JSON, so both are where that happens.
  *
  * - [BigDecimal] through [BigDecimalAsNumberSerializer], keeping the digits and the JSON number type.
- * - [LocalDate], [LocalDateTime] and [Instant] through the `WithInfinity` serializers, keeping PostgreSQL's
- *   `infinity` and `-infinity`.
- * - [LocalTime] through [LocalTimeWithEndOfDaySerializer], keeping `24:00:00`.
+ * - [LocalDate], [LocalDateTime] and [Instant] through [LocalDateAsPgDateSerializer],
+ *   [LocalDateTimeAsPgTimestampSerializer] and [InstantAsPgTimestamptzSerializer], keeping PostgreSQL's
+ *   `infinity` and `-infinity`, and its spelling of a year outside `0001`..`9999`.
+ * - [LocalTime] through [LocalTimeAsPgTimeSerializer], keeping `24:00:00`.
  *
  * Contextual, so it changes nothing until a property asks for it:
  *
@@ -52,10 +53,10 @@ import kotlin.time.Instant
  */
 val octaviusSerializersModule: SerializersModule = SerializersModule {
     contextual(BigDecimal::class, BigDecimalAsNumberSerializer)
-    contextual(LocalDate::class, LocalDateWithInfinitySerializer)
-    contextual(LocalDateTime::class, LocalDateTimeWithInfinitySerializer)
-    contextual(Instant::class, InstantWithInfinitySerializer)
-    contextual(LocalTime::class, LocalTimeWithEndOfDaySerializer)
+    contextual(LocalDate::class, LocalDateAsPgDateSerializer)
+    contextual(LocalDateTime::class, LocalDateTimeAsPgTimestampSerializer)
+    contextual(Instant::class, InstantAsPgTimestamptzSerializer)
+    contextual(LocalTime::class, LocalTimeAsPgTimeSerializer)
 }
 
 /**

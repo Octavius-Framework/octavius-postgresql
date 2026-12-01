@@ -246,6 +246,7 @@ The first connection to a database also loads its type catalog; see
 | SCRAM-SHA-256-PLUS                                               | Connected, bound to the TLS channel.                                                       |
 | SCRAM-SHA-256-PLUS, its certificate signed with Ed25519 or Ed448 | `InitializationException(UNSUPPORTED_MECHANISM)`; see [Channel binding](#channel-binding). |
 | SCRAM-SHA-256                                                    | Connected.                                                                                 |
+| SCRAM over more iterations than `scramMaxIterations`             | `InitializationException(WITHHELD_CREDENTIALS)`; nothing is computed or sent.              |
 | Nothing — `trust`, `cert`                                        | Connected.                                                                                 |
 | A cleartext password, over TLS                                   | Connected; the password goes out as it is, inside TLS.                                     |
 | A cleartext password, in plaintext                               | `InitializationException(WITHHELD_CREDENTIALS)`                                            |
@@ -261,6 +262,11 @@ JVM, because no cleartext login can be bound to the channel.
 
 MD5 is asked for only for a role whose password is still stored as an MD5 hash. `ALTER ROLE … PASSWORD …` stores it
 again as SCRAM, PostgreSQL 18's default, and the server then asks for SCRAM.
+
+How many iterations a SCRAM login costs is the server's to name, and the driver computes them on the connecting
+thread, where `loginTimeout` does not stop it. So it computes no more than `scramMaxIterations`, 100 000 unless set.
+PostgreSQL stores a password with 4096 iterations, or with what `scram_iterations` said when the password was set; a
+role stored with more than the limit needs `scramMaxIterations` raised to match.
 
 ### Channel binding
 
@@ -318,14 +324,15 @@ A provider that needs something passed to its constructor is built in code and s
 over the class name and reaches a pool the way a [`noticeHandler`](#handling-them-yourself) instance does. As there, a
 Kotlin `object` is shared by every connection, and a class named by `oauthTokenProviderClassName` is instantiated per
 connection. A class that cannot be loaded fails every login with `TOKEN_PROVIDER_FAILED`, those that ask for no token
-too.
+too, and so does one that is not an `OAuthTokenProvider`, before its static initializer or its constructor runs.
 
 The provider is asked at every login that asks for a token, so a pool opening ten connections asks ten times, and
 keeping a token until it expires is the provider's to do. `request` names the server as configured, its port, and the
 user and database of the login, for a provider that hands out different tokens to different servers. It runs on the
-thread opening the connection, while the server waits, and the server ends a login that takes longer than its
-`authentication_timeout`. A flow that waits on a person, such as a device code, belongs before the connection is
-opened.
+thread opening the connection, while the server waits, and its time counts toward `loginTimeout`: a provider still
+running when that passes is not stopped, and the login fails as timed out once the provider returns. The server also
+ends a login that takes longer than its `authentication_timeout`. A flow that waits on a person, such as a device
+code, belongs before the connection is opened.
 
 The driver never asks the server which issuer and scope it expects: the provider is configured with them, as the
 `oauth` line is. It returns the token alone, without `Bearer ` in front.
@@ -392,7 +399,7 @@ accepts.
 
 | At a server                                                                                                  | The search                     |
 |:-------------------------------------------------------------------------------------------------------------|:-------------------------------|
-| Nothing answers at the address, or not within `loginTimeout`                                                 | Goes on to the next address    |
+| Nothing answers at the address, or the login does not finish within `loginTimeout`                           | Goes on to the next address    |
 | It takes no connections now — starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
 | It is not the kind `target_session_attrs` asks for                                                           | Goes on to the next server     |
 | It belongs to another cluster than the catalog — [below](#one-catalog-for-the-list)                          | Goes on to the next server     |
@@ -435,7 +442,9 @@ URL. `applicationName` and PostgreSQL's `application_name` fill the same field, 
 `Octavius Driver` in `pg_stat_activity`.
 
 **The client encoding is always UTF-8.** A `client_encoding` in `additionalProperties` is replaced, and there is no
-setting for it.
+setting for it. A session that sets it to anything else is closed, and the call that set it raises
+`NetworkException(CONNECTION_ERROR)`: from then on the server would misread every character outside ASCII the driver
+sends, and the driver every one it reads.
 
 ## Notices from the server
 
@@ -468,7 +477,8 @@ properties.noticeHandlerClassName = "com.example.AuditNoticeHandler"
 ```
 
 A Kotlin `object` is used as it is by every connection; a class is instantiated per connection through its no-arg
-constructor.
+constructor. A class that is not a `NoticeHandler` fails every connection with `InitializationException`, before its
+static initializer or its constructor runs.
 
 A handler that needs something passed to its constructor, such as a metrics registry in place of the global `metrics`
 above, is built in code and set as `noticeHandler`, on `OctaviusProperties` or on an `OctaviusDataSource`:
@@ -525,17 +535,18 @@ does not know is not refused, since that is what a [startup parameter](#startup-
 | `applicationName` (or `application_name`)        | `Octavius Driver` | Name this connection reports to the server, shown in `pg_stat_activity`.                               |
 | `oauthTokenProviderClassName`                    | none              | Fully-qualified class name of an `OAuthTokenProvider`; see [OAuth](#oauth).                            |
 | `oauthTokenProvider`                             | none              | An `OAuthTokenProvider` already built, used in place of the class name. Only code can set it.          |
+| `scramMaxIterations`                             | `100000`          | Most iterations a SCRAM login computes; a server asking for more is refused.                           |
 
 No property selects an authentication method: the server names it and
 [the driver either answers or refuses](#authentication-is-scram-sha-256-or-a-password-or-token-inside-tls). What you
 choose is whether it must be [bound to the TLS channel](#channel-binding), with `channelBinding` in the SSL table below,
-and, for OAuth, where the token comes from.
+how many iterations a SCRAM login may cost, and, for OAuth, where the token comes from.
 
 ### Network and limits
 
 | Property                         | Default                                                     | Meaning                                                                                                                                                                                                                      |
 |:---------------------------------|:------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds to wait for the socket connect and login, at each address tried.                                                                                                                                                     |
+| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds the socket connect and the login together may take, at each address tried.                                                                                                                                           |
 | `socketTimeout`                  | `0` — wait forever                                          | Seconds to wait on a socket read before failing.                                                                                                                                                                             |
 | `cancelSignalTimeout`            | `10`                                                        | Seconds allowed for a [cancel request](queries.md#cancelling-a-query-in-flight), covering both its connect and its reads.                                                                                                    |
 | `maxCachedRowSize`               | `65536`                                                     | Largest row, in bytes, kept in the reusable row buffer.                                                                                                                                                                      |

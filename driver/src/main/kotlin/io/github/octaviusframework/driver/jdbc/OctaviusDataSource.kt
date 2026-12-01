@@ -1,6 +1,7 @@
 package io.github.octaviusframework.driver.jdbc
 
 import io.github.octaviusframework.driver.auth.ChannelBinding
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.auth.OAuthTokenProvider
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -111,6 +112,11 @@ class OctaviusDataSource : DataSource {
     var channelBinding: ChannelBinding?
         get() = octaviusProperties.channelBinding
         set(value) { octaviusProperties.channelBinding = value }
+
+    /** The most PBKDF2 iterations a SCRAM login computes; a server asking for more is refused. */
+    var scramMaxIterations: Int
+        get() = octaviusProperties.scramMaxIterations ?: ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS
+        set(value) { octaviusProperties.scramMaxIterations = value }
 
     /** Fully-qualified class name of an [OAuthTokenProvider], used where [oauthTokenProvider] is not set. */
     var oauthTokenProviderClassName: String?

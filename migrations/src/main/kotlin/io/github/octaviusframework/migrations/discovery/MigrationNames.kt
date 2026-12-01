@@ -1,8 +1,8 @@
 package io.github.octaviusframework.migrations.discovery
 
 import io.github.octaviusframework.migrations.MigrationException
-import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.MigrationVersion
+import io.github.octaviusframework.migrations.invalidMigration
 
 /**
  * What a migration's name says about it.
@@ -36,7 +36,7 @@ internal object MigrationNames {
     fun parse(name: String, origin: String): ParsedName {
         val separatorAt = name.indexOf(SEPARATOR)
         if (separatorAt < 0) {
-            throw malformed(
+            throw invalidMigration(
                 origin,
                 "there is no '__' in \"$name\". A name is V<version>__<description> or R__<description>, " +
                     "as in V2__add_indexes or R__rebuild_views."
@@ -45,14 +45,14 @@ internal object MigrationNames {
 
         val description = name.substring(separatorAt + SEPARATOR.length).replace('_', ' ').trim()
         if (description.isEmpty()) {
-            throw malformed(origin, "there is nothing after '__' in \"$name\"; a migration needs a description.")
+            throw invalidMigration(origin, "there is nothing after '__' in \"$name\"; a migration needs a description.")
         }
 
         return when (val prefix = name.first()) {
             'V' -> {
                 val versionText = name.substring(1, separatorAt)
                 if (versionText.isEmpty()) {
-                    throw malformed(
+                    throw invalidMigration(
                         origin,
                         "there is nothing between 'V' and '__' in \"$name\"; a versioned migration needs a " +
                             "version. Use 'R__' for one that has none."
@@ -63,7 +63,7 @@ internal object MigrationNames {
 
             'R' -> {
                 if (separatorAt != 1) {
-                    throw malformed(
+                    throw invalidMigration(
                         origin,
                         "\"$name\" puts something between 'R' and '__', and a repeatable migration carries no " +
                             "version. Drop it, or start the name with 'V' if it has one."
@@ -72,7 +72,7 @@ internal object MigrationNames {
                 ParsedName(null, description)
             }
 
-            else -> throw malformed(
+            else -> throw invalidMigration(
                 origin,
                 "\"$name\" starts with '$prefix'. A migration starts with 'V' when it has a version, or 'R' " +
                     "when it is repeatable - both capital, both checked exactly."
@@ -80,6 +80,4 @@ internal object MigrationNames {
         }
     }
 
-    private fun malformed(origin: String, problem: String) =
-        MigrationException(MigrationExceptionReason.INVALID_MIGRATION, "$origin: $problem")
 }

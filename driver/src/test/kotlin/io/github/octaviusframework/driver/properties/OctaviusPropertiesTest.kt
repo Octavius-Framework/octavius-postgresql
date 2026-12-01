@@ -389,6 +389,7 @@ class OctaviusPropertiesTest {
             "sslmode=verify-fll",
             "sslnegotiation=directly",
             "channelBinding=requir",
+            "scramMaxIterations=many",
             "ssl=yes",
             "port=abc",
             "socketTimeout=30s",

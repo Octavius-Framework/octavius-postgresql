@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.converter.result.mapper
 
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.exception.unwrappedByConversion
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeLookup
@@ -30,6 +31,7 @@ internal class ResultMapper(
      *   `REQUIRED_ATTRIBUTE_MISSING` if [source] is `null` and [expectedType] is not nullable,
      *   `NO_CONVERTER_FOUND` if nothing can produce [expectedType],
      *   `CONVERSION_ERROR` if a converter failed or returned the wrong type.
+     * @throws io.github.octaviusframework.driver.exception.TypeException as a conversion raised it, unwrapped.
      */
     fun <T> deserialize(source: Any?, expectedType: KType, sourceType: PgType, pathSegment: String? = null): T {
         return context.convert(source, expectedType, sourceType, pathSegment)
@@ -84,11 +86,8 @@ internal class DefaultDeserializationContext(
         }
 
             throw MappingException(MappingExceptionReason.NO_CONVERTER_FOUND, "No converter found for source ${source::class} and expected type $expectedType")
-        } catch (e: MappingException) {
-            if (pathSegment != null) e.path.add(pathSegment)
-            throw e
         } catch (e: Exception) {
-            val ex = MappingException(
+            val ex = unwrappedByConversion(e) ?: MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
                 details = "Error during result deserialization: ${e.message}",
                 cause = e

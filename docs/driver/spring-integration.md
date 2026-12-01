@@ -271,14 +271,14 @@ A connection can go in the middle of a transaction: the driver aborts one whose 
 
 | Path         | What happens                                                                                                                                                                                                 |
 |:-------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Commit**   | Raises the server's reason, `SessionTerminatedException`, where the server ended the session, and `NetworkException(CONNECTION_ABORTED)` where the connection had already left, or left during the `COMMIT`. |
+| **Commit**   | Raises the server's reason, `SessionTerminatedException`, where the server ended the session, and `NetworkException(CONNECTION_CLOSED)` where the connection had already left, or left during the `COMMIT`.  |
 | **Rollback** | Stays quiet, including when the rollback is what found the connection gone. The server discarded the transaction along with the connection, so there is nothing to do.                                       |
 
 A commit that did not happen has to be reported, or the caller is told its work is durable when it is not. A rollback
 has already got what it asked for, and raising there would replace the exception that caused it.
 
 A `NESTED` method's savepoint follows the same rules. A method that returned releases its savepoint, which raises
-`NetworkException(CONNECTION_ABORTED)` on a connection that is gone: what it did went with the connection. A method that
+`NetworkException(CONNECTION_CLOSED)` on a connection that is gone: what it did went with the connection. A method that
 threw rolls back to its savepoint quietly, so its own exception is what leaves it. One begun on a connection already
 gone raises before it runs.
 

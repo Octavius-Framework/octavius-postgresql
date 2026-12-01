@@ -80,7 +80,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
 * If the server *also* reported an error, the server's error wins.
-* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, the driver's own exceptions included, so a type missing from the catalog is a `TypeException` under it. Only a `MappingException` from a nested conversion passes as it is, with its `path` extended. Whatever a codec throws arrives as a `CodecException`. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason — `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`.
+* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason — `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`. A `CancellationException` or an `InterruptedException` from the block is not wrapped: it is thrown as it came, ahead of any error the server sent while the rest was drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it.
 
 ## Message format and logging
 
@@ -262,7 +262,7 @@ opened, whatever its code — or a `DataSource` would not hand one over.
 | `SERVER_REJECTED_CREDENTIALS`            | The server refused the user, the password or the OAuth token, SQLSTATE class `28`                                                                                                                                                                                                                             |
 | `TOKEN_PROVIDER_FAILED`                  | The OAuth token provider could not be loaded, threw (what it threw is the `cause`), or returned something that is not a bearer token; nothing was sent                                                                                                                                                        |
 | `UNSUPPORTED_MECHANISM`                  | No mechanism the driver implements, or channel binding was unavailable                                                                                                                                                                                                                                        |
-| `WITHHELD_CREDENTIALS`                   | The driver withheld the credentials the server asked for: an MD5 password, or a cleartext password or an OAuth token outside TLS or with none configured                                                                                                                                                      |
+| `WITHHELD_CREDENTIALS`                   | The driver withheld the credentials the server asked for: an MD5 password, a SCRAM proof over more iterations than `scramMaxIterations`, or a cleartext password or an OAuth token outside TLS or with none configured                                                                                        |
 | `PROTOCOL_VIOLATION`                     | An unexpected message during login, a `NegotiateProtocolVersion` outside 3.0–3.2 among them                                                                                                                                                                                                                   |
 | `MISSING_PROTOCOL_PARAMETER`             | Something the login needs was missing: the authentication challenge, a `server_version` or `search_path` a pooler did not pass on, or the `in_hot_standby` that `target_session_attrs` decides by                                                                                                             |
 | `SSL_ERROR`                              | TLS negotiation failed, or the server does not support it                                                                                                                                                                                                                                                     |
@@ -280,17 +280,16 @@ opened, whatever its code — or a `DataSource` would not hand one over.
 
 ### 5. `NetworkException`
 
-Once this is thrown the connection is finished: every later call on it fails and it counts as closed, which is what
-makes a pool evict it rather than hand it on. The SQLSTATE below is the driver's own, for a pool to read; a class-`08`
-error from the server arrives as `CONNECTION_ERROR` with the server's code.
+Once this is thrown the connection is finished: every later call on it fails, on a broken one with `CONNECTION_ERROR`
+and how it broke in `details`, and it counts as closed, which is what makes a pool evict it rather than hand it on.
+The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error from the server arrives as
+`CONNECTION_ERROR` with the server's code.
 
-| Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                  |
-|:----------------------------------|:---------|:------------------------------------------------------|
-| `CONNECTION_ERROR`                | `08006`  | A read or a write failed, or the stream is broken     |
-| `CONNECTION_TIMEOUT`              | `08006`  | A read or the connect timed out                       |
-| `CONNECTION_CLOSED_BY_PEER`       | `08006`  | The server closed the connection mid-exchange (`EOF`) |
-| `CONNECTION_CLOSED`               | `08003`  | A call on a connection that is already closed         |
-| `CONNECTION_ABORTED`              | `08000`  | The connection was aborted by the client              |
+| Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
+|:----------------------------------|:---------|:----------------------------------------------------------------------------------|
+| `CONNECTION_ERROR`                | `08006`  | The connection broke, at this call or an earlier one; `details` says how          |
+| `CONNECTION_TIMEOUT`              | `08006`  | A read, the connect or the login timed out                                        |
+| `CONNECTION_CLOSED`               | `08003`  | Closed on this side, by `close()`, an abort or a pool; the call sent no statement |
 
 ### 6. `ConcurrencyException`
 
@@ -314,9 +313,8 @@ no reason enum; `sqlState` is `57014`.
 
 Any `FATAL` or `PANIC` once the session is open, whatever its code — see [A `FATAL`: the server ending the
 session](#a-fatal-the-server-ending-the-session). The session goes with it: what the transaction had not committed is
-gone, the next statement gets a `NetworkException` naming the server's reason in `details` and every one after that
-`CONNECTION_CLOSED`, so a retry starts on a new session — around the frame that borrows it, not around a `required { }`
-on the same one.
+gone, and every statement after it gets a `NetworkException(CONNECTION_ERROR)` naming the server's reason in `details`,
+so a retry starts on a new session — around the frame that borrows it, not around a `required { }` on the same one.
 
 | Reason (`SessionTerminatedExceptionReason`) | SQLSTATE          | Note                                                            |
 |:--------------------------------------------|:------------------|:----------------------------------------------------------------|
@@ -387,15 +385,16 @@ Raised by the driver itself, so it has no `sqlState` and no `serverErrorMessage`
 | Reason (`TypeExceptionReason`) | When                                                                                                              |
 |:-------------------------------|:------------------------------------------------------------------------------------------------------------------|
 | `TYPE_NOT_FOUND`               | The type is not in the catalog — often a `CREATE TYPE` after it was loaded, which `session.reloadTypes()` fixes   |
-| `NOT_A_CONTAINER`              | The OID is not the composite, record, range or multirange the call needs                                          |
+| `NOT_A_CONTAINER`              | The OID is not the array, composite, record, range or multirange the call needs                                   |
 | `MISSING_CODEC`                | The driver has no codec for that OID — see [Type System](type-system.md#base-types-the-driver-does-not-implement) |
 
 ### 15. `CodecException`
 
 Whatever a codec throws arrives as this, the codec's own failure as the `cause` and `action` saying whether it was
-`ENCODING` or `DECODING`. On `DECODING`, `value` keeps at most the first 100 bytes; on `ENCODING` it is the value as it
-was, and only its rendering is shortened — a `ByteArray` shows as `ByteArray(n bytes)`, a longer text is cut at 100
-characters.
+`ENCODING` or `DECODING`. A value inside a container whose type has no codec is not such a failure: it is
+`TypeException(MISSING_CODEC)`, as a column of that type is. On `DECODING`, `value` keeps at most the first 100 bytes;
+on `ENCODING` it is the value as it was, and only its rendering is shortened — a `ByteArray` shows as
+`ByteArray(n bytes)`, a longer text is cut at 100 characters.
 
 ### 16. `MappingException`
 
@@ -409,7 +408,7 @@ nothing not being a location; the name asked for is in the message.
 | Reason (`MappingExceptionReason`) | When                                                                                                             |
 |:----------------------------------|:-----------------------------------------------------------------------------------------------------------------|
 | `COLUMN_NOT_FOUND`                | No column, composite attribute, record field or array element by that name or at that position                   |
-| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, where the Kotlin type is not nullable: a property, an array element, a map value             |
+| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, for a non-nullable property, array element or map value; an attribute a written class lacks  |
 | `NO_CONVERTER_FOUND`              | No converter for that source and target, or for a parameter of a class no codec encodes                          |
 | `CONVERSION_ERROR`                | A conversion failed, or a converter returned a type other than the one asked for                                 |
 | `BLOCK_FAILED`                    | The block given to `forEachRow`, `forEachObject` or `forEachField` threw something of its own; it is the `cause` |

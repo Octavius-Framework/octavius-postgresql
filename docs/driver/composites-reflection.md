@@ -195,7 +195,7 @@ Tidiness is the obvious half. The half worth the section is that an **empty coll
 `withPgType`**:
 
 ```kotlin
-// Column by column: MappingException(CONVERSION_ERROR), caused by TypeException(TYPE_NOT_FOUND)
+// Column by column: TypeException(TYPE_NOT_FOUND)
 session.createNamedQuery("INSERT INTO senators (cognomen, tags) VALUES (@c, @t)")
     .executeUpdate("c" to "Brutus", "t" to emptyList<String>())
 
@@ -205,7 +205,8 @@ session.createNamedQuery("INSERT INTO senators OVERRIDING USER VALUE SELECT (@ro
 ```
 
 A bare `emptyList()` has to have its element type guessed from a first element that is not there, which is why it
-fails — see [Empty collections need their type stated](arrays-ranges-json.md#empty-collections-need-their-type-stated).
+fails — see
+[An empty collection on its own needs its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated).
 Inside a composite there is nothing to guess: the attribute's OID comes from the enclosing type's catalog definition, so
 the inference never runs. That holds for every nested value, and it is
 [the by-OID branch](type-system.md#one-default-per-kotlin-class) of parameter serialization doing the work.
@@ -290,7 +291,9 @@ Every reflective mapper uses the same metadata, computed once per class and cach
 
 * **The primary constructor is the whole contract.** Only its parameters are read. A property declared in the class body
   is invisible in both directions — it is never populated from the database and never written to it. A private
-  constructor property is read and written like a public one.
+  class and a private constructor property are read and written like public ones. A private primary constructor is
+  never called: such a class is written, but reading one raises `MappingException(CONVERSION_ERROR)` naming it, and
+  building it is left to a converter of its own, through its factory.
 * **A data class is required.** Reflective mapping reads every primary constructor parameter back as a property, which
   is exactly what a data class guarantees. `registerAutoComposite` rejects anything else with
   `InvalidOperationException(INVALID_ARGUMENT)` at registration time rather than at query time, `toDataMap` rejects it
@@ -298,14 +301,18 @@ Every reflective mapper uses the same metadata, computed once per class and cach
   its own.
 * **Names are matched, positions are not.** Column and attribute order never matters.
 * **Extra columns and attributes are ignored.** A `SELECT *` that returns more than your class declares is fine.
-* **Extra properties are dropped on the way out.** Writing iterates the *type's* attributes, so a property with no
-  matching attribute is not sent, and an attribute with no matching property is written as `NULL`:
+* **Extra properties are dropped on the way out, missing ones are refused.** Writing iterates the *type's* attributes,
+  so a property with no matching attribute is not sent. An attribute with no matching property raises
+  `MappingException(REQUIRED_ATTRIBUTE_MISSING)` naming it: a composite goes out whole, and a type has no default to
+  fill the gap with. Where `NULL` is what should go out, a nullable property says so:
 
 ```kotlin
-data class Address(val city: String, val province: String)   // no "street"
 // against CREATE TYPE address AS (city text, street text)
+data class Address(val city: String, val province: String)
+// MappingException(REQUIRED_ATTRIBUTE_MISSING), path: street
 
-// sent as ROW('Roma', NULL) - "province" is dropped, "street" has nothing to fill it
+// declared with `val street: String? = null` as well, it is sent as ROW('Roma', NULL):
+// "province" is dropped, "street" is the null it holds
 ```
 
 Reflection costs something. [Performance](performance.md#reflection-or-a-hand-written-converter) has the measured
@@ -317,14 +324,15 @@ to do about it.
 Two things can leave a property with nothing to hold, and they are not the same thing: the column or attribute is **not
 there at all**, or it is there and holds **SQL `NULL`**. One rule separates them:
 
-> A default value replaces an *absent* column or attribute. It never replaces a value, and `NULL` is a value.
+> Only a default value covers an *absent* column or attribute, and it never replaces a value: `NULL` is a value.
 
 Which gives the whole matrix:
 
 | Property                            | Column/attribute absent      | Present, value is `NULL`     |
 |:------------------------------------|:-----------------------------|:-----------------------------|
 | `val province: String`              | `REQUIRED_ATTRIBUTE_MISSING` | `REQUIRED_ATTRIBUTE_MISSING` |
-| `val province: String?`             | `null`                       | `null`                       |
+| `val province: String?`             | `REQUIRED_ATTRIBUTE_MISSING` | `null`                       |
+| `val province: String? = null`      | `null`                       | `null`                       |
 | `val province: String = "unknown"`  | `"unknown"`                  | `REQUIRED_ATTRIBUTE_MISSING` |
 | `val province: String? = "unknown"` | `"unknown"`                  | `null`                       |
 
@@ -333,6 +341,9 @@ told you something, and a default is not allowed to overwrite it — so a non-nu
 a nullable one is `null` even though a default exists. Nullability is what says "`NULL` is acceptable here"; a default
 is what says "this column may not be in the result set at all". They answer different questions, and a property can
 legitimately carry both.
+
+The second row is the same rule from the other side. A nullable property with no default takes a `NULL` but still
+needs its column, since nothing it declares says the column may be missing; `= null` is what says so.
 
 The exception carries the property in its `path`, so a failure five levels down in a nested composite names the field
 rather than the root — read [`MappingException.path`](exceptions.md) before reading the message.
@@ -505,8 +516,8 @@ val assessed = rangeOf(lowerBound = Tribute(1, "denarii"), upperBound = Tribute(
 session.createNativeQuery("SELECT $1 AS r").fetchRowStrict(assessed)
 ```
 
-Without the override that throws `MappingException(CONVERSION_ERROR)` caused by `TypeException(TYPE_NOT_FOUND)`, whose
-details name `Tribute` as a class with no PostgreSQL type for range bounds. The range converter has a `Range<Tribute>`,
+Without the override that throws `TypeException(TYPE_NOT_FOUND)`, whose details name `Tribute` as a class with no
+PostgreSQL type for range bounds. The range converter has a `Range<Tribute>`,
 needs the OID of `tribute` to find `tribute_range`, and asks the parameter converter for that class what type name it
 declares. With the override, or with `registerAutoComposite` (which supplies its own), the same call succeeds. Pinning
 the parameter works too, if you would rather not carry the override:
@@ -639,6 +650,11 @@ in the class body is left out, as everywhere [reflection reads a class](#what-re
 Keys are the mapped names, the `snake_case` form or `@PgName`, and `excludeKeys` names keys, not properties: a
 `legioStatus` is left out by `toDataMap("legio_status")`, while `toDataMap("legioStatus")` leaves out nothing.
 
+A list or a set goes in as a read-only view equal to it that keeps the element class its property declares, nested
+lists included. An empty one, or one of nothing but nulls, then goes out as an array of that class's type instead of
+[needing its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated), as long as the
+class settles one alone.
+
 It takes a data class, and anything else raises `InvalidOperationException(INVALID_ARGUMENT)`. The class needs no
 registration, since its values go out one by one rather than as a composite.
 
@@ -653,8 +669,9 @@ registration, since its values go out one by one rather than as a composite.
   refused with `InvalidOperationException(INVALID_ARGUMENT)`.
 * **Data classes only, and only their primary constructor.** `registerAutoComposite` rejects anything else outright;
   properties declared in the class body are invisible in both directions.
-* **A default replaces an absent column, never a value.** `NULL` is a value, so nullability — not a default — is what
-  makes `NULL` acceptable. A property may carry both.
+* **Only a default covers an absent column, and never a value.** `NULL` is a value, so nullability — not a default —
+  is what makes `NULL` acceptable, and a nullable property that may also be absent needs `= null`. A property may
+  carry both.
 * **Passing a whole object as one composite parameter dodges the empty-collection problem.** A nested `emptyList()`
   takes its element OID from the attribute definition, so it needs no `withPgType`.
 * **`OVERRIDING USER VALUE` only affects identity columns.** It is the price of `(@row).*` with a key-carrying class,

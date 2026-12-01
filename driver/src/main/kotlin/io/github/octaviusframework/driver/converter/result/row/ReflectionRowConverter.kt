@@ -28,18 +28,8 @@ internal object ReflectionRowConverter : ResultConverter<Row, Any> {
 
         return instantiateDataObject(kClass, metadata) { meta ->
             val columnName = meta.keyName
-            val index = rowMetadata.getColumnIndexOrNull(columnName)
-
-            if (index != null) {
-                val rawValue = source.getRaw(index)
-                if (rawValue == null) {
-                    null
-                } else {
-                    context.convert<Any>(rawValue, meta.type, rowMetadata.columns[index].type, columnName)
-                }
-            } else {
-                MissingToken
-            }
+            val index = rowMetadata.getColumnIndexOrNull(columnName) ?: return@instantiateDataObject MissingToken
+            context.convert<Any?>(source.getRaw(index), meta.type, rowMetadata.columns[index].type, columnName)
         }
     }
 }

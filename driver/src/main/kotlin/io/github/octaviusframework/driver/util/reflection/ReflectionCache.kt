@@ -22,7 +22,32 @@ data class ConstructorParamMetadata<T : Any>(
     val property: KProperty1<T, Any?>,
     val type: KType,
     val keyName: String
-)
+) {
+    /**
+     * The class of the elements a collection property declares, however deeply nested, or `null` where the property
+     * is not a collection or names no class.
+     */
+    internal val elementClass: KClass<*>? = (type.classifier as? KClass<*>)
+        ?.takeIf { Collection::class.java.isAssignableFrom(it.java) }
+        ?.let { type.arguments.firstOrNull()?.type }
+        ?.let(::elementClassOf)
+}
+
+/**
+ * The class of an element of [elementType], below every level it nests: a collection, an `Array` and a primitive
+ * array, a `ByteArray` being a `bytea` element rather than a level. `null` where it names no class.
+ */
+private fun elementClassOf(elementType: KType): KClass<*>? {
+    val kClass = elementType.classifier as? KClass<*> ?: return null
+    val jClass = kClass.java
+    return when {
+        jClass == ByteArray::class.java -> kClass
+        jClass.isArray && jClass.componentType.isPrimitive -> jClass.componentType.kotlin
+        jClass.isArray || Collection::class.java.isAssignableFrom(jClass) ->
+            elementType.arguments.firstOrNull()?.type?.let(::elementClassOf)
+        else -> kClass
+    }
+}
 
 /** A data class's primary constructor and its parameters, read once. */
 data class DataObjectClassMetadata<T : Any>(
@@ -32,6 +57,9 @@ data class DataObjectClassMetadata<T : Any>(
     /** [constructorProperties] by [keyName][ConstructorParamMetadata.keyName]. */
     internal val propertiesByKeyName: Map<String, ConstructorParamMetadata<T>> =
         constructorProperties.associateBy { it.keyName }
+
+    /** Whether [constructor] is private, which reflective mapping takes as the class not to be built from outside. */
+    internal val constructorIsPrivate: Boolean = constructor.visibility == KVisibility.PRIVATE
 }
 
 /** The reflection metadata of data classes, read once per class for the JVM. */
@@ -40,8 +68,8 @@ object ReflectionCache {
 
     /**
      * The metadata of [kClass], read on first request and never evicted. A property maps to its
-     * [PgName][io.github.octaviusframework.annotation.PgName], or its name in `snake_case`, and is read whatever its
-     * visibility.
+     * [PgName][io.github.octaviusframework.annotation.PgName], or its name in `snake_case`. The properties are read
+     * whatever their visibility, and the class is built whatever its own, though not through a private constructor.
      *
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [kClass] is not a data class.
      */
@@ -59,6 +87,8 @@ object ReflectionCache {
                 )
             }
             val constructor = kClass.primaryConstructor!!
+            // So that a private class can be built as its properties are read.
+            constructor.isAccessible = true
 
             val propertiesByName = kClass.memberProperties.associateBy { it.name }
 
