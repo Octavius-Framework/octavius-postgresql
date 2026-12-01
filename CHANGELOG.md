@@ -1,188 +1,91 @@
-## Version 2.14.0 (v2.14.0)
+## Version 2.14.0 (v2.14.0) (2026-12-01)
 
 ### Driver
 
 #### Changed
 
-- **[BREAKING]** A SCRAM login computes no more than `scramMaxIterations` iterations, a new property defaulting to
-  100 000, and refuses a server asking for more with `WITHHELD_CREDENTIALS` before anything is computed or sent. The
-  count is the server's to name and PBKDF2 runs on the connecting thread, where `loginTimeout` does not stop it, so a
-  hostile server, or anything posing as one, could hold a thread, or every thread of a pool, for as long as it liked.
-  pgjdbc fixed the same as CVE-2026-42198. A role whose password was stored under a `scram_iterations` above 100 000
-  needs the property raised.
+- **[BREAKING]** A SCRAM login refuses a server asking for more than `scramMaxIterations` iterations, a new property
+  defaulting to 100 000, as pgjdbc does since CVE-2026-42198. A role stored under a higher `scram_iterations` needs the
+  property raised.
 
-- **[BREAKING]** Every call on a connection the server ended, or whose stream broke, raises
-  `NetworkException(CONNECTION_ERROR)` with how it broke in `details`: the server's reason where it ended the session,
-  else the read, the write or the `client_encoding` that broke the stream first, as the call that found it was told.
-  Only the first one did, and every call after it raised `CONNECTION_CLOSED`, which is now left to a connection
-  closed or aborted on the client. A polling or interruptible listener loop whose connection breaks raises that
-  failure even when another thread asked `isClosed()` in the meantime, where it ended as though the connection had
-  been closed.
+- **[BREAKING]** `NetworkExceptionReason` keeps `CONNECTION_ERROR`, `CONNECTION_TIMEOUT` and `CONNECTION_CLOSED`. A
+  connection the server ended or closed, or whose stream broke, raises `CONNECTION_ERROR` with how in `details` on every
+  call, not only the first. `CONNECTION_CLOSED` is left to a connection closed or aborted on the client,
+  `abort(executor)` included. `CONNECTION_ABORTED` and `CONNECTION_CLOSED_BY_PEER` are gone.
 
-- **[BREAKING]** `NetworkExceptionReason` keeps three reasons, `CONNECTION_ERROR`, `CONNECTION_TIMEOUT` and
-  `CONNECTION_CLOSED`. `CONNECTION_ABORTED` is gone: `abort(executor)`, which raises on purpose so a pool evicts the
-  connection, and the Spring transaction manager finding a transaction's connection gone raise `CONNECTION_CLOSED`
-  with `08003`, the code the manager already used. No connection was reported as aborted by an interrupt, as its
-  documentation said. `CONNECTION_CLOSED_BY_PEER` is gone too: an end of stream is `CONNECTION_ERROR`, with `details`
-  saying the server closed the connection, since the same close arrives on Windows as a reset, which already was. A
-  `catch` or a `when` on either needs `CONNECTION_CLOSED` or `CONNECTION_ERROR` in its place.
+- **[BREAKING]** Writing a registered data class as its composite fails with
+  `MappingException(REQUIRED_ATTRIBUTE_MISSING)` when the type has an attribute the class has no property for, where it
+  was sent as `NULL` and wiped the attribute. A class meant to write `NULL` there needs a nullable property.
 
-- **[BREAKING]** Writing a registered data class as its composite raises `MappingException(REQUIRED_ATTRIBUTE_MISSING)`
-  naming the attribute when the type has one the class holds no property for. Such an attribute was sent as `NULL`, so
-  a class that had fallen behind its type, after an `ALTER TYPE … ADD ATTRIBUTE` or an `ADD COLUMN` on the table
-  whose row type it is, wiped the attribute in every `UPDATE` that replaced the whole value, and wrote `NULL` over the
-  column's `DEFAULT` in `INSERT … SELECT (…).*`. A class meant to write `NULL` there needs a nullable property for it.
-  A property with no attribute is still left out.
+- **[BREAKING]** Reading a data class reflectively fails with `MappingException(REQUIRED_ATTRIBUTE_MISSING)` at a
+  nullable property with nothing to read it from, where it read as `null`. A property that may be absent needs `= null`.
 
-- **[BREAKING]** A nullable property with no default is refused with `MappingException(REQUIRED_ATTRIBUTE_MISSING)`
-  when a data class is read reflectively from a row, a composite or a `ROW(...)` that has no column, attribute or key
-  for it. It read as `null`, so a misspelt `@PgName` or a `SELECT` that left the column out gave `null` without a word,
-  where a non-nullable property already failed. Only a declared default covers an absent value now: a property that
-  may be absent and is to read as `null` needs `= null`.
+- **[BREAKING]** A `CancellationException` or an `InterruptedException` from the block of `forEachRow`, `forEachObject`
+  or `forEachField` is rethrown as it came, where it arrived as `MappingException(BLOCK_FAILED)`.
 
-- **[BREAKING]** A `CancellationException` or an `InterruptedException` thrown by the block of `forEachRow`,
-  `forEachObject` or `forEachField` is thrown as it came, once the rest of the result is drained, and ahead of any
-  error the server sent meanwhile. Both arrived as `MappingException(BLOCK_FAILED)`. A coroutine cancelled inside the
-  block, through `ensureActive()` for one, ended failed rather than cancelled and failed its parent with it, and under
-  the client's `asResult()` or `dbResult` the cancellation came back as a `DataResult.Failure`. An interrupt lost its
-  only trace, the flag having been cleared by whatever threw, and `runInterruptible`, which turns only an
-  `InterruptedException` into a cancellation, ended failed the same way. The flag is not set again, since on a virtual
-  thread it closes the socket at the next read or write.
+- **[BREAKING]** Setting `client_encoding` to anything but UTF-8 closes the session with
+  `NetworkException(CONNECTION_ERROR)`.
 
-- **[BREAKING]** A session whose `client_encoding` is set to anything but UTF-8 is closed, and the call that set it
-  raises `NetworkException(CONNECTION_ERROR)` naming the encoding, as pgjdbc closes it. The driver sends and reads
-  text as UTF-8 only, and the server went on converting it through the new encoding: under `SET client_encoding =
-  'SJIS'` a parameter `'Żółć'` failed with a `DataException`, and a literal `'Kraków'` in the SQL was stored as
-  `'Krakﾃｳw'`, which reading it back through the same session hid. A script from `pg_dump` of a database in another
-  encoding begins with such a `SET`, and needs it taken out.
+- **[BREAKING]** A `TypeException` raised while a value is converted or encoded arrives as itself, with its `path`,
+  rather than inside a `MappingException` or a `CodecException`. A value inside an array, a composite, a `ROW(...)` or 
+  a range whose type has no codec, or one declared through `withPgType` as a domain over such a type, raises 
+  `TypeException(MISSING_CODEC)` naming it, as a column of it does.
 
-- **[BREAKING]** A `TypeException` raised while a value is converted or encoded arrives as it is, with the `path` to
-  where it was raised, array positions included, rather than inside a `MappingException(CONVERSION_ERROR)` or a
-  `CodecException`. A value inside an array, a composite, a `ROW(...)` or a range whose type has no codec, `money` or
-  `hstore` for one, raises `TypeException(MISSING_CODEC)` naming that type, on reading and on writing alike, as a
-  column or a parameter of the type does; an empty list, a value sent as a container its declared type is not, and a
-  range over a class with no type raise `TYPE_NOT_FOUND` or `NOT_A_CONTAINER` themselves. The same gap came out under
-  three names, depending on where it was looked up: as itself for a column or a `withPgType`, under a
-  `MappingException` inside a converter, under a `CodecException` inside a container. The wrapper's line led the log,
-  a conversion error whose details gave only the reason, or a container's codec failing on bytes it had not failed
-  on, with those bytes shown, and the type at fault was named only in the `cause`. A `catch` of `MappingException`
-  or `CodecException` meant for these needs `TypeException`. A `TypeException` thrown by an application's own
-  converter or codec goes on unwrapped as well.
+- Reading a data class whose primary constructor is private fails with a `MappingException(CONVERSION_ERROR)` that names
+  the class and points to a converter of its own, where the message came from kotlin-reflect.
 
-- A row, a composite or a `ROW(...)` read as a `Map` gets a map sized for its entries from the start. A row or a
-  composite of more than twelve columns or attributes, and a `ROW(...)` of four, seven or eight pairs among others,
-  had its map grown on the way.
-
-- A row keeps its decoded columns in an array rather than a list, so every row read allocates one object fewer.
-
-- A `NULL` under a non-nullable property of a data class read reflectively is refused by the check every other
-  value passes, as in a map or a list. It is still `MappingException(REQUIRED_ATTRIBUTE_MISSING)` with the property
-  in the path, but its message names the property's type rather than the class.
-
-- Reading a data class whose primary constructor is private fails before any value is converted, with a
-  `MappingException(CONVERSION_ERROR)` that names the class, says the driver does not call a private constructor and
-  points to a converter of its own. The reason is the one it failed with; the message came from kotlin-reflect, and
-  where a declared default was to cover a missing value it spoke of package access.
-
-- `toDataMap()` puts a list or a set in its map as a read-only view equal to it that keeps the element class its
-  property declares, so an empty one, or one of nothing but nulls, goes out as an array of that class's type, nested
-  lists included, as an `Array` of the same declared type does. It failed with `MappingException(CONVERSION_ERROR)`
-  caused by `TypeException(TYPE_NOT_FOUND)` and needed `withPgType`. A property whose element class settles no type
-  on its own still needs it: a type parameter names none, and `Range` in a `List<Range<Int>>` leaves out the `Int`
-  its range type follows from.
+- `toDataMap()` sends an empty list or set as an array of the element class its property declares, as an `Array` already
+  went, where it needed `withPgType`.
 
 #### Fixed
 
-- A private data class is read reflectively from a row, a composite or a `ROW(...)` of keys and values, as its
-  private properties already were. Building one failed with `MappingException(CONVERSION_ERROR)`, caused by
-  kotlin-reflect's `IllegalCallableAccessException`.
+- A private data class is read reflectively, where building one failed with `MappingException(CONVERSION_ERROR)`.
 
-- A collection, an `Array` or a primitive array sent as a type that is not an array, through `withPgType` or as the
-  attribute of a composite, is refused with `TypeException(NOT_A_CONTAINER)` naming that type, as a `Range` is. It
-  was refused with `TYPE_NOT_FOUND`, saying the collection was empty or its element type unknown and suggesting the
-  `withPgType` that had named the type.
+- A collection or an array sent as a type that is not an array fails with `TypeException(NOT_A_CONTAINER)`, where it was
+  `TYPE_NOT_FOUND`.
 
-- The `@name` scan and `SqlScript.split` end a `--` comment at a lone carriage return, as PostgreSQL's lexer does.
-  They read on to the next `\n`, so in a script with `\r` line endings a parameter after such a comment stayed
-  `@name` in the SQL sent, and `SqlScript.split` took the rest of the script for the comment.
+- The `@name` scan and `SqlScript.split` end a `--` comment at a lone `\r`, as PostgreSQL does, where they read on to
+  the next `\n`.
 
-- A `timestamptz` or `timestamp` from the last thirty years PostgreSQL keeps, 294247 to 294276 AD, reads and writes
-  as itself. Microseconds counted from 1970 no longer fit in a `Long` there, so such a value read back wrapped to
-  around 290 000 BC, and writing one failed with `CodecException(ENCODING)` though the server takes it.
+- A `timestamptz` or `timestamp` from 294247 to 294276 AD reads and writes as itself, where it read back around 290 000
+  BC and failed to write.
 
-- A `networkTimeout` set while `isValid()` probes or a polling listener loop waits is the one the connection keeps
-  afterwards, and reading it meanwhile gives that value rather than the probe's or the loop's own wait. Both put back
-  the value they had found when they began, so one set from another thread in between was lost, and the loop's tick
-  stood in for the session's timeout for as long as it ran.
+- A `networkTimeout` set while `isValid()` or a listener loop runs is kept, where they put back the value they had
+  found.
 
-- `close()` and `abort()` called while another thread is in an exchange on the connection close the socket without
-  first writing Terminate into the buffer that exchange writes into. The two writes could interleave, and the
-  exchange then fail with an `ArrayIndexOutOfBoundsException` rather than a `NetworkException`. Two such calls at
-  once close the connection once.
+- `close()` and `abort()` during another thread's exchange no longer fail it with an `ArrayIndexOutOfBoundsException`.
 
-- A login is refused with `InitializationException(PROTOCOL_VIOLATION)` when the server sends a `ParameterStatus`,
-  a `BackendKeyData`, a `ReadyForQuery` or anything else but an authentication request, an error or a protocol
-  negotiation before `AuthenticationOk`, as libpq refuses it. A server that went straight to `ReadyForQuery` was
-  taken as logged in, and `channelBinding=require` is checked at `AuthenticationOk`, so under `sslmode=require` an
-  intermediary with a certificate of its own got past it without a bound exchange: the one configuration where
-  channel binding is all that authenticates the server.
+- A login is refused with `InitializationException(PROTOCOL_VIOLATION)` when the server sends anything but
+  authentication, an error or a protocol negotiation before `AuthenticationOk`, as libpq does. A server that went
+  straight to `ReadyForQuery` got past `channelBinding=require`.
 
-- Before `AuthenticationOk`, a message whose length word is above 30 000 bytes is refused with
-  `InitializationException(PROTOCOL_VIOLATION)` before its body is read, the bound libpq puts on every message type
-  that is never long. A backend key or a SASL challenge was allocated at whatever length the header named, so a
-  single header from anything posing as the server could ask for a 2 GB array.
+- Before `AuthenticationOk`, a message over 30 000 bytes is refused with `InitializationException(PROTOCOL_VIOLATION)`
+  before anything is allocated for it, as libpq bounds it.
 
-- A message whose contents do not agree with its length word breaks the connection with
-  `NetworkException(CONNECTION_ERROR)` saying so, and before `AuthenticationOk` refuses the login with
-  `InitializationException(PROTOCOL_VIOLATION)`: a length word below 4, fields that run past it or end before it,
-  and a `DataRow` whose columns do. Only a stream out of step with the protocol, or anything posing as the server,
-  sends one, and the driver read on regardless. A `DataRow` too short for its columns was filled from what the
-  previous row had left in a shared buffer, so a stale row, or one ending in the previous row's bytes, came back
-  without a word, and one with a column length below -1 failed with an `ArrayIndexOutOfBoundsException`. A message
-  too short for its fields read on into the next message, or waited for bytes that were not coming, and a backend key
-  or `CopyData` failed with a `NegativeArraySizeException`; one longer than its fields left the rest to be read as
-  the next message.
+- A message whose contents do not agree with its length word, or a `DataRow` that does not agree with its
+  `RowDescription` or has none, breaks the connection with `NetworkException(CONNECTION_ERROR)`, or fails the login
+  before `AuthenticationOk`.
 
-- A `DataRow` with another number of columns than the `RowDescription` before it fails the query with
-  `InvalidOperationException(UNEXPECTED_RESULT)`, as a `DataRow` before any `RowDescription` does, and leaves the
-  connection usable. The columns it lacked were read from the previous row.
+- `loginTimeout` bounds the connect and the login together, as documented, where it bounded each read, so a server
+  sending a byte at a time held the thread for as long as it liked.
 
-- `loginTimeout` bounds the connect and the login together, up to the first `ReadyForQuery`, as its documentation
-  says. When it passes, the socket is closed, the login fails with `NetworkException(CONNECTION_TIMEOUT)`, and the
-  search goes on to the next address. It bounded each read instead, so a server that kept sending notices, or sent a
-  byte at a time, held the connecting thread for as long as it liked. The time an OAuth token provider or a SCRAM
-  proof takes counts toward it; neither is stopped, and the login fails once it returns.
-
-- A class named by `noticeHandlerClassName` or `oauthTokenProviderClassName` that is not a `NoticeHandler` or an
-  `OAuthTokenProvider` is refused before its static initializer or its constructor runs, with the
-  `InitializationException` it was refused with before. It was created first and its type checked after, so a URL
-  could make the driver run the no-arg constructor of any public class on the classpath: the hole pgjdbc closed as
-  CVE-2022-21724.
-
-- A value declared through `withPgType` as a domain over a type with no codec raises `TypeException(MISSING_CODEC)`
-  naming the domain before anything is sent, as one declared as the type itself does. It raised
-  `MappingException(CONVERSION_ERROR)` caused by it, as though a converter had failed: such a domain got a codec of
-  its own that had nothing to delegate to. Read inside a container, the domain is the type named, where the one under
-  it was; a column of one is still named by the type under it, which is how the server describes it.
+- A `noticeHandlerClassName` or `oauthTokenProviderClassName` naming a class of the wrong type is refused before the
+  class is initialized, the hole pgjdbc closed as CVE-2022-21724.
 
 ### pg-model
 
 #### Changed
 
-- **[BREAKING]** The date and time serializers are named after the column whose text they write:
-  `LocalDateAsPgDateSerializer`, `LocalDateTimeAsPgTimestampSerializer`, `InstantAsPgTimestamptzSerializer` and
-  `LocalTimeAsPgTimeSerializer`, where they were `LocalDateWithInfinitySerializer`,
-  `LocalDateTimeWithInfinitySerializer`, `InstantWithInfinitySerializer` and `LocalTimeWithEndOfDaySerializer`. Only
-  code that names one changes; `octaviusSerializersModule` carries them as before.
+- **[BREAKING]** The date and time serializers are named after the column they write: `LocalDateAsPgDateSerializer`,
+  `LocalDateTimeAsPgTimestampSerializer`, `InstantAsPgTimestamptzSerializer` and `LocalTimeAsPgTimeSerializer`, where
+  they were `LocalDateWithInfinitySerializer`, `LocalDateTimeWithInfinitySerializer`, `InstantWithInfinitySerializer`
+  and `LocalTimeWithEndOfDaySerializer`. Only code that names one changes.
 
 ### Migrations
 
 #### Fixed
 
-- `lockTimeout` bounds only the wait for the migration lock. The migrations ran under it too, so under the default
-  30 seconds an `ALTER TABLE` behind a busy table gave up after 30 seconds rather than waiting as the session's own
-  `lock_timeout` says, and a short `lockTimeout` cut every migration's lock waits as short. The session's value is
-  now put back as soon as the lock is taken.
+- `lockTimeout` bounds only the wait for the migration lock, where the migrations ran under it too.
 
 ## Version 2.13.0 (v2.13.0) (2026-11-28)
 
