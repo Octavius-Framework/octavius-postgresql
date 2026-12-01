@@ -9,7 +9,7 @@ mavenPublishing {
         name.set("Octavius Spring Boot Integration")
         description.set(
             "Spring Boot autoconfiguration for the Octavius PostgreSQL driver: OctaviusTemplate, a transaction " +
-            "manager, DataSource wiring and exception translation. Requires Spring Boot 4.x."
+            "manager and DataSource wiring. Requires Spring Boot 4.x."
         )
     }
 }
