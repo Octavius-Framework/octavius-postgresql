@@ -317,21 +317,14 @@ internal class QueryExecutor(
                 }
                 is NoDataMessage -> { /* Expected if query returns no rows */ }
                 is DataRowMessage -> {
-                    if (rowMetadata == null) {
-                        if (executionError == null) {
-                            executionError = InvalidOperationException(
-                                InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                                "Received DataRow before RowDescription"
-                            )
-                        }
-                    } else if (executionError == null && errorResponse == null) {
+                    if (executionError == null && errorResponse == null) {
                         try {
                             rows.add(transform(
                                 Row(
                                     msg.rawData,
                                     msg.columnOffsets,
                                     msg.columnLengths,
-                                    rowMetadata,
+                                    rowMetadata!!,
                                     mapper.catalog,
                                     mapper
                                 )
@@ -423,33 +416,34 @@ internal class QueryExecutor(
                             }
                         }
                         is DataRowMessage -> {
-                            if (rowMetadata == null) {
-                                executionError = InvalidOperationException(
-                                    InvalidOperationExceptionReason.UNEXPECTED_RESULT,
-                                    "Received DataRow before RowDescription"
+                            try {
+                                block(transform(
+                                    Row(
+                                        msg.rawData,
+                                        msg.columnOffsets,
+                                        msg.columnLengths,
+                                        rowMetadata!!,
+                                        mapper.catalog,
+                                        mapper
+                                    )
+                                ))
+                                rowCount++
+                            } catch (e: OctaviusException) {
+                                executionError = e
+                                break@fetchLoop
+                            } catch (e: CancellationException) {
+                                cancellation = e
+                                break@fetchLoop
+                            } catch (e: InterruptedException) {
+                                cancellation = e
+                                break@fetchLoop
+                            } catch (e: Exception) {
+                                executionError = MappingException(
+                                    MappingExceptionReason.BLOCK_FAILED,
+                                    "Exception in block: ${e.message}",
+                                    e
                                 )
                                 break@fetchLoop
-                            } else {
-                                try {
-                                    block(transform(Row(msg.rawData, msg.columnOffsets, msg.columnLengths, rowMetadata, mapper.catalog, mapper)))
-                                    rowCount++
-                                } catch (e: OctaviusException) {
-                                    executionError = e
-                                    break@fetchLoop
-                                } catch (e: CancellationException) {
-                                    cancellation = e
-                                    break@fetchLoop
-                                } catch (e: InterruptedException) {
-                                    cancellation = e
-                                    break@fetchLoop
-                                } catch (e: Exception) {
-                                    executionError = MappingException(
-                                        MappingExceptionReason.BLOCK_FAILED,
-                                        "Exception in block: ${e.message}",
-                                        e
-                                    )
-                                    break@fetchLoop
-                                }
                             }
                         }
                         is PortalSuspendedMessage -> {

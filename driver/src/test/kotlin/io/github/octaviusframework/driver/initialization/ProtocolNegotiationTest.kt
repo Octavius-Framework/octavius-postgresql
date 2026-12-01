@@ -9,11 +9,9 @@ import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.backendKey
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
-import io.github.octaviusframework.driver.exception.NetworkException
-import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.fatal
 import io.github.octaviusframework.driver.io.PgStream
-import io.github.octaviusframework.driver.message
+import io.github.octaviusframework.driver.login
 import io.github.octaviusframework.driver.message.frontend.StartupMessage
 import io.github.octaviusframework.driver.negotiate
 import io.github.octaviusframework.driver.parameter
@@ -32,22 +30,6 @@ import kotlin.test.assertTrue
  * messages each case is about.
  */
 class ProtocolNegotiationTest {
-
-    /** Runs the login against [script] and hands [check] the stream it left, for what it recorded. */
-    private fun login(script: ByteArray, check: (PgStream, ScriptedServer) -> Unit) {
-        ScriptedServer(script).use { server ->
-            PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
-                stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
-                stream.flush()
-                Authenticator.authenticate(
-                    stream, null, ChannelBinding.PREFER,
-                    ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
-                    OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
-                )
-                check(stream, server)
-            }
-        }
-    }
 
     // Bounded by socketTimeout: a login let through would wait forever on catalog queries the script never answers.
     private fun connect(script: ByteArray): InitializationException =
@@ -161,20 +143,6 @@ class ProtocolNegotiationTest {
         val tooShort = refusedLogin(byteArrayOf('K'.code.toByte(), 0, 0, 0, 3) + ByteArray(8))
         assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooShort.reason)
         assertTrue(tooShort.details!!.contains("declaring 3 bytes"), tooShort.details)
-    }
-
-    @Test
-    fun `should break the stream on a message shorter than its length word once AuthenticationOk came too`() {
-        // Taken in, a DataRow of -4 bytes would be the previous row read again from the shared buffer.
-        val outOfStep = byteArrayOf('D'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
-        login(authenticationOk + backendKey(4) + readyForQuery + outOfStep) { stream, _ ->
-            val ex = assertThrows<NetworkException> { stream.receiveMessage() }
-
-            assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
-            assertTrue(ex.details!!.contains("'D' message declaring 2 bytes"), ex.details)
-            assertTrue(stream.isBroken)
-            assertEquals(ex.details, stream.brokenBecause)
-        }
     }
 
     @Test

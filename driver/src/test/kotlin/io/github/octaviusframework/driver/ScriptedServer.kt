@@ -1,9 +1,16 @@
 package io.github.octaviusframework.driver
 
+import io.github.octaviusframework.driver.auth.Authenticator
+import io.github.octaviusframework.driver.auth.ChannelBinding
+import io.github.octaviusframework.driver.auth.OAuthTokenRequest
+import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
+import io.github.octaviusframework.driver.io.PgStream
+import io.github.octaviusframework.driver.message.frontend.StartupMessage
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
 
@@ -40,6 +47,22 @@ internal class ScriptedServer(private val script: ByteArray) : AutoCloseable {
     override fun close() {
         serverSocket.close()
         worker.join(5_000)
+    }
+}
+
+/** Runs the login against [script] and hands [check] the stream it left, for what it recorded. */
+internal fun login(script: ByteArray, check: (PgStream, ScriptedServer) -> Unit) {
+    ScriptedServer(script).use { server ->
+        PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
+            stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
+            stream.flush()
+            Authenticator.authenticate(
+                stream, null, ChannelBinding.PREFER,
+                ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
+                OAuthTokenRequest("localhost", server.port, "postgres", "senatus")
+            )
+            check(stream, server)
+        }
     }
 }
 

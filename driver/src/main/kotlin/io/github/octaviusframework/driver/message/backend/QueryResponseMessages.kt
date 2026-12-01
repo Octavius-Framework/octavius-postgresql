@@ -47,13 +47,17 @@ internal class RowDescriptionMessage(val fields: List<FieldDescription>) : Backe
     override fun toString(): String = "RowDescription(fields=${fields.size})"
 }
 
-/** `DataRow`. Its arrays may be buffers the next row overwrites, so they are read before that one is received. */
+/**
+ * `DataRow`. Its arrays may be buffers the next row overwrites, so they are read before that one is received, and
+ * may be longer than its [columnCount] columns.
+ */
 internal class DataRowMessage(
     val rawData: ByteArray,
     val columnOffsets: IntArray,
-    val columnLengths: IntArray
+    val columnLengths: IntArray,
+    val columnCount: Int
 ) : BackendMessage {
-    override fun toString(): String = "DataRow(columns=${columnOffsets.size})"
+    override fun toString(): String = "DataRow(columns=$columnCount)"
 }
 
 /** `PortalSuspended`: an `Execute` reached its row limit. */

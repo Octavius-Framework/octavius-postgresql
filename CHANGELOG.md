@@ -127,16 +127,25 @@
   intermediary with a certificate of its own got past it without a bound exchange: the one configuration where
   channel binding is all that authenticates the server.
 
-- Before `AuthenticationOk`, a message whose length word is below 4 or above 30 000 bytes is refused with
+- Before `AuthenticationOk`, a message whose length word is above 30 000 bytes is refused with
   `InitializationException(PROTOCOL_VIOLATION)` before its body is read, the bound libpq puts on every message type
   that is never long. A backend key or a SASL challenge was allocated at whatever length the header named, so a
-  single header from anything posing as the server could ask for a 2 GB array, and a length below 4 failed with a
-  `NegativeArraySizeException`.
+  single header from anything posing as the server could ask for a 2 GB array.
 
-- After login, a message whose length word is below 4, which only a stream out of step with the protocol gives,
-  breaks the connection with `NetworkException(CONNECTION_ERROR)` saying so. A `DataRow` of such a length was read
-  from the buffer the previous row had left, so a stale row came back without a word; a message of a type the driver
-  skips left the stream as far out of step; and a backend key or `CopyData` failed with a `NegativeArraySizeException`.
+- A message whose contents do not agree with its length word breaks the connection with
+  `NetworkException(CONNECTION_ERROR)` saying so, and before `AuthenticationOk` refuses the login with
+  `InitializationException(PROTOCOL_VIOLATION)`: a length word below 4, fields that run past it or end before it,
+  and a `DataRow` whose columns do. Only a stream out of step with the protocol, or anything posing as the server,
+  sends one, and the driver read on regardless. A `DataRow` too short for its columns was filled from what the
+  previous row had left in a shared buffer, so a stale row, or one ending in the previous row's bytes, came back
+  without a word, and one with a column length below -1 failed with an `ArrayIndexOutOfBoundsException`. A message
+  too short for its fields read on into the next message, or waited for bytes that were not coming, and a backend key
+  or `CopyData` failed with a `NegativeArraySizeException`; one longer than its fields left the rest to be read as
+  the next message.
+
+- A `DataRow` with another number of columns than the `RowDescription` before it fails the query with
+  `InvalidOperationException(UNEXPECTED_RESULT)`, as a `DataRow` before any `RowDescription` does, and leaves the
+  connection usable. The columns it lacked were read from the previous row.
 
 - `loginTimeout` bounds the connect and the login together, up to the first `ReadyForQuery`, as its documentation
   says. When it passes, the socket is closed, the login fails with `NetworkException(CONNECTION_TIMEOUT)`, and the

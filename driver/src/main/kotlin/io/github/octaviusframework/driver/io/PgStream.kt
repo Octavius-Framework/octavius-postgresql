@@ -85,7 +85,7 @@ internal class PgStream(
         socket.connect(InetSocketAddress(address, port), connectTimeoutMs)
         socket.soTimeout = connectTimeoutMs
         socket.tcpNoDelay = true
-        inputStream = PgInputStream(socket.getInputStream())
+        inputStream = PgInputStream(socket.getInputStream(), ::outOfStep)
         outputStream = PgOutputStream(socket.getOutputStream())
     }
 
@@ -119,8 +119,9 @@ internal class PgStream(
     val parameters = mutableMapOf<String, String>()
 
     /**
-     * Whether the server sent `AuthenticationOk`. Until it does, a message with a length below 4 or above
-     * [MAX_PRE_AUTH_MESSAGE_LENGTH] is refused before anything is allocated for it.
+     * Whether the server sent `AuthenticationOk`. Until it does, a message longer than [MAX_PRE_AUTH_MESSAGE_LENGTH]
+     * is refused before anything is allocated for it, and one whose contents do not agree with its length fails the
+     * login rather than breaking the stream.
      */
     var authenticated: Boolean = false
         private set
@@ -311,6 +312,12 @@ internal class PgStream(
     private var sharedColumnLengths = IntArray(16)
 
     /**
+     * The columns of the `RowDescription` the next `DataRow` belongs to, or `-1` once its result is complete or the
+     * exchange is over.
+     */
+    private var describedColumns = -1
+
+    /**
      * The next message, waiting for it.
      *
      * @throws NetworkException if the read fails.
@@ -377,192 +384,17 @@ internal class PgStream(
                 val tag = tagByte.toInt().toChar()
                 readingTag = false
                 val length = inputStream.readInt()
-                if (!authenticated && (length < 4 || length > MAX_PRE_AUTH_MESSAGE_LENGTH)) {
+                if (!authenticated && length > MAX_PRE_AUTH_MESSAGE_LENGTH) {
                     throw InitializationException(
                         InitializationExceptionReason.PROTOCOL_VIOLATION,
                         details = "The server sent a '$tag' message declaring $length bytes before authenticating; " +
-                            "until it does, a message is 4 to $MAX_PRE_AUTH_MESSAGE_LENGTH bytes long."
+                            "until it does, a message is at most $MAX_PRE_AUTH_MESSAGE_LENGTH bytes long."
                     )
                 }
-                // Shorter than the length word itself, which only a stream out of step with the protocol gives.
-                if (length < 4) {
-                    val because = "The server sent a '$tag' message declaring $length bytes, fewer than its own " +
-                        "length word: the stream is out of step with the protocol"
-                    markBroken(because)
-                    throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
-                }
-                val payloadLength = length - 4
-
-                when (tag) {
-                    'S' -> {
-                        val name = inputStream.readCString()
-                        val value = inputStream.readCString()
-                        val previous = parameters.put(name, value)
-                        if (name == "client_encoding" && !value.equals("UTF8", ignoreCase = true)) {
-                            throw clientEncodingChanged(value)
-                        }
-                        // Logged only where the value moved; a rollback re-reports parameters unchanged.
-                        if (startupComplete && previous != value) {
-                            logger.trace {
-                                if (previous == null) "[PID: $processId] Session parameter set: $name = $value"
-                                else "[PID: $processId] Session parameter changed: $name = $value (was $previous)"
-                            }
-                        }
-                        return ParameterStatusMessage(name, value)
-                    }
-                    'N' -> {
-                        val notice = PgNotice.from(processId, parseErrorOrNotice())
-
-                        when (notice.severity) {
-                            "WARNING" -> noticeLogger.warn { "$notice" }
-                            "NOTICE", "INFO", "LOG" -> noticeLogger.info { "$notice" }
-                            "DEBUG" -> noticeLogger.debug { "$notice" }
-                            else -> noticeLogger.info { "$notice" }
-                        }
-
-                        if (noticeHandler != null) {
-                            try {
-                                noticeHandler.handleNotice(notice)
-                            } catch (e: Exception) {
-                                logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
-                            }
-                        }
-                    }
-                    'A' -> {
-                        val pid = inputStream.readInt()
-                        val channel = inputStream.readCString()
-                        val payload = inputStream.readCString()
-                        _notifications.tryEmit(PgNotification(pid, channel, payload))
-                    }
-                    'R' -> return parseAuthentication(payloadLength)
-                    'E' -> {
-                        val error = parseErrorOrNotice()
-                        if (error.isFatal) endedByServer(error)
-                        return error
-                    }
-                    'v' -> {
-                        val newestVersion = inputStream.readInt()
-                        val numUnrecognizedOptions = inputStream.readInt()
-                        val unrecognizedOptions = mutableListOf<String>()
-                        for (i in 0 until numUnrecognizedOptions) {
-                            unrecognizedOptions.add(inputStream.readCString())
-                        }
-                        return NegotiateProtocolVersionMessage(newestVersion, unrecognizedOptions)
-                    }
-                    'K' -> {
-                        val pid = inputStream.readInt()
-                        val keyBytes = inputStream.readBytes(payloadLength - 4)
-                        return BackendKeyDataMessage(pid, keyBytes)
-                    }
-                    'Z' -> {
-                        val status = inputStream.readByte().toInt().toChar()
-                        transactionStatus = status
-                        return ReadyForQueryMessage(status)
-                    }
-                    '1' -> return ParseCompleteMessage
-                    '2' -> return BindCompleteMessage
-                    'n' -> return NoDataMessage
-                    's' -> return PortalSuspendedMessage
-                    'I' -> return EmptyQueryResponseMessage
-                    'C' -> {
-                        val commandTag = inputStream.readCString()
-                        return CommandCompleteMessage(commandTag)
-                    }
-                    'T' -> {
-                        val numFields = inputStream.readShort().toInt()
-                        val fields = mutableListOf<FieldDescription>()
-                        for (i in 0 until numFields) {
-                            val fieldName = inputStream.readCString()
-                            val tableOid = inputStream.readInt()
-                            val columnAttr = inputStream.readShort()
-                            val dataTypeOid = inputStream.readInt()
-                            val dataTypeSize = inputStream.readShort()
-                            val typeModifier = inputStream.readInt()
-                            val formatCode = inputStream.readShort()
-                            fields.add(
-                                FieldDescription(
-                                    fieldName, tableOid, columnAttr, dataTypeOid, dataTypeSize, typeModifier, formatCode
-                                )
-                            )
-                        }
-                        return RowDescriptionMessage(fields)
-                    }
-                    'D' -> {
-                        val numColumns = inputStream.readShort().toInt()
-                        val rowDataSize = payloadLength - 2
-                        
-                        val rowDataBuffer: ByteArray
-                        if (rowDataSize > maxCachedRowSize) { // Don't cache arrays larger than maxCachedRowSize to avoid memory leaks on huge values
-                            rowDataBuffer = ByteArray(rowDataSize)
-                        } else {
-                            if (sharedRowData.size < rowDataSize) {
-                                var newSize = sharedRowData.size * 2
-                                while (newSize < rowDataSize) newSize *= 2
-                                sharedRowData = ByteArray(newSize)
-                            }
-                            rowDataBuffer = sharedRowData
-                        }
-
-                        if (sharedColumnOffsets.size < numColumns) {
-                            var newSize = sharedColumnOffsets.size * 2
-                            while (newSize < numColumns) newSize *= 2
-                            sharedColumnOffsets = IntArray(newSize)
-                            sharedColumnLengths = IntArray(newSize)
-                        }
-
-                        inputStream.readFully(rowDataBuffer, rowDataSize)
-
-                        var offset = 0
-                        for (i in 0 until numColumns) {
-                            val colLength = rowDataBuffer.getIntBE(offset)
-                            offset += 4
-                            sharedColumnLengths[i] = colLength
-                            if (colLength == -1) {
-                                sharedColumnOffsets[i] = -1
-                            } else {
-                                sharedColumnOffsets[i] = offset
-                                offset += colLength
-                            }
-                        }
-                        return DataRowMessage(rowDataBuffer, sharedColumnOffsets, sharedColumnLengths)
-                    }
-                    'G' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyInResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'H' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyOutResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'W' -> {
-                        val format = inputStream.readByte()
-                        val numColumns = inputStream.readShort()
-                        val columnFormats = mutableListOf<Short>()
-                        for (i in 0 until numColumns) {
-                            columnFormats.add(inputStream.readShort())
-                        }
-                        return CopyBothResponseMessage(format, numColumns, columnFormats)
-                    }
-                    'd' -> {
-                        val data = inputStream.readBytes(payloadLength)
-                        return BackendCopyDataMessage(data)
-                    }
-                    'c' -> return BackendCopyDoneMessage
-                    else -> {
-                        inputStream.skip(payloadLength)
-                        logger.trace { "IGNORING: Unsupported synchronous message type: $tag" }
-                    }
-                }
+                inputStream.startMessage(tag, length)
+                val message = readBody(tag, length - 4)
+                inputStream.endMessage()
+                if (message != null) return message
             }
         } catch (e: SocketTimeoutException) {
             if (isPolling && readingTag) {
@@ -581,6 +413,203 @@ internal class PgStream(
             markBroken(because)
             throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
+    }
+
+    /**
+     * Reads the body of a [tag] message, [payloadLength] bytes; `null` for a notice, a notification or a type the
+     * driver skips.
+     */
+    private fun readBody(tag: Char, payloadLength: Int): BackendMessage? {
+        when (tag) {
+            'S' -> {
+                val name = inputStream.readCString()
+                val value = inputStream.readCString()
+                val previous = parameters.put(name, value)
+                if (name == "client_encoding" && !value.equals("UTF8", ignoreCase = true)) {
+                    throw clientEncodingChanged(value)
+                }
+                // Logged only where the value moved; a rollback re-reports parameters unchanged.
+                if (startupComplete && previous != value) {
+                    logger.trace {
+                        if (previous == null) "[PID: $processId] Session parameter set: $name = $value"
+                        else "[PID: $processId] Session parameter changed: $name = $value (was $previous)"
+                    }
+                }
+                return ParameterStatusMessage(name, value)
+            }
+            'N' -> {
+                val notice = PgNotice.from(processId, parseErrorOrNotice())
+
+                when (notice.severity) {
+                    "WARNING" -> noticeLogger.warn { "$notice" }
+                    "NOTICE", "INFO", "LOG" -> noticeLogger.info { "$notice" }
+                    "DEBUG" -> noticeLogger.debug { "$notice" }
+                    else -> noticeLogger.info { "$notice" }
+                }
+
+                if (noticeHandler != null) {
+                    try {
+                        noticeHandler.handleNotice(notice)
+                    } catch (e: Exception) {
+                        logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
+                    }
+                }
+            }
+            'A' -> {
+                val pid = inputStream.readInt()
+                val channel = inputStream.readCString()
+                val payload = inputStream.readCString()
+                _notifications.tryEmit(PgNotification(pid, channel, payload))
+            }
+            'R' -> return parseAuthentication(payloadLength)
+            'E' -> {
+                val error = parseErrorOrNotice()
+                if (error.isFatal) endedByServer(error)
+                return error
+            }
+            'v' -> {
+                val newestVersion = inputStream.readInt()
+                val numUnrecognizedOptions = inputStream.readInt()
+                val unrecognizedOptions = mutableListOf<String>()
+                for (i in 0 until numUnrecognizedOptions) {
+                    unrecognizedOptions.add(inputStream.readCString())
+                }
+                return NegotiateProtocolVersionMessage(newestVersion, unrecognizedOptions)
+            }
+            'K' -> {
+                val pid = inputStream.readInt()
+                val keyBytes = inputStream.readBytes(payloadLength - 4)
+                return BackendKeyDataMessage(pid, keyBytes)
+            }
+            'Z' -> {
+                val status = inputStream.readByte().toInt().toChar()
+                transactionStatus = status
+                describedColumns = -1
+                return ReadyForQueryMessage(status)
+            }
+            '1' -> return ParseCompleteMessage
+            '2' -> return BindCompleteMessage
+            'n' -> return NoDataMessage
+            's' -> return PortalSuspendedMessage
+            'I' -> return EmptyQueryResponseMessage
+            'C' -> {
+                val commandTag = inputStream.readCString()
+                describedColumns = -1
+                return CommandCompleteMessage(commandTag)
+            }
+            'T' -> {
+                val numFields = inputStream.readShort().toInt()
+                val fields = mutableListOf<FieldDescription>()
+                for (i in 0 until numFields) {
+                    val fieldName = inputStream.readCString()
+                    val tableOid = inputStream.readInt()
+                    val columnAttr = inputStream.readShort()
+                    val dataTypeOid = inputStream.readInt()
+                    val dataTypeSize = inputStream.readShort()
+                    val typeModifier = inputStream.readInt()
+                    val formatCode = inputStream.readShort()
+                    fields.add(
+                        FieldDescription(
+                            fieldName, tableOid, columnAttr, dataTypeOid, dataTypeSize, typeModifier, formatCode
+                        )
+                    )
+                }
+                describedColumns = numFields
+                return RowDescriptionMessage(fields)
+            }
+            'D' -> {
+                val numColumns = inputStream.readShort().toInt()
+                if (numColumns != describedColumns) {
+                    val how = if (describedColumns == -1) "with no RowDescription before it"
+                    else "with $numColumns columns where its RowDescription has $describedColumns"
+                    outOfStep(tag, payloadLength + 4, how)
+                }
+                val rowDataSize = payloadLength - 2
+
+                val rowDataBuffer: ByteArray
+                if (rowDataSize > maxCachedRowSize) { // Don't cache arrays larger than maxCachedRowSize to avoid memory leaks on huge values
+                    rowDataBuffer = ByteArray(rowDataSize)
+                } else {
+                    if (sharedRowData.size < rowDataSize) {
+                        var newSize = sharedRowData.size * 2
+                        while (newSize < rowDataSize) newSize *= 2
+                        sharedRowData = ByteArray(newSize)
+                    }
+                    rowDataBuffer = sharedRowData
+                }
+
+                if (sharedColumnOffsets.size < numColumns) {
+                    var newSize = sharedColumnOffsets.size * 2
+                    while (newSize < numColumns) newSize *= 2
+                    sharedColumnOffsets = IntArray(newSize)
+                    sharedColumnLengths = IntArray(newSize)
+                }
+
+                inputStream.readFully(rowDataBuffer, rowDataSize)
+
+                // Read from the buffer, which the stream's bound does not cover; past this row, a shared one still
+                // holds the last.
+                var offset = 0
+                for (i in 0 until numColumns) {
+                    if (rowDataSize - offset < 4) outOfStep(tag, payloadLength + 4, "fewer than its columns take")
+                    val colLength = rowDataBuffer.getIntBE(offset)
+                    offset += 4
+                    sharedColumnLengths[i] = colLength
+                    if (colLength == -1) {
+                        sharedColumnOffsets[i] = -1
+                    } else {
+                        if (colLength < 0 || colLength > rowDataSize - offset) {
+                            val how = if (colLength < 0) "one column $colLength bytes long"
+                            else "fewer than its columns take"
+                            outOfStep(tag, payloadLength + 4, how)
+                        }
+                        sharedColumnOffsets[i] = offset
+                        offset += colLength
+                    }
+                }
+                if (offset != rowDataSize) {
+                    outOfStep(tag, payloadLength + 4, "${rowDataSize - offset} more than its columns take")
+                }
+                return DataRowMessage(rowDataBuffer, sharedColumnOffsets, sharedColumnLengths, numColumns)
+            }
+            'G' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyInResponseMessage(format, numColumns, columnFormats)
+            }
+            'H' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyOutResponseMessage(format, numColumns, columnFormats)
+            }
+            'W' -> {
+                val format = inputStream.readByte()
+                val numColumns = inputStream.readShort()
+                val columnFormats = mutableListOf<Short>()
+                for (i in 0 until numColumns) {
+                    columnFormats.add(inputStream.readShort())
+                }
+                return CopyBothResponseMessage(format, numColumns, columnFormats)
+            }
+            'd' -> {
+                val data = inputStream.readBytes(payloadLength)
+                return BackendCopyDataMessage(data)
+            }
+            'c' -> return BackendCopyDoneMessage
+            else -> {
+                inputStream.skip(payloadLength)
+                logger.trace { "IGNORING: Unsupported synchronous message type: $tag" }
+            }
+        }
+        return null
     }
 
     /**
@@ -653,6 +682,20 @@ internal class PgStream(
     private fun markBroken(because: String) {
         if (brokenBecause == null) brokenBecause = because
         isBroken = true
+    }
+
+    /**
+     * Fails on a [tag] message of [length] whose contents do not agree with it, [how]: a refused login before
+     * `AuthenticationOk`, a broken stream after it.
+     */
+    private fun outOfStep(tag: Char, length: Int, how: String): Nothing {
+        val because = "The server sent a '$tag' message declaring $length bytes, $how: the stream is out of step " +
+            "with the protocol"
+        if (!authenticated) {
+            throw InitializationException(InitializationExceptionReason.PROTOCOL_VIOLATION, details = because)
+        }
+        markBroken(because)
+        throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because)
     }
 
     /**
