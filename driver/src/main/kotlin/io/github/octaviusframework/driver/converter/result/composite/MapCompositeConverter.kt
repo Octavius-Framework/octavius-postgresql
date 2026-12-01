@@ -9,19 +9,27 @@ import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-
+/**
+ * Reads a composite as a map of its attributes, each converted to the `Map`'s value type, or as `Any`. Under `Any` it
+ * is the last answer: a registered class and every converter registered after the built-ins come first.
+ */
 internal object MapCompositeConverter : ResultConverter<PgComposite, Map<String, Any?>> {
 
     override val supportedSourceClass = PgComposite::class
 
     override fun canConvert(sourceClass: KClass<*>, expectedType: KType, sourceType: PgType, context: DeserializationContext): Boolean {
         val kClass = expectedType.classifier as? KClass<*> ?: return false
-        return kClass == Map::class
+        return kClass == Map::class || kClass == Any::class
     }
 
     override fun convert(source: PgComposite, expectedType: KType, sourceType: PgType, context: DeserializationContext): Map<String, Any?> {
-        requireStringKeys(expectedType, "A composite is keyed by its attribute names")
-        val valueType = expectedType.arguments.getOrNull(1)?.type ?: typeOf<Any?>()
+        val valueType = if (expectedType.classifier == Map::class) {
+            requireStringKeys(expectedType, "A composite is keyed by its attribute names")
+            expectedType.arguments.getOrNull(1)?.type ?: typeOf<Any?>()
+        } else {
+            typeOf<Any?>()
+        }
+
         return source.attributesAsMap(valueType, context)
     }
 }

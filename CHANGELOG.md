@@ -1,6 +1,15 @@
-## Version 2.14.1 (v2.14.1)
+## Version 2.15.0 (v2.15.0)
 
 ### Driver
+
+#### Changed
+
+- **[BREAKING]** A composite read as `Any` with no class registered for it, a value in a `Map<String, Any?>` or a
+  `ROW(...)` among them, reads as a map of its attributes, each read as `Any` in turn, where it came back as the raw
+  `PgComposite` with nothing under it converted. An array, a range and a `ROW(...)` already read as their converted
+  forms under `Any`. A registered class and a converter claiming `Any` for the type still answer first, and
+  `row.get<PgComposite>` still answers with the raw value. `compositesAsMaps()` now changes only registered composites,
+  which it reads as maps too.
 
 #### Fixed
 

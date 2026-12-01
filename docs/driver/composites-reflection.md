@@ -107,10 +107,12 @@ Registration changes one row of what a composite value can become:
 | `Address`                   | `Address`      | `Address`      |
 | `Map<String, Any?>`         | the attributes | the attributes |
 | `PgComposite`               | the raw value  | the raw value  |
-| `Any`                       | `Address`      | `PgComposite`  |
+| `Any`                       | `Address`      | the attributes |
 
 The `Any` row is how a composite nested inside a `Map<String, Any?>`, a `ROW(...)` read as a map among them, comes out
-as your own type rather than a container. A hand-written converter can cover every row of this table too — see
+as your own type rather than a map. Without a registration it is the map the row above gives, its attributes read as
+`Any` in turn, so a composite read as `Any` never comes back as the driver's container; that one is there when
+`PgComposite` is asked for by name. A hand-written converter can cover every row of this table too — see
 [Claim `Any` as well as the class](#claim-any-as-well-as-the-class).
 
 The `Map` row is keyed by attribute name, so its key type is `String`, or `Any`. Any other key type, `Map<Int, Any?>`
@@ -368,10 +370,6 @@ converted as `Any?`, a nested composite asked for as `Any?` reaches the same con
 composites hands its elements down the same way. A `ROW(...)`
 [already answers to a map](#the-raw-forms-pgcomposite-and-pgrecord) on its own.
 
-A composite registered nowhere collapses along with the rest, which is what stops one turning up as a raw
-`PgComposite` three levels down — the one row of [the table above](#what-you-can-ask-a-composite-column-for) that
-asking for a `Map<String, Any?>` does not reach on its own.
-
 **Naming a class still gets the class.** Only `Any` and `Map` are claimed — *no preference* and *a dictionary* — so an
 explicit ask in the same query is untouched:
 
@@ -485,7 +483,7 @@ The source half stays exactly as narrow as it was, so the `Any` clause only ever
 ```kotlin
 row.get<Any>("payload")                          // Tribute
 row.get<Map<String, Any?>>("assessment")         // {label=census, payload=Tribute(...)}
-row.get<Any>("some_other_composite")             // still PgComposite - untouched
+row.get<Any>("some_other_composite")             // untouched - a Map, or the class it is registered as
 ```
 
 Order matters in that predicate. Testing `sourceType` first and returning early is what keeps the `Any::class` clause
