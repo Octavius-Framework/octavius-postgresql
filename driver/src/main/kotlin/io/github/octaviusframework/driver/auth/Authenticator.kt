@@ -18,8 +18,9 @@ internal object Authenticator {
     /**
      * Logs in with SCRAM-SHA-256, or with an OAuth bearer token or a cleartext password over TLS; MD5 is refused.
      *
-     * @throws InitializationException if the login is refused or fails, or the server sends anything but an
-     *   authentication request, an error or a protocol negotiation before `AuthenticationOk`.
+     * @throws InitializationException if the login is refused or fails, the server asks for credentials a second
+     *   time, or it sends anything but an authentication request, an error or a protocol negotiation before
+     *   `AuthenticationOk`.
      */
     fun authenticate(
         stream: PgStream,
@@ -30,10 +31,18 @@ internal object Authenticator {
         tokenRequest: OAuthTokenRequest
     ) {
         var boundToChannel = false
+        // Set by the first request for credentials and by AuthenticationOk. PostgreSQL asks once per login, and
+        // libpq refuses a second request: answering each would derive the SCRAM key, or fetch a token, per repeat.
+        var answered = false
 
         while (true) {
             // Until AuthenticationOk the stream lets through only the exchange itself, as libpq does.
             val msg = stream.receiveMessage()
+
+            if (msg is AuthenticationMessage.SASL || msg is AuthenticationMessage.CleartextPassword) {
+                if (answered) throw askedAgain(msg)
+                answered = true
+            }
 
             when (msg) {
                 is AuthenticationMessage.Ok -> {
@@ -45,6 +54,7 @@ internal object Authenticator {
                                 "a channel-bound authentication exchange."
                         )
                     }
+                    answered = true
                     logger.trace { "Authentication successful!" }
                     // On to ReadyForQuery; the stream records the parameters reported on the way.
                 }
@@ -101,6 +111,13 @@ internal object Authenticator {
             }
         }
     }
+
+    /** The refusal of a request for credentials in a login that already answered one, or was already accepted. */
+    private fun askedAgain(msg: AuthenticationMessage) = InitializationException(
+        InitializationExceptionReason.PROTOCOL_VIOLATION,
+        details = "The server asked for credentials a second time in one login (Authentication${msg.javaClass.simpleName}). " +
+            "PostgreSQL asks once, so the request was refused and nothing was computed or sent."
+    )
 
     /**
      * The minor version a pooler or server on 3.0 named instead of 3.2, accepted since nothing depends on 3.2;

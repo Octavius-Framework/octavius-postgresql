@@ -18,6 +18,12 @@
   protocol negotiation. The stream took both on its own before the check saw them, so a notice was logged and passed to
   the `NoticeHandler` and a notification emitted, all before the server had authenticated the session.
 
+- A server that asks for credentials a second time in one login, after an exchange or after `AuthenticationOk`, is
+  refused with `InitializationException(PROTOCOL_VIOLATION)` before anything is computed or sent. The driver answered
+  every request, so a server could run SCRAM again and again, each time up to `scramMaxIterations`, or have the OAuth
+  token provider asked for a token on each repeat. PostgreSQL asks once, and libpq refuses a second request too. The
+  same gap as pgjdbc's GHSA-52f2-8qjr-7mw4.
+
 - Writing a `BigDecimal` past what `numeric` holds, more than 131072 digits before the decimal point or 16383 after,
   throws `CodecException(ENCODING)` before the query is sent. Its weight and scale went out cut to 16 bits, so the
   server could store another number without an error: `999999.99E-262144` as `999999.99`, `1E+140000` as `0`. A large
