@@ -8,6 +8,8 @@ import io.github.octaviusframework.driver.auth.OAuthTokenRequest
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
@@ -82,10 +84,13 @@ internal object OctaviusConnectionFactory {
      *
      * @throws InitializationException if no connection could be opened: the failure that ended the search, or
      *   `CONNECTION_ERROR` listing every address tried.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if the user, the database name or a startup parameter
+     *   holds a NUL character; nothing is sent.
      */
     fun createConnection(properties: OctaviusProperties): Connection {
         val servers = properties.servers()
         val databaseKey = DatabaseKey(servers.toSet(), properties.databaseName ?: "postgres")
+        val startupParams = startupParameters(properties, databaseKey.database)
         val target = properties.targetSessionAttrs ?: TargetSessionAttrs.ANY
         val shuffled = properties.loadBalanceHosts == LoadBalanceHosts.RANDOM
 
@@ -130,8 +135,8 @@ internal object OctaviusConnectionFactory {
                 for (address in addresses) {
                     val attempt = try {
                         attempt(
-                            properties, sslConfiguration, noticeHandler, tokenProvider, databaseKey, server, address,
-                            wanted, target
+                            properties, startupParams, sslConfiguration, noticeHandler, tokenProvider, databaseKey,
+                            server, address, wanted, target
                         )
                     } catch (e: Exception) {
                         failures.forEach { e.addSuppressed(it.error) }
@@ -152,11 +157,41 @@ internal object OctaviusConnectionFactory {
     }
 
     /**
+     * The parameters of the `StartupMessage`: [properties]' additional ones, then the driver's own over them.
+     *
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if a name or a value holds a NUL character. The message
+     *   ends each string at one, so what follows would reach the server as parameters of its own, and the last
+     *   `user` or `database` is the one the server takes.
+     */
+    private fun startupParameters(properties: OctaviusProperties, databaseName: String): Map<String, String> {
+        // Copied, so the driver's parameters do not leak into the caller's properties.
+        val startupParams = HashMap(properties.additionalProperties)
+        startupParams["client_encoding"] = "UTF8"
+        startupParams["user"] = properties.user ?: "postgres"
+        startupParams["database"] = databaseName
+        // The typed property beats one in additionalProperties, which beats the driver's own name.
+        properties.applicationName?.let { startupParams["application_name"] = it }
+        startupParams.putIfAbsent("application_name", DEFAULT_APPLICATION_NAME)
+
+        for ((name, value) in startupParams) {
+            if ('\u0000' in name || '\u0000' in value) {
+                throw InvalidOperationException(
+                    InvalidOperationExceptionReason.INVALID_ARGUMENT,
+                    details = "The startup parameter '${name.replace("\u0000", "\\0")}' holds a NUL character, " +
+                        "which would end it on the wire and send the rest as parameters of their own. Nothing was sent."
+                )
+            }
+        }
+        return startupParams
+    }
+
+    /**
      * Logs into [server] at [address] and makes a connection of it if it is the kind [wanted] asks for. [target] is
      * what the configuration named, for the messages.
      */
     private fun attempt(
         properties: OctaviusProperties,
+        startupParams: Map<String, String>,
         sslConfiguration: SslConfiguration,
         noticeHandler: NoticeHandler?,
         tokenProvider: OAuthTokenProvider?,
@@ -168,7 +203,7 @@ internal object OctaviusConnectionFactory {
     ): Attempt {
         val where = "$server (${address.hostAddress})"
         val databaseName = databaseKey.database
-        val user = properties.user ?: "postgres"
+        val user = startupParams.getValue("user")
 
         // loginTimeout counts from the connect, which constructing the stream makes.
         val connectStartedAt = System.nanoTime()
@@ -192,15 +227,6 @@ internal object OctaviusConnectionFactory {
         // Whatever fails from here ends the stream, or a pool retrying a bad password leaks a socket per attempt.
         try {
             SslNegotiator.negotiate(stream, server.host, server.port, sslConfiguration)
-
-            // Copied, so the driver's parameters do not leak into the caller's properties.
-            val startupParams = HashMap(properties.additionalProperties)
-            startupParams["client_encoding"] = "UTF8"
-            startupParams["user"] = user
-            startupParams["database"] = databaseName
-            // The typed property beats one in additionalProperties, which beats the driver's own name.
-            properties.applicationName?.let { startupParams["application_name"] = it }
-            startupParams.putIfAbsent("application_name", DEFAULT_APPLICATION_NAME)
 
             stream.writeMessage(StartupMessage(startupParams))
             stream.flush()

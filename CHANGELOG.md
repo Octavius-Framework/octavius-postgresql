@@ -24,6 +24,11 @@
   token provider asked for a token on each repeat. PostgreSQL asks once, and libpq refuses a second request too. The
   same gap as pgjdbc's GHSA-52f2-8qjr-7mw4.
 
+- A NUL character in the user, the database name or a startup parameter, `%00` in a URL among them, raises
+  `InvalidOperationException(INVALID_ARGUMENT)` before anything connects. The startup message ended the string at the
+  NUL and sent the rest as parameters of their own, so `search_path=public%00user%00postgres` logged in as `postgres`
+  wherever the server's authentication let it. The same gap as pgjdbc's CVE-2026-134848.
+
 - Writing a `BigDecimal` past what `numeric` holds, more than 131072 digits before the decimal point or 16383 after,
   throws `CodecException(ENCODING)` before the query is sent. Its weight and scale went out cut to 16 bits, so the
   server could store another number without an error: `999999.99E-262144` as `999999.99`, `1E+140000` as `0`. A large

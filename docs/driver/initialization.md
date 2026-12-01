@@ -438,6 +438,11 @@ val properties = OctaviusProperties().apply {
 
 The same works through a URL, `?search_path=castra`, since unknown query parameters land in the same place.
 
+**A NUL character is refused.** The startup message ends each name and value at a NUL, so one inside the user, the
+database name or a startup parameter, `%00` in a URL among them, would reach the server as further parameters, a
+second `user` among them. Such a configuration raises `InvalidOperationException(INVALID_ARGUMENT)` before anything
+connects.
+
 **`application_name` is the one with a property of its own**, so that a pool or a properties file reaches it without a
 URL. `applicationName` and PostgreSQL's `application_name` fill the same field, and the property wins over an
 `application_name` put into `additionalProperties` by hand. Set in neither place, the connection reports
