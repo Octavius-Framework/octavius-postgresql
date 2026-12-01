@@ -348,7 +348,10 @@ constant. `interval` has cases of its own instead; see [PgInterval](#pginterval)
 `LocalTime.MAX`, one nanosecond before midnight and a `pg-model` extension property like the four above, and
 `LocalTime.MAX` is written as `24:00:00`.
 
-### Numeric (BigDecimal) Special Values
+### Numeric (BigDecimal) Range and Special Values
+
+`numeric` holds up to 131072 digits before the decimal point and up to 16383 after, fewer than a `BigDecimal` can carry.
+Writing a `BigDecimal` past either limit throws `CodecException(ENCODING)` before anything is sent, at once however large its exponent.
 
 `BigDecimal` has no non-finite values, so reading a `numeric` that holds `NaN`, `Infinity` or `-Infinity` throws `CodecException(DECODING)` rather than produce a number it is not.
 Where those values are meant, use `float4` / `float8`, which map to `Float` / `Double`, or [override the `numeric` codec](#overriding-a-built-in) (OID 1700) with a class that can hold them.

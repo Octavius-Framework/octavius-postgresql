@@ -18,6 +18,15 @@
   protocol negotiation. The stream took both on its own before the check saw them, so a notice was logged and passed to
   the `NoticeHandler` and a notification emitted, all before the server had authenticated the session.
 
+- Writing a `BigDecimal` past what `numeric` holds, more than 131072 digits before the decimal point or 16383 after,
+  throws `CodecException(ENCODING)` before the query is sent. Its weight and scale went out cut to 16 bits, so the
+  server could store another number without an error: `999999.99E-262144` as `999999.99`, `1E+140000` as `0`. A large
+  positive exponent such as `1E+200000000` held the thread for minutes while the codec spelled out its digits, and is
+  now refused at once.
+
+- A `numeric` whose digits span more than 32767 base-10000 digits, about 131 000 decimal ones, reads as its value where
+  it read as zero. The count of digits was read as a signed 16-bit number.
+
 ## Version 2.14.0 (v2.14.0) (2026-12-01)
 
 ### Driver
