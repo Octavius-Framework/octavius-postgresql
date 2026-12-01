@@ -32,18 +32,8 @@ internal object Authenticator {
         var boundToChannel = false
 
         while (true) {
+            // Until AuthenticationOk the stream lets through only the exchange itself, as libpq does.
             val msg = stream.receiveMessage()
-
-            // Only the exchange until AuthenticationOk, as libpq insists: a server that went straight to ReadyForQuery
-            // would skip the check the Ok branch makes.
-            if (!stream.authenticated && msg !is AuthenticationMessage && msg !is ErrorOrNoticeMessage &&
-                msg !is NegotiateProtocolVersionMessage
-            ) {
-                throw InitializationException(
-                    InitializationExceptionReason.PROTOCOL_VIOLATION,
-                    details = "Expected an authentication request from the server, got ${msg::class.simpleName}."
-                )
-            }
 
             when (msg) {
                 is AuthenticationMessage.Ok -> {
@@ -56,7 +46,7 @@ internal object Authenticator {
                         )
                     }
                     logger.trace { "Authentication successful!" }
-                    // Loop will continue to consume ParameterStatus until ReadyForQuery
+                    // On to ReadyForQuery; the stream records the parameters reported on the way.
                 }
 
                 // An `oauth` line of pg_hba.conf offers OAUTHBEARER alone, and a SCRAM line never offers it.
@@ -104,8 +94,6 @@ internal object Authenticator {
                     stream.startupComplete = true
                     return // End of login phase
                 }
-
-                is ParameterStatusMessage -> { /* Already recorded in stream.parameters; logged as a set above */ }
 
                 else -> {
                     logger.trace { "Ignoring unexpected message: $msg" }

@@ -1,3 +1,14 @@
+## Version 2.14.1 (v2.14.1)
+
+### Driver
+
+#### Fixed
+
+- A notice or a notification before `AuthenticationOk` refuses the login with
+  `InitializationException(PROTOCOL_VIOLATION)`, as 2.14.0 promised for anything but authentication, an error or a
+  protocol negotiation. The stream took both on its own before the check saw them, so a notice was logged and passed to
+  the `NoticeHandler` and a notification emitted, all before the server had authenticated the session.
+
 ## Version 2.14.0 (v2.14.0) (2026-12-01)
 
 ### Driver

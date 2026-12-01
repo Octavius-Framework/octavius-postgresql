@@ -1,12 +1,14 @@
 package io.github.octaviusframework.driver.io
 
 import io.github.octaviusframework.driver.ScriptedServer
+import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
 import io.github.octaviusframework.driver.execution.QueryExecutor
 import io.github.octaviusframework.driver.message
+import io.github.octaviusframework.driver.message.backend.AuthenticationMessage
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyDataMessage
 import io.github.octaviusframework.driver.writeCString
 import org.junit.jupiter.api.Test
@@ -24,6 +26,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -36,14 +39,20 @@ import kotlin.test.fail
  */
 class SessionTerminationProtocolTest {
 
-    /** Accepts one connection and hands it to [conversation]; whatever it throws is kept for the test to check. */
+    /**
+     * Accepts one connection, lets it in with `AuthenticationOk` and hands it to [conversation]; whatever it throws is
+     * kept for the test to check.
+     */
     private class ScriptedServer(private val conversation: (Socket) -> Unit) : AutoCloseable {
         private val serverSocket = ServerSocket(0)
         val port: Int = serverSocket.localPort
 
         private val worker = thread(isDaemon = true) {
             try {
-                serverSocket.accept().use { conversation(it) }
+                serverSocket.accept().use { socket ->
+                    socket.getOutputStream().apply { write(authenticationOk); flush() }
+                    conversation(socket)
+                }
             } catch (_: IOException) {
                 // The client dropped the socket, or the test is over and closed ours
             }
@@ -93,13 +102,15 @@ class SessionTerminationProtocolTest {
     }
 
     /**
-     * A stream past login, as every stream a session holds is. A read timeout bounds what would otherwise be a
-     * wait for a close that never comes - the thing some of these cases are about.
+     * A stream past login, as every stream a session holds is: it takes the `AuthenticationOk` the scripted server
+     * opens with. A read timeout bounds what would otherwise be a wait for a close that never comes - the thing some
+     * of these cases are about.
      */
     private fun loggedIn(port: Int): PgStream =
         PgStream("localhost", port, InetAddress.getLoopbackAddress()).also {
-            it.startupComplete = true
             it.networkTimeout = 5_000
+            assertIs<AuthenticationMessage.Ok>(it.receiveMessage())
+            it.startupComplete = true
         }
 
     private fun executorOver(stream: PgStream) = QueryExecutor(stream, null, null, logParameterValues = false)

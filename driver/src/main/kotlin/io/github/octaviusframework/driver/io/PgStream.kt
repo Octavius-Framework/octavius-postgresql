@@ -68,6 +68,9 @@ internal class PgStream(
          * that comes before it is.
          */
         private const val MAX_PRE_AUTH_MESSAGE_LENGTH = 30_000
+
+        /** The messages taken before `AuthenticationOk`: an authentication request, an error, a protocol negotiation. */
+        private const val PRE_AUTH_TAGS = "REv"
     }
 
     //------------------------------------------------------SOCKET------------------------------------------------------
@@ -119,9 +122,9 @@ internal class PgStream(
     val parameters = mutableMapOf<String, String>()
 
     /**
-     * Whether the server sent `AuthenticationOk`. Until it does, a message longer than [MAX_PRE_AUTH_MESSAGE_LENGTH]
-     * is refused before anything is allocated for it, and one whose contents do not agree with its length fails the
-     * login rather than breaking the stream.
+     * Whether the server sent `AuthenticationOk`. Until it does, a message other than [PRE_AUTH_TAGS] fails the login,
+     * one longer than [MAX_PRE_AUTH_MESSAGE_LENGTH] is refused before anything is allocated for it, and one whose
+     * contents do not agree with its length fails the login rather than breaking the stream.
      */
     var authenticated: Boolean = false
         private set
@@ -383,6 +386,14 @@ internal class PgStream(
                 }
                 val tag = tagByte.toInt().toChar()
                 readingTag = false
+                // As libpq has it: a server that went straight to ReadyForQuery would skip the checks made at
+                // AuthenticationOk, and one reporting parameters first would have them taken unauthenticated.
+                if (!authenticated && tag !in PRE_AUTH_TAGS) {
+                    throw InitializationException(
+                        InitializationExceptionReason.PROTOCOL_VIOLATION,
+                        details = "Expected an authentication request from the server, got a '$tag' message."
+                    )
+                }
                 val length = inputStream.readInt()
                 if (!authenticated && length > MAX_PRE_AUTH_MESSAGE_LENGTH) {
                     throw InitializationException(
@@ -416,8 +427,8 @@ internal class PgStream(
     }
 
     /**
-     * Reads the body of a [tag] message, [payloadLength] bytes; `null` for a notice, a notification or a type the
-     * driver skips.
+     * Reads the body of a [tag] message, [payloadLength] bytes; `null` for a notice, a notification, a parameter
+     * report or a type the driver skips.
      */
     private fun readBody(tag: Char, payloadLength: Int): BackendMessage? {
         when (tag) {
@@ -435,7 +446,6 @@ internal class PgStream(
                         else "[PID: $processId] Session parameter changed: $name = $value (was $previous)"
                     }
                 }
-                return ParameterStatusMessage(name, value)
             }
             'N' -> {
                 val notice = PgNotice.from(processId, parseErrorOrNotice())
