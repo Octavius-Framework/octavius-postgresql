@@ -18,20 +18,17 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
  * `db.execute { createNativeQuery(…) }`.
  */
 @Suppress("UNCHECKED_CAST")
-abstract class RunnableQuery<T : RunnableQuery<T>> @PublishedApi internal constructor(
+abstract class RunnableQuery<T : RunnableQuery<T>> internal constructor(
     /** Decides which session the terminals run on. */
     @PublishedApi internal val queryProvider: SessionProvider
 ) {
 
     /** Renders the SQL. Called once per terminal call, so a builder may put off assembling it until here. */
-    @PublishedApi
     internal abstract fun querySql(): String
 
     // Null until something is registered, so a query that registers nothing allocates no lists.
-    @PublishedApi
     internal var queryResultConverters: MutableList<ResultConverter<*, *>>? = null
 
-    @PublishedApi
     internal var queryParameterConverters: MutableList<ParameterConverter<*>>? = null
 
     /** The driver query every terminal runs, carrying this query's own converters. */

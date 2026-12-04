@@ -19,7 +19,7 @@ enum class OverridingValue {
  * The `ON CONFLICT` clause of an [InsertQuery], configured inside [InsertQuery.onConflict]. The target is
  * optional; an action is required.
  */
-class OnConflictClause @PublishedApi internal constructor() {
+class OnConflictClause internal constructor() {
 
     private var target: String? = null
     private var action: String? = null
@@ -107,7 +107,7 @@ class OnConflictClause @PublishedApi internal constructor() {
  *     .fetchFieldStrict<Int>("cognomen" to "Marcus", "tribe" to "Cornelia")
  * ```
  */
-class InsertQuery @PublishedApi internal constructor(
+class InsertQuery internal constructor(
     provider: SessionProvider,
     private val table: String
 ) : RunnableQuery<InsertQuery>(provider) {

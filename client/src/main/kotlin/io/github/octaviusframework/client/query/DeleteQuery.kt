@@ -13,7 +13,7 @@ import io.github.octaviusframework.client.session.SessionProvider
  *     .fetchFields<Int>("cutoff" to cutoff)
  * ```
  */
-class DeleteQuery @PublishedApi internal constructor(
+class DeleteQuery internal constructor(
     provider: SessionProvider,
     private val table: String
 ) : RunnableQuery<DeleteQuery>(provider) {

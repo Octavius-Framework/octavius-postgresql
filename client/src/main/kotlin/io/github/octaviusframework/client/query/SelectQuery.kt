@@ -16,7 +16,7 @@ import io.github.octaviusframework.client.session.SessionProvider
  *     .fetchObjects<Senator>(filter.params)
  * ```
  */
-class SelectQuery @PublishedApi internal constructor(
+class SelectQuery internal constructor(
     provider: SessionProvider,
     private val selectClause: String
 ) : RunnableQuery<SelectQuery>(provider) {

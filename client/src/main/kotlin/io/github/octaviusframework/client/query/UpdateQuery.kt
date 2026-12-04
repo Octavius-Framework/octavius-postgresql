@@ -17,7 +17,7 @@ import io.github.octaviusframework.client.session.SessionProvider
  *     .executeUpdate("taken" to 1, "last_drawn_at" to now, "id" to supplyId)
  * ```
  */
-class UpdateQuery @PublishedApi internal constructor(
+class UpdateQuery internal constructor(
     provider: SessionProvider,
     private val table: String
 ) : RunnableQuery<UpdateQuery>(provider) {

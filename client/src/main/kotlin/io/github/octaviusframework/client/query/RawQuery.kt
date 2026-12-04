@@ -8,7 +8,7 @@ import io.github.octaviusframework.client.session.SessionProvider
  *
  * It alone has [execute], for DDL, `SET` and several statements in one round trip.
  */
-class RawQuery @PublishedApi internal constructor(
+class RawQuery internal constructor(
     provider: SessionProvider,
     private val sql: String
 ) : RunnableQuery<RawQuery>(provider) {

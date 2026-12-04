@@ -18,7 +18,7 @@ import io.github.octaviusframework.driver.row.Row
  * [transactionResult][io.github.octaviusframework.client.OctaviusClient.transactionResult], which rolls back on it;
  * a plain transaction commits over it.
  */
-class ResultQuery @PublishedApi internal constructor(
+class ResultQuery internal constructor(
     @PublishedApi internal val query: RunnableQuery<*>
 ) {
 
