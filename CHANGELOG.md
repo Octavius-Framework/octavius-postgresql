@@ -1,5 +1,11 @@
 ## Version 2.15.0 (v2.15.0)
 
+### Project
+
+#### Added
+
+- The suite and the logical replication tests run against PostgreSQL 19 as well as 18 on every push.
+
 ### Driver
 
 #### Added

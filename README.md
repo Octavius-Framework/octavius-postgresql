@@ -100,13 +100,20 @@ unchanged next to it.
 
 ## Project status
 
-Written by one person. Every push runs the suite against a real PostgreSQL 18, alongside a job that generates
-certificates and exercises the TLS modes end to end, a third that points the driver at PostgreSQL 17 to
-prove it is refused rather than half-working, a fourth that goes through PgBouncer in transaction pooling, and a
-fifth that chooses among a primary, a standby streaming from it and a server of another cluster.
+Written by one person. Every push that changes code runs the whole suite against a real PostgreSQL 18 and 19, and
+beside it:
+
+- TLS, with certificates generated for the run and the modes exercised end to end, on JDK 21 and 25, since which
+  protocols and cipher suites are on by default is the JDK's.
+- OAuth, against a server with a token validator.
+- PgBouncer in transaction pooling.
+- A primary, a standby streaming from it and a server of another cluster, for choosing among listed servers.
+- Logical replication, on 18 and 19.
+- PostgreSQL 17, to prove it is refused rather than half-working.
+- The Spring Boot and console example applications, each against a database of its own.
 
 The version is not a maturity claim. It says when something shipped and what it did to the API, and nothing
-about how long it has run anywhere. None of it has seen long production use.
+about how long it has run anywhere. So far its only user is the person who wrote it, in one application and only in part.
 
 ## Versioning
 

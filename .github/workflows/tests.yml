@@ -14,10 +14,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Every major release the driver supports, from its floor of 18 up.
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [ '18', '19' ]
 
     services:
       postgres:
-        image: postgres:18
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_DB: octavius_test
           POSTGRES_PASSWORD: 1234
@@ -365,7 +370,12 @@ jobs:
   test-logical-replication:
     runs-on: ubuntu-latest
     # A logical slot needs wal_level = logical, and a service container cannot be given server options, so this
-    # server is started by hand.
+    # server is started by hand. Run on every supported major release, like the main suite: what pgoutput sends
+    # can change between them.
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [ '18', '19' ]
 
     steps:
       - name: Checkout repository
@@ -384,7 +394,7 @@ jobs:
         run: |
           docker run -d --name postgres-logical -p 5432:5432 \
             -e POSTGRES_PASSWORD=1234 -e POSTGRES_USER=postgres -e POSTGRES_DB=octavius_test \
-            postgres:18 -c wal_level=logical
+            postgres:${{ matrix.postgres }} -c wal_level=logical
 
           until docker exec postgres-logical pg_isready -h localhost; do sleep 1; done
 
