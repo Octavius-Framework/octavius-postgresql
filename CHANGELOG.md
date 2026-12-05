@@ -135,6 +135,11 @@
   raises on it too, nothing. `copyOut` handed a `COPY … FROM STDIN` raises `UNEXPECTED_RESULT` where it hung the same
   way.
 
+- A cancelled `startPollingListenerLoop(pollTimeoutMs)` ends within `pollTimeoutMs` while notifications keep arriving
+  on its channels. Each notification restarted the wait, so the loop saw the cancellation only after a whole
+  `pollTimeoutMs` with none, and under one every 20 ms on a 500 ms tick it ran until the notifications stopped. The
+  loop now checks for cancellation after each notification too.
+
 ### Client
 
 #### Added

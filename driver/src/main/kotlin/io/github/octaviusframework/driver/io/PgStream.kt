@@ -331,9 +331,10 @@ internal class PgStream(
     }
 
     /**
-     * The next message, or `null` if none starts within [startWithinMs], or within [networkTimeout] for `0`. Only
-     * the wait for its first byte is bounded so; the rest is read under [networkTimeout], so a large message that
-     * arrives slowly is not cut off.
+     * The next message, or `null` if none starts within [startWithinMs], or within [networkTimeout] for `0`, or if
+     * the one that does is a notification, notice or parameter report, handled on the way. Only the wait for its
+     * first byte is bounded so; the rest is read under [networkTimeout], so a large message that arrives slowly is not
+     * cut off.
      */
     fun pollMessage(startWithinMs: Int): BackendMessage? {
         return receiveMessageInternal(isPolling = true, startWithinMs = startWithinMs)
@@ -364,7 +365,8 @@ internal class PgStream(
     /**
      * Reads one message, handling notices, notifications and parameter reports on the way.
      *
-     * @param isPolling Returns `null` on a read timeout before the message starts.
+     * @param isPolling Returns `null` on a read timeout before the message starts, and after a message handled on the
+     *   way.
      * @param pendingOnly Returns `null` rather than wait for a message that has not started.
      * @param startWithinMs Where positive, the read timeout while waiting for a message to start; the rest of it is
      *   read under [networkTimeout].
@@ -405,7 +407,7 @@ internal class PgStream(
                 inputStream.startMessage(tag, length)
                 val message = readBody(tag, length - 4)
                 inputStream.endMessage()
-                if (message != null) return message
+                if (message != null || isPolling) return message
             }
         } catch (e: SocketTimeoutException) {
             if (isPolling && readingTag) {
