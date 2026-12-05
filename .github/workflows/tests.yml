@@ -143,7 +143,7 @@ jobs:
             -e POSTGRES_PASSWORD=1234 \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_DB=octavius_test \
-            -p 5436:5432 \
+            -p 5439:5432 \
             -v ${{ github.workspace }}/.ssl:/etc/ssl/postgres \
             postgres:18 -c ssl=on -c ssl_cert_file=/etc/ssl/postgres/server-rsapss.crt -c ssl_key_file=/etc/ssl/postgres/server.key
 
@@ -151,7 +151,7 @@ jobs:
             -e POSTGRES_PASSWORD=1234 \
             -e POSTGRES_USER=postgres \
             -e POSTGRES_DB=octavius_test \
-            -p 5437:5432 \
+            -p 5440:5432 \
             -v ${{ github.workspace }}/.ssl:/etc/ssl/postgres \
             postgres:18 -c ssl=on -c ssl_cert_file=/etc/ssl/postgres/server-ed25519.crt -c ssl_key_file=/etc/ssl/postgres/server-ed25519.key
 

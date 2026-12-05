@@ -26,10 +26,10 @@ class ChannelBindingTest {
     private val url = "jdbc:octavius://localhost:5433/octavius_test"
 
     // The same certificate signed with RSASSA-PSS over SHA-384, on a server of its own.
-    private val rsaPssUrl = "jdbc:octavius://localhost:5436/octavius_test"
+    private val rsaPssUrl = "jdbc:octavius://localhost:5439/octavius_test"
 
     // A certificate signed with Ed25519, a signature made without a digest, on a third server.
-    private val ed25519Url = "jdbc:octavius://localhost:5437/octavius_test"
+    private val ed25519Url = "jdbc:octavius://localhost:5440/octavius_test"
 
     private fun properties(block: OctaviusProperties.() -> Unit) = OctaviusProperties().apply {
         user = "postgres"
