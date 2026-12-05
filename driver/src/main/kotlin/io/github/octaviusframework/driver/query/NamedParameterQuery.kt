@@ -299,7 +299,7 @@ class NamedParameterQuery internal constructor(
      * Runs a statement that changes rows without returning any, and returns how many it changed. One with
      * `RETURNING` goes through the `fetch*` terminals.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if the statement returned rows.
+     * @throws InvalidOperationException `UNEXPECTED_RESULT` if the statement returned rows or started a `COPY`.
      */
     fun executeUpdate(params: Map<String, Any?>): Long {
         val execution = beginExecution()

@@ -25,7 +25,7 @@ class RawQuery internal constructor(
      * @param ignoreRows Whether a statement returning rows may pass; the rows are discarded either way. Set it for
      * a script where a `SELECT` is legitimate, as `pg_dump`'s `SELECT pg_catalog.setval(...)` is.
      * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `UNEXPECTED_RESULT` where a
-     * statement returned rows and [ignoreRows] is `false`.
+     * statement returned rows and [ignoreRows] is `false`, or started a `COPY`.
      */
     fun execute(ignoreRows: Boolean = false) {
         queryProvider.execute { createNamedQuery(sql).execute(ignoreRows) }

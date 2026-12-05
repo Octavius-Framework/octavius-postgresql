@@ -280,4 +280,70 @@ class CopyManagerTest : AbstractIntegrationTest() {
         session.autoCommit = true
         assertEquals(0L, session.createNativeQuery("SELECT count(*) FROM census").fetchFieldStrict<Long>())
     }
+
+    @Test
+    fun `a COPY FROM STDIN run by execute is failed rather than left waiting for data`() =
+        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").execute() }
+
+    @Test
+    fun `a COPY FROM STDIN run by executeUpdate is failed rather than left waiting for data`() =
+        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").executeUpdate() }
+
+    @Test
+    fun `a COPY FROM STDIN run by a fetch is failed rather than left waiting for data`() =
+        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").fetchRows() }
+
+    @Test
+    fun `a COPY FROM STDIN run by forEach is failed rather than left waiting for data`() =
+        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").forEachRow(fetchSize = 1) { } }
+
+    @Test
+    fun `copyOut given a COPY FROM STDIN is refused rather than left waiting for data`() =
+        assertCopyRefused { it.copy.copyOut("COPY census FROM STDIN", ByteArrayOutputStream()) }
+
+    @Test
+    fun `a COPY TO STDOUT run by execute raises even with ignoreRows`() =
+        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").execute(ignoreRows = true) }
+
+    @Test
+    fun `a COPY TO STDOUT run by executeUpdate raises rather than returning a count`() =
+        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").executeUpdate() }
+
+    @Test
+    fun `a COPY TO STDOUT run by a fetch raises rather than returning no rows`() =
+        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").fetchRows() }
+
+    @Test
+    fun `a COPY TO STDOUT run by forEach raises rather than calling the block for no rows`() =
+        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").forEachRow(fetchSize = 1) { } }
+
+    @Test
+    fun `a COPY FROM STDIN refused inside a transaction leaves the transaction failed`() {
+        openSession { socketTimeout = 5 }.use { running ->
+            running.autoCommit = false
+            running.createNativeQuery("INSERT INTO census VALUES (12, 'Appius')").executeUpdate()
+
+            assertFailsWith<InvalidOperationException> {
+                running.createNativeQuery("COPY census FROM STDIN").executeUpdate()
+            }
+            assertEquals(TransactionState.FAILED, running.transactionState)
+            running.rollback()
+        }
+    }
+
+    /**
+     * Runs [statement] on a session with a read timeout, so a driver still waiting on the server fails here rather
+     * than hanging the suite, and checks it raised `UNEXPECTED_RESULT` with the session in step with the server.
+     * Two rows go in first, for a COPY TO STDOUT to have data to send.
+     */
+    private fun assertCopyRefused(statement: (OctaviusSession) -> Unit) {
+        session.createNativeQuery("INSERT INTO census VALUES (1, 'Marcus'), (2, 'Gaius')").executeUpdate()
+        openSession { socketTimeout = 5 }.use { running ->
+            val error = assertFailsWith<InvalidOperationException> { statement(running) }
+            assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, error.reason)
+            assertEquals(TransactionState.IDLE, running.transactionState)
+            assertEquals(42, running.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
+        }
+        assertEquals(2L, session.createNativeQuery("SELECT count(*) FROM census").fetchFieldStrict<Long>())
+    }
 }

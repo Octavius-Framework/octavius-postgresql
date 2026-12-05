@@ -90,7 +90,7 @@ abstract class Query<T : Query<T>> internal constructor(
      * @param ignoreRows Whether a statement returning rows may pass, its rows discarded. Set it for a script
      * whose `SELECT`s are meant, such as a `pg_dump`.
      * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `UNEXPECTED_RESULT` if a
-     * statement returned rows and [ignoreRows] is `false`.
+     * statement returned rows and [ignoreRows] is `false`, or started a `COPY`.
      */
     fun execute(ignoreRows: Boolean = false) {
         withQueryContext(sql, { emptyMap() }) {

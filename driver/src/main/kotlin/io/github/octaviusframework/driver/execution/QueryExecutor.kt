@@ -143,6 +143,41 @@ internal class QueryExecutor(
         if (executionError != null) throw executionError
     }
 
+    /**
+     * Ends a `COPY` that a statement method started and returns the refusal to raise once the exchange is over. A
+     * COPY IN is failed through [refuseCopyIn]. A COPY OUT cannot be stopped, so the caller's loop reads its data to
+     * the end and drops it.
+     *
+     * @param response The `CopyInResponse` or `CopyOutResponse` the server answered with.
+     * @param syncAfterFail What [refuseCopyIn] takes.
+     */
+    private fun refuseCopy(response: BackendMessage, syncAfterFail: Boolean): InvalidOperationException {
+        val what = if (response is CopyInResponseMessage) {
+            refuseCopyIn(syncAfterFail)
+            "a COPY FROM STDIN, which was failed before any data went"
+        } else {
+            "a COPY TO STDOUT, which ran to its end with its data dropped"
+        }
+        return InvalidOperationException(
+            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+            "The statement started $what. COPY runs through session.copy."
+        )
+    }
+
+    /**
+     * Fails a COPY IN that started without a handle to write it, since the server would otherwise wait for data,
+     * and reads the error the server answers with.
+     *
+     * @param syncAfterFail Whether a `Sync` follows the `CopyFail`. An extended-protocol statement needs it: a
+     *   failed one skips to the next `Sync`, and copy mode ignored the one already sent.
+     */
+    fun refuseCopyIn(syncAfterFail: Boolean) {
+        stream.writeMessage(FrontendCopyFailMessage("No CopyIn handle was asked for, so there is no data to send."))
+        if (syncAfterFail) stream.writeMessage(SyncMessage())
+        stream.flush()
+        while (stream.receiveMessage() !is ErrorOrNoticeMessage) { /* nothing comes ahead of it */ }
+    }
+
     /** Sends the waiting `BEGIN` now and reads its answer, for a `COPY`, which starts outside an exchange. */
     fun beginWaitingTransactionNow() = exchange {
         val messages = sendWaitingBegin()
@@ -186,6 +221,10 @@ internal class QueryExecutor(
                     }
                 }
                 is CommandCompleteMessage, is EmptyQueryResponseMessage -> { /* Ignore - expected */ }
+                is CopyInResponseMessage, is CopyOutResponseMessage -> {
+                    val refusal = refuseCopy(msg, syncAfterFail = false)
+                    if (executionError == null) executionError = refusal
+                }
                 else -> { /* Ignore */ }
             }
         }
@@ -224,7 +263,7 @@ internal class QueryExecutor(
     /**
      * Runs a statement that returns no rows and returns how many it changed.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if it returned rows.
+     * @throws InvalidOperationException `UNEXPECTED_RESULT` if it returned rows or started a `COPY`.
      */
     fun executeUpdate(
         sql: String,
@@ -257,6 +296,8 @@ internal class QueryExecutor(
                         )
                     }
                 }
+                is CopyInResponseMessage, is CopyOutResponseMessage ->
+                    executionError = refuseCopy(msg, syncAfterFail = true)
                 // At most one error: the server skips everything up to the Sync after one.
                 is ErrorOrNoticeMessage -> errorResponse = msg
                 is ReadyForQueryMessage -> break
@@ -341,6 +382,8 @@ internal class QueryExecutor(
                     }
                 }
                 is CommandCompleteMessage -> { /* Ignored in DQL queries */ }
+                is CopyInResponseMessage, is CopyOutResponseMessage ->
+                    executionError = refuseCopy(msg, syncAfterFail = true)
                 // One Sync, so at most one error.
                 is ErrorOrNoticeMessage -> errorResponse = msg
                 is ReadyForQueryMessage -> break
@@ -465,12 +508,15 @@ internal class QueryExecutor(
             stream.flush()
         
             while (true) {
-                val msg = stream.receiveMessage()
-                if (msg is ReadyForQueryMessage) {
-                    break
-                } else if (msg is ErrorOrNoticeMessage) {
-                    // At most one error here too: one reaching this loop came after a block threw.
-                    errorResponse = msg
+                when (val msg = stream.receiveMessage()) {
+                    is ReadyForQueryMessage -> break
+                    // One Sync, so at most one error here too: the statement's own, where NoData ended the loop
+                    // above, or one that came after a block threw.
+                    is ErrorOrNoticeMessage -> errorResponse = msg
+                    // A COPY answers Describe with NoData, so it starts here, past the Sync.
+                    is CopyInResponseMessage, is CopyOutResponseMessage ->
+                        executionError = refuseCopy(msg, syncAfterFail = true)
+                    else -> { /* The rest of the statement, the data of a refused COPY TO STDOUT among it */ }
                 }
             }
 

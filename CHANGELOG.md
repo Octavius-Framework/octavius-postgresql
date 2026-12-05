@@ -126,6 +126,15 @@
 - A `numeric` whose digits span more than 32767 base-10000 digits, about 131 000 decimal ones, reads as its value where
   it read as zero. The count of digits was read as a signed 16-bit number.
 
+- A `COPY … FROM STDIN` run by `execute()`, `executeUpdate()`, a `fetch*` or a `forEach*` raises
+  `InvalidOperationException(UNEXPECTED_RESULT)` where it hung: the server waited for data the driver never sent, and
+  the driver waited for its `ReadyForQuery`, until `socketTimeout`, or for good under `0`. The driver fails the copy
+  with `CopyFail` before any data goes, so a transaction it runs in is failed, as after `cancelCopy()`. A
+  `COPY … TO STDOUT` run the same way raises the same once it has run to its end, its data dropped, where it passed in
+  silence: `executeUpdate()` returned its row count, a `fetch*` no rows, and `execute(ignoreRows = true)`, which now
+  raises on it too, nothing. `copyOut` handed a `COPY … FROM STDIN` raises `UNEXPECTED_RESULT` where it hung the same
+  way.
+
 ### Client
 
 #### Added
