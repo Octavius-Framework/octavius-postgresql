@@ -27,7 +27,7 @@ private val logger = KotlinLogging.logger {}
  * without data, so writes to tables outside the publications move the slot on instead of holding its WAL back.
  */
 class ChangeStream internal constructor(
-    private val stream: LogicalReplicationStream,
+    internal val stream: LogicalReplicationStream,
     private val decoder: PgOutputDecoder,
     private val statusInterval: Duration
 ) : AutoCloseable {

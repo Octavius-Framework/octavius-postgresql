@@ -39,6 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -477,6 +478,36 @@ class PgOutputTest : AbstractIntegrationTest() {
         }
         assertEquals(InvalidOperationExceptionReason.RESOURCE_CLOSED, assertIs<InvalidOperationException>(seen.get()).reason)
         assertIs<Change.Insert>(nextTransaction().single())
+    }
+
+    @Test
+    fun `a transaction that arrives once close has been asked for is not acknowledged, and comes again`() {
+        run("INSERT INTO senator VALUES (1, 'Cicero', NULL, NULL)")
+        val handed = AtomicInteger()
+        // No status falls due meanwhile, so the reader never needs the lock held below.
+        val stream = start(statusInterval = 1.hours)
+        val consuming = Consuming { stream.forEachTransaction { it.changes.toList(); handed.incrementAndGet() } }
+        assertTrue(holdsWithin(10.seconds) { handed.get() == 1 })
+
+        // Holds close() between asking for the stop and its last status, as a status being written would.
+        val writeLock = stream.stream.writeLock
+        writeLock.lock()
+        val closing = thread { stream.close() }
+        try {
+            assertTrue(holdsWithin(10.seconds) { writeLock.hasQueuedThreads() })
+            run("INSERT INTO senator VALUES (2, 'Cato', NULL, NULL)")
+            // Unpublished, so only a keepalive reports a position past it, and one past the transaction above.
+            run("INSERT INTO tribute (amount) VALUES (1)")
+            val written = currentLsn()
+            assertTrue(holdsWithin(10.seconds) { stream.lastReceivedLsn >= written })
+        } finally {
+            writeLock.unlock()
+        }
+        closing.join(10_000)
+        assertNull(consuming.end())
+
+        val insert = assertIs<Change.Insert>(nextTransaction().single())
+        assertEquals(2, insert.new.get<Int>("id"))
     }
 
     @Test

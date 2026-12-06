@@ -72,7 +72,7 @@ class LogicalReplicationStream internal constructor(
      * Held for every write, so [close] can write while another thread waits in [read] holding the connection's own
      * lock.
      */
-    private val writeLock = ReentrantLock()
+    internal val writeLock = ReentrantLock()
 
     /** Whether this side has ended copy mode; nothing but the end of the exchange may follow. Under [writeLock]. */
     private var copyDoneSent = false
@@ -212,7 +212,9 @@ class LogicalReplicationStream internal constructor(
                             'k' -> {
                                 val end = data.getLongBE(1)
                                 advanceReceived(end)
-                                if (followKeepalives) acknowledge(PgLsn(end))
+                                // Not once stop has been asked for: the position may lie past a transaction
+                                // dropped above, which nobody was handed.
+                                if (followKeepalives && !stopRequested) acknowledge(PgLsn(end))
                                 if (data[17].toInt() != 0) writeLock.withLock { if (!copyDoneSent) sendStatus() }
                             }
                             else -> logger.trace { "[PID: ${stream.processId}] Ignoring replication message '${data[0].toInt().toChar()}'" }
