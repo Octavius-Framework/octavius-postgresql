@@ -15,6 +15,26 @@ are a working stack, and plenty of applications need nothing else. The client is
 somewhere to put a query that does not want a session threaded through its signature. Migrations answers a
 different question again, and takes the driver alone — never the client.
 
+## What it looks like
+
+```kotlin
+data class Centurion(val id: Int, val cognomen: String)
+data class Legion(val id: Int, val name: String, val centurions: List<Centurion>)
+
+// dataSource: an OctaviusDataSource, or a HikariCP pool over one
+val legions = dataSource.getOctaviusSession().use { session ->
+    session.createNamedQuery(
+        """
+        SELECT l.id, l.name, ARRAY(SELECT c FROM centurions c WHERE c.legion_id = l.id ORDER BY c.id) AS centurions
+        FROM legions l
+        WHERE l.province = @province
+        """
+    ).fetchObjects<Legion>("province" to "Gallia")
+}
+
+// [Legion(id=13, name=Legio XIII, centurions=[Centurion(id=1, cognomen=Pullo), Centurion(id=2, cognomen=Vorenus)])]
+```
+
 ## Philosophy
 
 *Augustus kept every form of the Republic and quietly took the power out of them. Octavius keeps every form of
