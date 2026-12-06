@@ -313,7 +313,8 @@ session.createNativeQuery("CREATE INDEX idx_senators_province ON senators (provi
 
 A row-returning statement handed to `execute()` throws `InvalidOperationException(UNEXPECTED_RESULT)` rather than
 being dropped in silence. Where the SQL is a script written elsewhere and a `SELECT` in it is meant,
-`execute(ignoreRows = true)` drops the rows without raising.
+`execute(ignoreRows = true)` drops the rows without raising. A `COPY … FROM STDIN` or `COPY … TO STDOUT` raises the
+same exception from every terminal, `ignoreRows` or not: it runs through [`session.copy`](copy.md#error-handling).
 
 > [!IMPORTANT]
 > An `INSERT` or `UPDATE` with a `RETURNING` clause returns rows, so it belongs to the `fetch*` family, not

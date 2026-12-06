@@ -254,6 +254,7 @@ The first connection to a database also loads its type catalog; see
 | An OAuth bearer token, in plaintext                              | `InitializationException(WITHHELD_CREDENTIALS)`; no token is asked for.                    |
 | MD5                                                              | `InitializationException(WITHHELD_CREDENTIALS)`                                            |
 | GSSAPI, SSPI, anything else                                      | `InitializationException(UNSUPPORTED_MECHANISM)`                                           |
+| A second request for credentials in one login                    | `InitializationException(PROTOCOL_VIOLATION)`; nothing is computed or sent.                |
 
 The server asks for a cleartext password under the `password`, `ldap`, `pam` and `radius` lines of `pg_hba.conf`, and
 the password then travels as typed. So the driver sends it only on an encrypted connection, and `sslmode=require` or
@@ -264,8 +265,9 @@ MD5 is asked for only for a role whose password is still stored as an MD5 hash. 
 again as SCRAM, PostgreSQL 18's default, and the server then asks for SCRAM.
 
 How many iterations a SCRAM login costs is the server's to name, and the driver computes them on the connecting
-thread, where `loginTimeout` does not stop it. So it computes no more than `scramMaxIterations`, 100 000 unless set.
-PostgreSQL stores a password with 4096 iterations, or with what `scram_iterations` said when the password was set; a
+thread, where `loginTimeout` does not stop it. So it computes no more than `scramMaxIterations`, 100 000 unless set,
+and only once per login: PostgreSQL asks for credentials once, and a server asking again is refused before anything
+is computed. PostgreSQL stores a password with 4096 iterations, or with what `scram_iterations` said when the password was set; a
 role stored with more than the limit needs `scramMaxIterations` raised to match.
 
 ### Channel binding
@@ -435,6 +437,11 @@ val properties = OctaviusProperties().apply {
 ```
 
 The same works through a URL, `?search_path=castra`, since unknown query parameters land in the same place.
+
+**A NUL character is refused.** The startup message ends each name and value at a NUL, so one inside the user, the
+database name or a startup parameter, `%00` in a URL among them, would reach the server as further parameters, a
+second `user` among them. Such a configuration raises `InvalidOperationException(INVALID_ARGUMENT)` before anything
+connects.
 
 **`application_name` is the one with a property of its own**, so that a pool or a properties file reaches it without a
 URL. `applicationName` and PostgreSQL's `application_name` fill the same field, and the property wins over an

@@ -8,10 +8,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
-/** A polling loop waits under a tick of its own, and leaves the session's network timeout to whoever sets it. */
+/**
+ * A polling loop waits under a tick of its own, which notifications arriving meanwhile do not restart, and leaves the
+ * session's network timeout to whoever sets it.
+ */
 class PollingLoopTimeoutTest : AbstractIntegrationTest() {
 
     @Test
@@ -33,5 +39,35 @@ class PollingLoopTimeoutTest : AbstractIntegrationTest() {
         }
         assertEquals(NetworkExceptionReason.CONNECTION_TIMEOUT, e.reason)
         session.close()
+    }
+
+    @Test
+    fun `a polling loop ends at its next tick while notifications keep arriving faster than it ticks`() = runBlocking {
+        val listener = openSession()
+        listener.notifications.listen("acta_diurna")
+        val crier = openSession()
+
+        val loop = launch { listener.notifications.startPollingListenerLoop(500) }
+        // A notification every 20 ms, so no 500 ms tick ever passes in silence; stops at the latest after 10 s.
+        val crying = AtomicBoolean(true)
+        val crierThread = thread {
+            val until = System.nanoTime() + 10_000_000_000L
+            while (crying.get() && System.nanoTime() < until) {
+                crier.notifications.notify("acta_diurna", "senatus consultum")
+                Thread.sleep(20)
+            }
+        }
+        delay(700)
+
+        val startedAt = System.nanoTime()
+        loop.cancelAndJoin()
+        val tookMs = (System.nanoTime() - startedAt) / 1_000_000
+        crying.set(false)
+        crierThread.join()
+
+        assertTrue(tookMs < 2_000, "the loop took ${tookMs}ms to end after cancellation")
+        assertEquals(1, listener.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
+        crier.close()
+        listener.close()
     }
 }

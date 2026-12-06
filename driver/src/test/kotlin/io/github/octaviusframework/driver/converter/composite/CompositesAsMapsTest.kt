@@ -20,7 +20,6 @@ import kotlin.reflect.typeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -35,6 +34,7 @@ class CompositesAsMapsTest : AbstractIntegrationTest() {
 
     data class Tribute(val amount: Int, val currency: String)
     data class Assessment(val label: String, val payload: Tribute)
+    data class Leaf(val note: String)
 
     private val text = PgType.Base(1, "text", "public")
     private val int4 = PgType.Base(2, "int4", "public")
@@ -42,7 +42,7 @@ class CompositesAsMapsTest : AbstractIntegrationTest() {
     private val tribute = PgType.Composite(3, "tribute", "public", linkedMapOf("amount" to 2, "currency" to 1))
     private val assessment = PgType.Composite(4, "assessment", "public", linkedMapOf("label" to 1, "payload" to 3))
 
-    /** Registered nowhere, and never given a Kotlin class: the composite you chose not to model. */
+    /** A registered composite under one that is registered nowhere. */
     private val leaf = PgType.Composite(5, "leaf", "public", linkedMapOf("note" to 1))
     private val parcel = PgType.Composite(6, "parcel", "public", linkedMapOf("title" to 1, "leaf" to 5))
 
@@ -60,6 +60,7 @@ class CompositesAsMapsTest : AbstractIntegrationTest() {
     private val typeManager = TypeManager(typeRegistry).apply {
         registerAutoComposite<Tribute>("tribute", "public")
         registerAutoComposite<Assessment>("assessment", "public")
+        registerAutoComposite<Leaf>("leaf", "public")
     }
 
     /** What a session holds: a composite becomes its registered class, or a map where one is asked for. */
@@ -140,21 +141,6 @@ class CompositesAsMapsTest : AbstractIntegrationTest() {
         )
     }
 
-    @Test
-    fun `a composite registered nowhere collapses rather than leaking as a container`() {
-        val aParcel = composite(parcel, "Gallia", composite(leaf, "surveyed"))
-
-        val withConverter: Map<String, Any?> = queryMapper(compositesAsMaps())
-            .deserialize(aParcel, typeOf<Map<String, Any?>>(), parcel)
-        assertEquals(mapOf("note" to "surveyed"), withConverter["leaf"])
-
-        // What it is without one, and the reason this is worth having: `Any?` finds no converter for an
-        // unregistered composite, so the identity fallback hands back the driver's own container.
-        val withoutConverter: Map<String, Any?> = sessionMapper
-            .deserialize(aParcel, typeOf<Map<String, Any?>>(), parcel)
-        assertIs<PgComposite>(withoutConverter["leaf"])
-    }
-
     // --- One named type ------------------------------------------------------------------------------
 
     @Test
@@ -186,6 +172,10 @@ class CompositesAsMapsTest : AbstractIntegrationTest() {
         // And the one that was not named is still the class it is registered as.
         val asked: Any = mapper.deserialize(anAssessment, typeOf<Any>(), assessment)
         assertEquals(Assessment("census", Tribute(40, "denarius")), asked)
+
+        // The contrast for the leaf: on the session alone it is its class.
+        val unnamed: Map<String, Any?> = sessionMapper.deserialize(aParcel, typeOf<Map<String, Any?>>(), parcel)
+        assertEquals(Leaf("surveyed"), unnamed["leaf"])
     }
 
     @Test

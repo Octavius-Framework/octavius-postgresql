@@ -2,13 +2,13 @@ package io.github.octaviusframework.driver.execution
 
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
 import io.github.octaviusframework.driver.exception.*
+import io.github.octaviusframework.driver.io.PgByteWriter
 import io.github.octaviusframework.driver.io.PgStream
-import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
 import io.github.octaviusframework.driver.message.backend.*
 import io.github.octaviusframework.driver.message.frontend.*
+import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.row.RowMetadata
-import io.github.octaviusframework.driver.io.PgByteWriter
 import io.github.octaviusframework.driver.util.formatDiagnosticValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.Locale
@@ -27,11 +27,6 @@ internal class QueryExecutor(
     initialParameterWriterCapacity: Int?,
     private val logParameterValues: Boolean
 ) {
-    private val parameterWriter = PgByteWriter(
-        initialCapacity = initialParameterWriterCapacity ?: 1024,
-        maxCapacity = maxParameterWriterCapacity ?: 65536
-    )
-
     private companion object {
         /** The name of every statement and portal: nothing outlives its exchange. */
         const val UNNAMED = ""
@@ -40,14 +35,9 @@ internal class QueryExecutor(
         val BINARY_FORMAT = listOf(1)
     }
 
+    //-----------------------------------------------------LOGGING------------------------------------------------------
     /** The backend process id every log line carries. */
     private val pid: String get() = "[PID: ${stream.processId}]"
-
-    /** Whether a statement that finds the server idle sends `BEGIN` first; on while auto-commit is off. */
-    var beginsTransactions: Boolean = false
-
-    /** What the next `BEGIN` carries - `SET TRANSACTION`, `SET LOCAL` - dropped once it has gone. */
-    var deferredTerms: String? = null
 
     /** Logs a statement at `trace` and returns the clock reading [traceDone] measures from; `0` with tracing off. */
     private fun traceStart(sql: String, params: Array<out Any?>): Long {
@@ -78,6 +68,7 @@ internal class QueryExecutor(
     private fun formatMillis(elapsedNanos: Long): String =
         String.format(Locale.ROOT, "%.3fms", elapsedNanos / 1_000_000.0)
 
+    //----------------------------------------------------EXCHANGES-----------------------------------------------------
     /** Runs [block] as one exchange, under the lock and marked busy, so a reentrant call is refused. */
     private inline fun <T> exchange(block: () -> T): T = stream.lock.withLock {
         stream.beginExchange()
@@ -87,6 +78,27 @@ internal class QueryExecutor(
             stream.endExchange()
         }
     }
+
+    /**
+     * Raises what went wrong in an exchange, its cause first: a refused `BEGIN`, of which the statement's own error
+     * is only the failed transaction refusing it, then the server's error, then the driver's.
+     */
+    private fun raiseFailure(
+        beginRefusal: ErrorOrNoticeMessage?,
+        errorResponse: ErrorOrNoticeMessage?,
+        executionError: OctaviusException?
+    ) {
+        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
+        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
+        if (executionError != null) throw executionError
+    }
+
+    //--------------------------------------------------WAITING BEGIN---------------------------------------------------
+    /** Whether a statement that finds the server idle sends `BEGIN` first; on while auto-commit is off. */
+    var beginsTransactions: Boolean = false
+
+    /** What the next `BEGIN` carries - `SET TRANSACTION`, `SET LOCAL` - dropped once it has gone. */
+    var deferredTerms: String? = null
 
     /**
      * Writes, without flushing, the `BEGIN` a transaction waits on, so it goes out with the statement. The terms
@@ -129,20 +141,6 @@ internal class QueryExecutor(
         return refusal
     }
 
-    /**
-     * Raises what went wrong in an exchange, its cause first: a refused `BEGIN`, of which the statement's own error
-     * is only the failed transaction refusing it, then the server's error, then the driver's.
-     */
-    private fun raiseFailure(
-        beginRefusal: ErrorOrNoticeMessage?,
-        errorResponse: ErrorOrNoticeMessage?,
-        executionError: OctaviusException?
-    ) {
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
-        if (executionError != null) throw executionError
-    }
-
     /** Sends the waiting `BEGIN` now and reads its answer, for a `COPY`, which starts outside an exchange. */
     fun beginWaitingTransactionNow() = exchange {
         val messages = sendWaitingBegin()
@@ -151,6 +149,7 @@ internal class QueryExecutor(
         receiveBegin(messages)?.let { throw ExceptionTranslator.translate(it) }
     }
 
+    //---------------------------------------------------SIMPLE QUERY---------------------------------------------------
     /** Runs [sql] through the simple protocol, dropping any rows; they raise unless [ignoreRows]. */
     fun execute(sql: String, ignoreRows: Boolean = false) = exchange { simpleQuery(sql, ignoreRows, beginFirst = true) }
 
@@ -186,6 +185,10 @@ internal class QueryExecutor(
                     }
                 }
                 is CommandCompleteMessage, is EmptyQueryResponseMessage -> { /* Ignore - expected */ }
+                is CopyInResponseMessage, is CopyOutResponseMessage -> {
+                    val refusal = refuseCopy(msg, syncAfterFail = false)
+                    if (executionError == null) executionError = refusal
+                }
                 else -> { /* Ignore */ }
             }
         }
@@ -194,6 +197,13 @@ internal class QueryExecutor(
 
         traceDone(startedAt) { "done" }
     }
+
+    //--------------------------------------------------EXTENDED QUERY--------------------------------------------------
+    /** The buffer every statement's parameters are serialized into, reused from one statement to the next. */
+    private val parameterWriter = PgByteWriter(
+        initialCapacity = initialParameterWriterCapacity ?: 1024,
+        maxCapacity = maxParameterWriterCapacity ?: 65536
+    )
 
     /**
      * Serializes the parameters, then writes a waiting `BEGIN`, `Parse`, `Bind` and `Describe`; the caller writes
@@ -224,7 +234,7 @@ internal class QueryExecutor(
     /**
      * Runs a statement that returns no rows and returns how many it changed.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if it returned rows.
+     * @throws InvalidOperationException `UNEXPECTED_RESULT` if it returned rows or started a `COPY`.
      */
     fun executeUpdate(
         sql: String,
@@ -243,7 +253,7 @@ internal class QueryExecutor(
         var rowsAffected = 0L
         var errorResponse: ErrorOrNoticeMessage? = null
         var executionError: OctaviusException? = null
-        
+
         while (true) {
             val msg = stream.receiveMessage()
             when (msg) {
@@ -257,6 +267,8 @@ internal class QueryExecutor(
                         )
                     }
                 }
+                is CopyInResponseMessage, is CopyOutResponseMessage ->
+                    executionError = refuseCopy(msg, syncAfterFail = true)
                 // At most one error: the server skips everything up to the Sync after one.
                 is ErrorOrNoticeMessage -> errorResponse = msg
                 is ReadyForQueryMessage -> break
@@ -303,7 +315,7 @@ internal class QueryExecutor(
         var rowMetadata: RowMetadata? = null
         var errorResponse: ErrorOrNoticeMessage? = null
         var executionError: OctaviusException? = null
-        
+
         while (true) {
             val msg = stream.receiveMessage()
             when (msg) {
@@ -341,13 +353,15 @@ internal class QueryExecutor(
                     }
                 }
                 is CommandCompleteMessage -> { /* Ignored in DQL queries */ }
+                is CopyInResponseMessage, is CopyOutResponseMessage ->
+                    executionError = refuseCopy(msg, syncAfterFail = true)
                 // One Sync, so at most one error.
                 is ErrorOrNoticeMessage -> errorResponse = msg
                 is ReadyForQueryMessage -> break
                 else -> { /* Ignore */ }
             }
         }
-        
+
         raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "${rows.size} rows" }
@@ -463,14 +477,17 @@ internal class QueryExecutor(
 
             stream.writeMessage(SyncMessage())
             stream.flush()
-        
+
             while (true) {
-                val msg = stream.receiveMessage()
-                if (msg is ReadyForQueryMessage) {
-                    break
-                } else if (msg is ErrorOrNoticeMessage) {
-                    // At most one error here too: one reaching this loop came after a block threw.
-                    errorResponse = msg
+                when (val msg = stream.receiveMessage()) {
+                    is ReadyForQueryMessage -> break
+                    // One Sync, so at most one error here too: the statement's own, where NoData ended the loop
+                    // above, or one that came after a block threw.
+                    is ErrorOrNoticeMessage -> errorResponse = msg
+                    // A COPY answers Describe with NoData, so it starts here, past the Sync.
+                    is CopyInResponseMessage, is CopyOutResponseMessage ->
+                        executionError = refuseCopy(msg, syncAfterFail = true)
+                    else -> { /* The rest of the statement, the data of a refused COPY TO STDOUT among it */ }
                 }
             }
 
@@ -484,5 +501,40 @@ internal class QueryExecutor(
             traceDone(startedAt) { "$streamed rows streamed" }
         }
     }
-}
 
+    //---------------------------------------------------REFUSED COPY---------------------------------------------------
+    /**
+     * Ends a `COPY` that a statement method started and returns the refusal to raise once the exchange is over. A
+     * COPY IN is failed through [refuseCopyIn]. A COPY OUT cannot be stopped, so the caller's loop reads its data to
+     * the end and drops it.
+     *
+     * @param response The `CopyInResponse` or `CopyOutResponse` the server answered with.
+     * @param syncAfterFail What [refuseCopyIn] takes.
+     */
+    private fun refuseCopy(response: BackendMessage, syncAfterFail: Boolean): InvalidOperationException {
+        val what = if (response is CopyInResponseMessage) {
+            refuseCopyIn(syncAfterFail)
+            "a COPY FROM STDIN, which was failed before any data went"
+        } else {
+            "a COPY TO STDOUT, which ran to its end with its data dropped"
+        }
+        return InvalidOperationException(
+            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+            "The statement started $what. COPY runs through session.copy."
+        )
+    }
+
+    /**
+     * Fails a COPY IN that started without a handle to write it, since the server would otherwise wait for data,
+     * and reads the error the server answers with.
+     *
+     * @param syncAfterFail Whether a `Sync` follows the `CopyFail`. An extended-protocol statement needs it: a
+     *   failed one skips to the next `Sync`, and copy mode ignored the one already sent.
+     */
+    fun refuseCopyIn(syncAfterFail: Boolean) {
+        stream.writeMessage(FrontendCopyFailMessage("No CopyIn handle was asked for, so there is no data to send."))
+        if (syncAfterFail) stream.writeMessage(SyncMessage())
+        stream.flush()
+        while (stream.receiveMessage() !is ErrorOrNoticeMessage) { /* nothing comes ahead of it */ }
+    }
+}

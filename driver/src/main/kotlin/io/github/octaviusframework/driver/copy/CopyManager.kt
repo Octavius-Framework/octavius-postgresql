@@ -69,6 +69,8 @@ class CopyManager internal constructor(
                         logger.debug { "[PID: ${stream.processId}] $kind started:\n$sql" }
                         return handle()
                     }
+                    // Where a COPY OUT was asked for: it would wait for data no handle is there to write.
+                    is CopyInResponseMessage -> queryExecutor.refuseCopyIn(syncAfterFail = false)
                     is ErrorOrNoticeMessage -> errorResponse = msg
                     is ReadyForQueryMessage -> {
                         if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)

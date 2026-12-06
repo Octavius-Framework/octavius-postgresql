@@ -96,3 +96,12 @@ internal fun fatal(code: String, text: String) = message('E') {
     writeByte('M'.code); writeCString(text)
     writeByte(0)
 }
+
+/** A `NOTICE` saying [text]. */
+internal fun notice(text: String) = message('N') {
+    writeByte('S'.code); writeCString("NOTICE")
+    writeByte('V'.code); writeCString("NOTICE")
+    writeByte('C'.code); writeCString("00000")
+    writeByte('M'.code); writeCString(text)
+    writeByte(0)
+}

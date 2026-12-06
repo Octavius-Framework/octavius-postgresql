@@ -8,7 +8,6 @@ import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 
 /**
  * A composite and an anonymous `ROW(...)` of keys and values read into the data class asked for with nothing
@@ -55,14 +54,18 @@ class ReadIntoClassTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a composite with no class to go by is the driver's container under Any, and its attributes under a Map`() {
-        val sql = "SELECT ROW(40, 'denarius')::tribute"
+    fun `a composite with no class to go by is a map of its attributes under Any, nested ones included`() {
+        val sql = "SELECT ROW('census', ROW(40, 'denarius')::tribute)::assessment"
+        val attributes = mapOf("label" to "census", "payload" to mapOf("amount" to 40, "currency" to "denarius"))
 
-        val asAny = read<Any>(sql)
-        assertIs<PgComposite>(asAny)
-        assertEquals(listOf<Any?>(40, "denarius"), asAny.fields.toList())
+        assertEquals<Any>(attributes, read<Any>(sql))
+        assertEquals(attributes, read<Map<String, Any?>>(sql))
+    }
 
-        assertEquals(mapOf<String, Any?>("amount" to 40, "currency" to "denarius"), read<Map<String, Any?>>(sql))
+    @Test
+    fun `the driver's container is still there when asked for by name`() {
+        val raw = read<PgComposite>("SELECT ROW(40, 'denarius')::tribute")
+        assertEquals(listOf<Any?>(40, "denarius"), raw.fields.toList())
     }
 
     // --- Records --------------------------------------------------------------------------------------

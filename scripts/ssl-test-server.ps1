@@ -69,8 +69,8 @@ function New-Server {
 # they present.
 $servers = @(
     New-Server -Port 5433 -Cert 'server.crt' -Key 'server.key'
-    New-Server -Name 'rsapss' -Port 5436 -Cert 'server-rsapss.crt' -Key 'server.key'
-    New-Server -Name 'ed25519' -Port 5437 -Cert 'server-ed25519.crt' -Key 'server-ed25519.key'
+    New-Server -Name 'rsapss' -Port 5439 -Cert 'server-rsapss.crt' -Key 'server.key'
+    New-Server -Name 'ed25519' -Port 5440 -Cert 'server-ed25519.crt' -Key 'server-ed25519.key'
 )
 
 function Find-PostgresBin {

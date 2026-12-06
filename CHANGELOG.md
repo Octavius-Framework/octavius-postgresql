@@ -1,3 +1,156 @@
+## Version 2.15.0 (v2.15.0)
+
+### Project
+
+#### Added
+
+- The suite and the logical replication tests run against PostgreSQL 19 as well as 18 on every push.
+
+### Driver
+
+#### Added
+
+- `startPgOutput(url, properties, slot, publications, …)` and `startLogical(url, properties, slot, …)` each open a
+  logical replication connection of the stream's own, through the same server selection, TLS and login as any other
+  connection, and with no type catalog loaded on it. The stream closes the connection when it ends, by `close()` or by
+  the server, so no connection is left that PostgreSQL would end a second stream on as soon as it starts (BUG #18754).
+  The connection runs no SQL: publications are made, and slots dropped, in an ordinary session. The role needs the
+  `REPLICATION` attribute, and a logical slot needs a server with `wal_level = logical`.
+
+- `startPgOutput(newSlot = NewSlot(temporary, copy))` creates the slot before the stream starts. A temporary slot goes
+  when the stream closes, and no other stream can read from it. The `copy` block runs once the slot is made and before
+  the stream starts, in a read-only `REPEATABLE READ` transaction that imports the snapshot the slot exports, on a
+  session of `typeSource` or one opened on the URL: it reads the database as of the slot's start, which the stream
+  carries on from. A copy that throws has a persistent slot dropped again, with `DROP_REPLICATION_SLOT` on the same
+  connection, before `startPgOutput` throws what it threw. A `newSlot` whose name a slot already has is refused with
+  the server's `StatementException`, and that slot is left; a `newSlot` with a `startLsn` is refused with
+  `InvalidOperationException(INVALID_ARGUMENT)` before anything is made. `IDENTIFY_SYSTEM` for the `typeSource` check
+  goes out before `CREATE_REPLICATION_SLOT`, since any command after it ends the snapshot it exports.
+
+- `startLogical(url, properties, slot, options, startLsn, statusInterval)` streams the changes of a logical slot as its
+  output plugin writes them, one `ReplicationData` (`lsn`, `sentAt`, `payload`) at a time, through `read()` or
+  `poll(timeout)`. Its slot is made in SQL. `acknowledge(lsn)` moves the slot's confirmed position, so a later stream
+  from the slot resumes after it. The stream reports its position every `statusInterval`, whether it is read or not,
+  and whenever the server asks while it is read, so `wal_sender_timeout` does not end it however long a reader takes
+  over a message. `close()` from another thread ends a `read()` waiting for data.
+
+- `startPgOutput(url, properties, slot, publications, newSlot, startLsn, messages, statusInterval, typeSource)` streams
+  the committed transactions of a slot made with `pgoutput`, decoded, as a `ChangeStream`. Each `ReplicatedTransaction`
+  (`xid`, `commitLsn`, `committedAt`) gives its `changes` as a sequence read from the connection as it is consumed,
+  so a transaction of any size takes the memory of one change. A change is a `Change.Insert`, `Update`, `Delete` or
+  `Truncate`; the first three are a `Change.OfRow` with their `PgRelation` (schema, name, replica identity, key
+  columns), and their rows are read by the same codecs and converters as the rows of a query, a domain column
+  described as the type under it. `Insert.new`, `Update.old` and `Delete.old` are `Row`s. `Update.old` is the whole
+  old row under `REPLICA IDENTITY FULL`, and otherwise the key columns alone, only when the update changed them;
+  `Delete.old` is the same, always there.
+
+- `ChangeStream.forEachTransaction { }` hands each transaction to the block and acknowledges it once the block
+  returns. A block that throws closes the stream, and its transaction comes again in the next stream from the slot;
+  so does a transaction the stream was closed inside, whose block's read of the changes then raises
+  `InvalidOperationException(RESOURCE_CLOSED)`, which `forEachTransaction` lets go. The changes can be read once, and
+  only inside the block.
+
+- `ChangeStream.forEachTransactionAsync(maxInFlight) { }` takes a `CompletionStage` from the block for each
+  transaction and acknowledges the transactions in commit order, each once its stage and those of every transaction
+  before it have completed. At most `maxInFlight` transactions wait for their stages, and the next waits for room. A
+  failed stage closes the stream, and its failure is thrown.
+
+- With `messages = true`, a pgoutput stream also carries what a transaction writes with
+  `pg_logical_emit_message(true, prefix, content)`: `ReplicatedTransaction.messages` gives those `LogicalMessage`s,
+  acknowledged with the transaction, as a view beside `changes`, which leaves them out, and `entries` gives both as
+  `TransactionEntry`s, in the order the transaction made and wrote them. The three are one pass over the
+  transaction, so one of them is read. A message written outside a transaction does not come.
+
+- `ChangeStream.registerResultConverter(converter)` registers a converter for the stream alone, asked ahead of the
+  catalog's and of those registered before it, as a query's own converter is. A `forEach` reads with the converters
+  registered when it starts.
+
+- A pgoutput stream reads rows with the type catalog of `typeSource`'s sessions, or without one, of the sessions on
+  its URL, read through a session opened for it where the JVM has not read it yet. The stream does not read the
+  catalog again by itself: a relation that names a type it does not describe, such as one created after it was read,
+  ends the stream with `TypeException(TYPE_NOT_FOUND)`, as such a type fails a query, and the transaction comes again
+  in the next stream once `reloadTypes()` has read the catalog. A `typeSource` that reaches another database than the
+  URL is refused with `InvalidOperationException(INVALID_ARGUMENT)` before a slot is made or the stream starts.
+
+- With every transaction it handed out acknowledged, a `ChangeStream` also acknowledges the positions the server
+  reports without data, so writes to tables outside its publications move the slot on instead of holding its WAL
+  back.
+
+- `Change.Update.new` is a `Row` of the columns the server sent, and `Change.Update.unchanged` names those it did
+  not: TOASTed values the update left as they were. Under `REPLICA IDENTITY FULL` the stream takes them from the old
+  row, so none is left. Reading an unchanged column by name raises `MappingException(COLUMN_NOT_FOUND)`, and the row
+  maps as a query's row without the column does: onto a class with no property for it, onto a `Map` of the columns
+  that came, and a property for it fails with `REQUIRED_ATTRIBUTE_MISSING` unless it declares a default.
+
+- `PgLsn` is a position in the write-ahead log: `parse` reads it and `toString` writes it as the server does
+  (`16/B374D848`), and positions are ordered as unsigned.
+
+- `transaction.required` and `nested` take a `snapshot`: the name of one another transaction exported with
+  `pg_export_snapshot()`, which the new transaction then reads the database as of; a new logical slot's copy runs in
+  one. It goes out as `SET TRANSACTION SNAPSHOT` among the other terms, behind the `BEGIN`, and needs
+  `isolation` `REPEATABLE_READ` or `SERIALIZABLE`; under `READ COMMITTED` the first statement fails.
+
+#### Changed
+
+- **[BREAKING]** A composite read as `Any` with no class registered for it, a value in a `Map<String, Any?>` or a
+  `ROW(...)` among them, reads as a map of its attributes, each read as `Any` in turn, where it came back as the raw
+  `PgComposite` with nothing under it converted. An array, a range and a `ROW(...)` already read as their converted
+  forms under `Any`. A registered class and a converter claiming `Any` for the type still answer first, and
+  `row.get<PgComposite>` still answers with the raw value. `compositesAsMaps()` now changes only registered composites,
+  which it reads as maps too.
+
+#### Fixed
+
+- A notice or a notification before `AuthenticationOk` refuses the login with
+  `InitializationException(PROTOCOL_VIOLATION)`, as 2.14.0 promised for anything but authentication, an error or a
+  protocol negotiation. The stream took both on its own before the check saw them, so a notice was logged and passed to
+  the `NoticeHandler` and a notification emitted, all before the server had authenticated the session.
+
+- A server that asks for credentials a second time in one login, after an exchange or after `AuthenticationOk`, is
+  refused with `InitializationException(PROTOCOL_VIOLATION)` before anything is computed or sent. The driver answered
+  every request, so a server could run SCRAM again and again, each time up to `scramMaxIterations`, or have the OAuth
+  token provider asked for a token on each repeat. PostgreSQL asks once, and libpq refuses a second request too. The
+  same gap as pgjdbc's GHSA-52f2-8qjr-7mw4.
+
+- A NUL character in the user, the database name or a startup parameter, `%00` in a URL among them, raises
+  `InvalidOperationException(INVALID_ARGUMENT)` before anything connects. The startup message ended the string at the
+  NUL and sent the rest as parameters of their own, so `search_path=public%00user%00postgres` logged in as `postgres`
+  wherever the server's authentication let it. The same gap as pgjdbc's CVE-2026-134848.
+
+- Writing a `BigDecimal` past what `numeric` holds, more than 131072 digits before the decimal point or 16383 after,
+  throws `CodecException(ENCODING)` before the query is sent. Its weight and scale went out cut to 16 bits, so the
+  server could store another number without an error: `999999.99E-262144` as `999999.99`, `1E+140000` as `0`. A large
+  positive exponent such as `1E+200000000` held the thread for minutes while the codec spelled out its digits, and is
+  now refused at once.
+
+- A `numeric` whose digits span more than 32767 base-10000 digits, about 131 000 decimal ones, reads as its value where
+  it read as zero. The count of digits was read as a signed 16-bit number.
+
+- A `COPY … FROM STDIN` run by `execute()`, `executeUpdate()`, a `fetch*` or a `forEach*` raises
+  `InvalidOperationException(UNEXPECTED_RESULT)` where it hung: the server waited for data the driver never sent, and
+  the driver waited for its `ReadyForQuery`, until `socketTimeout`, or for good under `0`. The driver fails the copy
+  with `CopyFail` before any data goes, so a transaction it runs in is failed, as after `cancelCopy()`. A
+  `COPY … TO STDOUT` run the same way raises the same once it has run to its end, its data dropped, where it passed in
+  silence: `executeUpdate()` returned its row count, a `fetch*` no rows, and `execute(ignoreRows = true)`, which now
+  raises on it too, nothing. `copyOut` handed a `COPY … FROM STDIN` raises `UNEXPECTED_RESULT` where it hung the same
+  way.
+
+- A cancelled `startPollingListenerLoop(pollTimeoutMs)` ends within `pollTimeoutMs` while notifications keep arriving
+  on its channels. Each notification restarted the wait, so the loop saw the cancellation only after a whole
+  `pollTimeoutMs` with none, and under one every 20 ms on a 500 ms tick it ran until the notifications stopped. The
+  loop now checks for cancellation after each notification too.
+
+### Client
+
+#### Added
+
+- `transaction`, `transactionResult` and `executeTransactionPlan` take a `snapshot`, which `TransactionDefinition`
+  carries to the `SessionProvider`: the name of one another transaction exported with `pg_export_snapshot()`, which
+  the new transaction then reads the database as of. `DefaultSessionProvider` hands it to the driver's
+  `transaction.required` and `nested` with the other terms, so it applies only where the call starts a transaction
+  and needs `isolation` `REPEATABLE_READ` or `SERIALIZABLE`. A `SessionProvider` of your own applies the snapshot
+  once it reads `definition.snapshot`; until then it starts the transaction without one.
+
 ## Version 2.14.0 (v2.14.0) (2026-12-01)
 
 ### Driver

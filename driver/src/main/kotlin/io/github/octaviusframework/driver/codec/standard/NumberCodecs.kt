@@ -64,8 +64,15 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
     override val kotlinClass = BigDecimal::class
     override val isDefaultForKotlinType = true
 
+    /** `NUMERIC_DSCALE_MAX`: the most digits `numeric` holds after the decimal point. */
+    private const val MAX_SCALE = 16_383
+
+    /** The most digits `numeric` holds before the decimal point, 4 for each weight up to `NUMERIC_WEIGHT_MAX`. */
+    private const val MAX_INTEGER_DIGITS = 131_072
+
     override val fromBinary: (ByteArray, Int, Int) -> BigDecimal = { data, offset, _ ->
-        val ndigits = data.getShortBE(offset + 0).toInt()
+        // Unsigned, as numeric_recv reads it: a numeric at its widest has 36864 base-10000 digits.
+        val ndigits = data.getShortBE(offset + 0).toInt() and 0xFFFF
         val weight = data.getShortBE(offset + 2).toInt()
         val sign = data.getShortBE(offset + 4).toInt() and 0xFFFF
         val dscale = data.getShortBE(offset + 6).toInt() and 0xFFFF
@@ -131,6 +138,10 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
     }
 
     override val toBinary: (BigDecimal, PgByteWriter) -> Unit = { value, writer ->
+        // Weight and dscale go out as 16 bits, so a value past either limit would reach the server as another number.
+        require(value.scale() <= MAX_SCALE) {
+            "numeric holds at most $MAX_SCALE digits after the decimal point, this BigDecimal has ${value.scale()}"
+        }
         val sign = if (value.signum() == -1) 0x4000 else 0x0000
         val dscale = value.scale().coerceAtLeast(0)
 
@@ -140,6 +151,12 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
             writer.writeShort(sign.toShort()) // sign
             writer.writeShort(dscale.toShort()) // dscale
         } else {
+            // Checked before setScale(0) below, which spells out every digit a negative scale stands for.
+            val integerDigits = value.precision().toLong() - value.scale()
+            require(integerDigits <= MAX_INTEGER_DIGITS) {
+                "numeric holds at most $MAX_INTEGER_DIGITS digits before the decimal point, " +
+                    "this BigDecimal has $integerDigits"
+            }
             var adjusted = value.abs()
             var adjustedScale = adjusted.scale()
             if (adjustedScale < 0) {

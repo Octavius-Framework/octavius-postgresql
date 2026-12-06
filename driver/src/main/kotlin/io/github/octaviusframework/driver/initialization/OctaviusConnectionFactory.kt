@@ -8,6 +8,8 @@ import io.github.octaviusframework.driver.auth.OAuthTokenRequest
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
@@ -53,14 +55,19 @@ internal object OctaviusConnectionFactory {
     private class Failure(val where: String, val error: Throwable)
 
     /** How a try at one address ended, where it did not end the whole search. */
-    private sealed interface Attempt {
-        class Connected(val connection: Connection) : Attempt
+    private sealed interface Attempt<out T> {
+        class Connected<T>(val connection: T) : Attempt<T>
 
         /** Nothing answered at the address, or not in time. The server's next address may. */
-        class Unreachable(val failure: Failure) : Attempt
+        class Unreachable(val failure: Failure) : Attempt<Nothing>
 
         /** A server answered and is not one to use. Its other addresses lead to the same server. */
-        class Unsuitable(val failure: Failure) : Attempt
+        class Unsuitable(val failure: Failure) : Attempt<Nothing>
+    }
+
+    /** What a logged-in socket becomes: a connection of one kind, or the reason the server is not one to use. */
+    private fun interface Completion<T> {
+        fun complete(stream: PgStream, databaseKey: DatabaseKey, server: ServerAddress, where: String): Attempt<T>
     }
 
     /**
@@ -82,10 +89,30 @@ internal object OctaviusConnectionFactory {
      *
      * @throws InitializationException if no connection could be opened: the failure that ended the search, or
      *   `CONNECTION_ERROR` listing every address tried.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if the user, the database name or a startup parameter
+     *   holds a NUL character; nothing is sent.
      */
-    fun createConnection(properties: OctaviusProperties): Connection {
+    fun createConnection(properties: OctaviusProperties): Connection =
+        search(properties, emptyMap()) { stream, databaseKey, server, where ->
+            catalogConnection(properties, stream, databaseKey, server, where)
+        }
+
+    /**
+     * Opens a logical replication connection, chosen among the listed servers as [createConnection] chooses. The
+     * server answers it only through the simple query protocol, so it neither reads the type catalog nor asks a
+     * server which cluster it belongs to.
+     *
+     * @throws InitializationException if no connection could be opened.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` as [createConnection] throws it.
+     */
+    fun createReplicationStream(properties: OctaviusProperties): PgStream =
+        search(properties, mapOf("replication" to "database")) { stream, _, _, _ -> Attempt.Connected(stream) }
+
+    /** The search [createConnection] describes, logging in with [startup] on top of the usual parameters. */
+    private fun <T> search(properties: OctaviusProperties, startup: Map<String, String>, completion: Completion<T>): T {
         val servers = properties.servers()
         val databaseKey = DatabaseKey(servers.toSet(), properties.databaseName ?: "postgres")
+        val startupParams = startupParameters(properties, databaseKey.database) + startup
         val target = properties.targetSessionAttrs ?: TargetSessionAttrs.ANY
         val shuffled = properties.loadBalanceHosts == LoadBalanceHosts.RANDOM
 
@@ -130,8 +157,8 @@ internal object OctaviusConnectionFactory {
                 for (address in addresses) {
                     val attempt = try {
                         attempt(
-                            properties, sslConfiguration, noticeHandler, tokenProvider, databaseKey, server, address,
-                            wanted, target
+                            properties, startupParams, sslConfiguration, noticeHandler, tokenProvider, databaseKey,
+                            server, address, wanted, target, completion
                         )
                     } catch (e: Exception) {
                         failures.forEach { e.addSuppressed(it.error) }
@@ -152,11 +179,41 @@ internal object OctaviusConnectionFactory {
     }
 
     /**
-     * Logs into [server] at [address] and makes a connection of it if it is the kind [wanted] asks for. [target] is
-     * what the configuration named, for the messages.
+     * The parameters of the `StartupMessage`: [properties]' additional ones, then the driver's own over them.
+     *
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if a name or a value holds a NUL character. The message
+     *   ends each string at one, so what follows would reach the server as parameters of its own, and the last
+     *   `user` or `database` is the one the server takes.
      */
-    private fun attempt(
+    private fun startupParameters(properties: OctaviusProperties, databaseName: String): Map<String, String> {
+        // Copied, so the driver's parameters do not leak into the caller's properties.
+        val startupParams = HashMap(properties.additionalProperties)
+        startupParams["client_encoding"] = "UTF8"
+        startupParams["user"] = properties.user ?: "postgres"
+        startupParams["database"] = databaseName
+        // The typed property beats one in additionalProperties, which beats the driver's own name.
+        properties.applicationName?.let { startupParams["application_name"] = it }
+        startupParams.putIfAbsent("application_name", DEFAULT_APPLICATION_NAME)
+
+        for ((name, value) in startupParams) {
+            if ('\u0000' in name || '\u0000' in value) {
+                throw InvalidOperationException(
+                    InvalidOperationExceptionReason.INVALID_ARGUMENT,
+                    details = "The startup parameter '${name.replace("\u0000", "\\0")}' holds a NUL character, " +
+                        "which would end it on the wire and send the rest as parameters of their own. Nothing was sent."
+                )
+            }
+        }
+        return startupParams
+    }
+
+    /**
+     * Logs into [server] at [address] with [startupParams], and has [completion] make a connection of it if it is the
+     * kind [wanted] asks for. [target] is what the configuration named, for the messages.
+     */
+    private fun <T> attempt(
         properties: OctaviusProperties,
+        startupParams: Map<String, String>,
         sslConfiguration: SslConfiguration,
         noticeHandler: NoticeHandler?,
         tokenProvider: OAuthTokenProvider?,
@@ -164,11 +221,12 @@ internal object OctaviusConnectionFactory {
         server: ServerAddress,
         address: InetAddress,
         wanted: TargetSessionAttrs,
-        target: TargetSessionAttrs
-    ): Attempt {
+        target: TargetSessionAttrs,
+        completion: Completion<T>
+    ): Attempt<T> {
         val where = "$server (${address.hostAddress})"
         val databaseName = databaseKey.database
-        val user = properties.user ?: "postgres"
+        val user = startupParams.getValue("user")
 
         // loginTimeout counts from the connect, which constructing the stream makes.
         val connectStartedAt = System.nanoTime()
@@ -192,15 +250,6 @@ internal object OctaviusConnectionFactory {
         // Whatever fails from here ends the stream, or a pool retrying a bad password leaks a socket per attempt.
         try {
             SslNegotiator.negotiate(stream, server.host, server.port, sslConfiguration)
-
-            // Copied, so the driver's parameters do not leak into the caller's properties.
-            val startupParams = HashMap(properties.additionalProperties)
-            startupParams["client_encoding"] = "UTF8"
-            startupParams["user"] = user
-            startupParams["database"] = databaseName
-            // The typed property beats one in additionalProperties, which beats the driver's own name.
-            properties.applicationName?.let { startupParams["application_name"] = it }
-            startupParams.putIfAbsent("application_name", DEFAULT_APPLICATION_NAME)
 
             stream.writeMessage(StartupMessage(startupParams))
             stream.flush()
@@ -243,31 +292,16 @@ internal object OctaviusConnectionFactory {
                 )
             }
 
-            val connection = OctaviusConnection(
-                stream,
-                databaseKey,
-                properties.maxParameterWriterCapacity,
-                properties.initialParameterWriterCapacity,
-                properties.logParameterValues ?: false
-            )
-
-            foreignCluster(connection, databaseKey, server)?.let { reason ->
-                // Warned about: a server listed for a database it does not hold is a configuration to fix.
-                logger.warn { "$server $reason" }
-                stream.close()
-                return Attempt.Unsuitable(
-                    Failure(where, InitializationException(InitializationExceptionReason.CONNECTION_ERROR, "$server $reason"))
-                )
+            val attempt = completion.complete(stream, databaseKey, server, where)
+            if (attempt is Attempt.Connected) {
+                logger.debug {
+                    "[PID: ${stream.processId}] Connected to $server/$databaseName as '$user' " +
+                        "(PostgreSQL $serverVersion, " +
+                        "${if (stream.isSecure) "TLS" else "plaintext"}, sslmode=${sslConfiguration.mode.value}" +
+                        "${if ("replication" in startupParams) ", replication" else ""})"
+                }
             }
-
-            GlobalCatalogStore.ensureLoaded(databaseKey, connection.catalogHolder, connection.queryExecutor)
-
-            logger.debug {
-                "[PID: ${stream.processId}] Connected to $server/$databaseName as '$user' " +
-                    "(PostgreSQL $serverVersion, " +
-                    "${if (stream.isSecure) "TLS" else "plaintext"}, sslmode=${sslConfiguration.mode.value})"
-            }
-            return Attempt.Connected(connection)
+            return attempt
         } catch (e: Throwable) {
             val expired = deadline.end()
             // Both are the login running out: what fails on a socket the deadline closed says only that it was closed,
@@ -290,6 +324,38 @@ internal object OctaviusConnectionFactory {
             "(${stream.connectTimeoutMs / 1000} s).",
         cause = cause
     )
+
+    /**
+     * Makes a session's connection of [stream]: refuses a server of another cluster than the catalog's, and reads the
+     * catalog if no connection has yet.
+     */
+    private fun catalogConnection(
+        properties: OctaviusProperties,
+        stream: PgStream,
+        databaseKey: DatabaseKey,
+        server: ServerAddress,
+        where: String
+    ): Attempt<Connection> {
+        val connection = OctaviusConnection(
+            stream,
+            databaseKey,
+            properties.maxParameterWriterCapacity,
+            properties.initialParameterWriterCapacity,
+            properties.logParameterValues ?: false
+        )
+
+        foreignCluster(connection, databaseKey, server)?.let { reason ->
+            // Warned about: a server listed for a database it does not hold is a configuration to fix.
+            logger.warn { "$server $reason" }
+            stream.close()
+            return Attempt.Unsuitable(
+                Failure(where, InitializationException(InitializationExceptionReason.CONNECTION_ERROR, "$server $reason"))
+            )
+        }
+
+        GlobalCatalogStore.ensureLoaded(databaseKey, connection.catalogHolder, connection.queryExecutor)
+        return Attempt.Connected(connection)
+    }
 
     /** Why the server [stream] logged into is not the kind [wanted] asks for, or `null`; read from the login. */
     private fun mismatch(stream: PgStream, wanted: TargetSessionAttrs, target: TargetSessionAttrs): String? {

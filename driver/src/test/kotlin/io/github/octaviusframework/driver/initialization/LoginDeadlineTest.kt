@@ -1,9 +1,9 @@
 package io.github.octaviusframework.driver.initialization
 
+import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
-import io.github.octaviusframework.driver.message
-import io.github.octaviusframework.driver.writeCString
+import io.github.octaviusframework.driver.notice
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -19,18 +19,15 @@ import kotlin.test.assertTrue
 /** `loginTimeout` as the time the connect and the login take together, however the server spends it. */
 class LoginDeadlineTest {
 
-    /** Takes one startup message and answers it with a notice every 200 ms, never anything else. */
+    /**
+     * Takes one startup message, lets it in without a password and then sends a notice every 200 ms, never
+     * `ReadyForQuery`.
+     */
     private class ChattyServer : AutoCloseable {
         private val serverSocket = ServerSocket(0)
         val port: Int = serverSocket.localPort
 
-        private val notice = message('N') {
-            writeByte('S'.code); writeCString("NOTICE")
-            writeByte('V'.code); writeCString("NOTICE")
-            writeByte('C'.code); writeCString("00000")
-            writeByte('M'.code); writeCString("the senate is still in session")
-            writeByte(0)
-        }
+        private val notice = notice("the senate is still in session")
 
         private val worker = thread(isDaemon = true) {
             try {
@@ -38,6 +35,7 @@ class LoginDeadlineTest {
                     val input = DataInputStream(socket.getInputStream())
                     input.skipNBytes(input.readInt() - 4L)
                     val output = socket.getOutputStream()
+                    output.write(authenticationOk)
                     while (true) {
                         output.write(notice)
                         output.flush()

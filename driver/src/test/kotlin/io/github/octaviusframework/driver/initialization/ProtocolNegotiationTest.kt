@@ -12,10 +12,13 @@ import io.github.octaviusframework.driver.exception.InitializationExceptionReaso
 import io.github.octaviusframework.driver.fatal
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.login
+import io.github.octaviusframework.driver.message
 import io.github.octaviusframework.driver.message.frontend.StartupMessage
 import io.github.octaviusframework.driver.negotiate
+import io.github.octaviusframework.driver.notice
 import io.github.octaviusframework.driver.parameter
 import io.github.octaviusframework.driver.readyForQuery
+import io.github.octaviusframework.driver.writeCString
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.net.InetAddress
@@ -107,18 +110,21 @@ class ProtocolNegotiationTest {
         }
 
     @Test
-    fun `should refuse a login that reports parameters, a key or readiness before AuthenticationOk`() {
+    fun `should refuse anything but authentication, an error or a negotiation before AuthenticationOk`() {
         // channelBinding=require is checked at AuthenticationOk, so a server that skipped it would get past unbound.
-        val skippingOk = mapOf(
-            "ParameterStatusMessage" to parameter("server_version", "18.6") + readyForQuery,
-            "BackendKeyDataMessage" to backendKey(32) + readyForQuery,
-            "ReadyForQueryMessage" to readyForQuery
+        val notification = message('A') { writeInt(4242); writeCString("senatus"); writeCString("") }
+        val beforeOk = mapOf(
+            'S' to parameter("server_version", "18.6") + authenticationOk + readyForQuery,
+            'N' to notice("Ave") + authenticationOk + readyForQuery,
+            'A' to notification + authenticationOk + readyForQuery,
+            'K' to backendKey(32) + readyForQuery,
+            'Z' to readyForQuery
         )
-        for ((first, script) in skippingOk) {
+        for ((tag, script) in beforeOk) {
             val ex = refusedLogin(script, ChannelBinding.REQUIRE)
 
-            assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason, first)
-            assertTrue(ex.details!!.contains(first), ex.details)
+            assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason, "'$tag'")
+            assertTrue(ex.details!!.contains("'$tag'"), ex.details)
         }
     }
 
@@ -139,8 +145,8 @@ class ProtocolNegotiationTest {
         assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooLong.reason)
         assertTrue(tooLong.details!!.contains("30001"), tooLong.details)
 
-        // A length word of 3 leaves a backend key of -1 bytes, which would be allocated as such.
-        val tooShort = refusedLogin(byteArrayOf('K'.code.toByte(), 0, 0, 0, 3) + ByteArray(8))
+        // A length word of 3 does not cover even itself.
+        val tooShort = refusedLogin(byteArrayOf('R'.code.toByte(), 0, 0, 0, 3, 0, 0, 0, 11) + ByteArray(8))
         assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooShort.reason)
         assertTrue(tooShort.details!!.contains("declaring 3 bytes"), tooShort.details)
     }

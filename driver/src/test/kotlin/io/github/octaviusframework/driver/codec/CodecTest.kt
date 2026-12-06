@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.codec
 
+import io.github.octaviusframework.driver.exception.CodecAction
 import io.github.octaviusframework.driver.exception.CodecException
 import io.github.octaviusframework.driver.type.PgStandardType
 import io.github.octaviusframework.driver.type.geometric.*
@@ -8,7 +9,9 @@ import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.math.BigDecimal
+import java.time.Duration
 import java.util.*
 import kotlin.uuid.Uuid
 
@@ -172,6 +175,29 @@ class CodecTest : AbstractIntegrationTest() {
         }
 
         session.close()
+    }
+
+    @Test
+    fun `a BigDecimal at the edge of numeric round-trips, and one past it is refused before it is sent`() {
+        openSession().use { session ->
+            fun roundTrip(value: BigDecimal) =
+                session.createNativeQuery("SELECT $1 as res").fetchField<BigDecimal>(value)
+
+            val widest = BigDecimal("9".repeat(131_072) + "." + "9".repeat(16_383))
+            val stored = session.createNativeQuery("SELECT $1::text").fetchField<String>(widest)
+            assertEquals(widest.toPlainString(), stored)
+            assertEquals(widest, roundTrip(widest))
+
+            for (past in listOf("1E+131072", "1E-16384", "999999.99E-262144", "0E-16384")) {
+                val ex = assertThrows<CodecException>(past) { roundTrip(BigDecimal(past)) }
+                assertEquals(CodecAction.ENCODING, ex.action, past)
+            }
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                assertThrows<CodecException> { roundTrip(BigDecimal("1E+200000000")) }
+            }
+
+            assertEquals(1, session.createNativeQuery("SELECT 1").fetchField<Int>())
+        }
     }
 
     @Test

@@ -53,12 +53,13 @@ class MessageLengthTest {
 
     @Test
     fun `a message shorter than its length word breaks the stream once AuthenticationOk came`() {
-        // Taken in, a DataRow of -4 bytes would be the previous row read again from the shared buffer.
-        val outOfStep = byteArrayOf('D'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
+        // Taken in, the parameter name would be copied with a negative length: an ArrayIndexOutOfBoundsException,
+        // with the stream left as if nothing had happened.
+        val outOfStep = byteArrayOf('S'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
         login(loggedIn + outOfStep) { stream, _ ->
             val details = breaks(stream)
 
-            assertTrue(details.contains("'D' message declaring 2 bytes, fewer than its own length word"), details)
+            assertTrue(details.contains("'S' message declaring 2 bytes, fewer than its own length word"), details)
         }
     }
 
