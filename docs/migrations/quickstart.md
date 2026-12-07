@@ -85,6 +85,21 @@ info.forEach { logger.info { "$it" } }
 `CHANGED` to be looked at, where `migrate()` would stop. It is what to put behind a health check or a
 `--dry-run` flag.
 
+`validate()` gives the same list, and throws first wherever `migrate()` would refuse:
+
+```kotlin
+val pending = OctaviusMigrator(dataSource, config).validate().filter { it.status == MigrationStatus.PENDING }
+check(pending.isEmpty()) { "The database is behind this build: $pending" }
+```
+
+It applies nothing and creates nothing, so it runs as a role granted only `SELECT` on the history table and
+`USAGE` on its schema. That suits an application whose own role has no DDL rights, checking at startup a schema
+that a pipeline migrates with a role of its own. A `PENDING` migration is not refused, since applying it is what the
+next run is for; a caller that must have none looks for them, as above.
+
+Unlike `info()`, it waits for a run in progress to finish, where `info()` shows the migration that run is on as
+`INCOMPLETE`.
+
 ## On a session you already hold
 
 ```kotlin

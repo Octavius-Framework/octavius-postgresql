@@ -69,6 +69,9 @@ in both without either database refusing the other's. See
 **Everything that refuses does so before a single migration runs**, so a run that stops on validation has left
 the database untouched.
 
+`validate()` refuses on the same rows and stops there, applying nothing — see
+[Ask before doing](quickstart.md#ask-before-doing).
+
 ## When a migration fails
 
 **In a transaction — the default.** The migration's work and the row recording it are in one transaction, so a

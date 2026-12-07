@@ -36,6 +36,17 @@
   `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
   `keepalive = null` turns the check off.
 
+### Migrations
+
+#### Added
+
+- `OctaviusMigrator.validate()` throws what `migrate()` would throw before applying a migration, applies nothing, and
+  otherwise returns the same list as `info()`. It creates nothing, so a role granted only `SELECT` on the history
+  table can run it: an application without DDL rights checking a schema someone else migrates, or a pipeline checking
+  a database before a deploy. A `PENDING` migration is not refused, and a caller that must have none filters the list
+  for them. It waits for the migration lock, because while a run is applying a migration outside a transaction, that
+  migration's row reads as half-applied.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project

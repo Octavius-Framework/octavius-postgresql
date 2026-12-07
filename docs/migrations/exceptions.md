@@ -31,6 +31,9 @@ discovery happens first: past that point, a migration that fails has migrations 
 [History and Validation](history-and-validation.md#what-each-migrations-situation-is-called), which says what
 each disagreement is called and what to do about it. Only `MIGRATION_FAILED` means a migration actually ran.
 
+`validate()` goes through the same stages and stops before applying, so it can raise every reason but
+`MIGRATION_FAILED`.
+
 ## What is not on it
 
 **No `sqlState`.** Most reasons are decided without the server. Where it did say something — a lock wait that ran

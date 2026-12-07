@@ -89,12 +89,12 @@ The second is written before the wait for the lock, so a run stuck on the lock h
 Waiting for the migration lock (1445965678, -1505473738), up to 30s
 ```
 
-## `info()` logs too
+## `info()` and `validate()` log too
 
-[`info()`](quickstart.md#ask-before-doing) takes no lock and writes nothing to the database, but it runs the
+[`info()` and `validate()`](quickstart.md#ask-before-doing) write nothing to the database, but they run the
 same discovery `migrate()` does, so **every call writes the `Found N migrations` line**, and the `debug` list
-under it. Called from a health check on a schedule, that is a line per poll. The scan's logger can be turned
-down on its own:
+under it. `validate()` also writes the `debug` line about waiting for the lock. Called from a health check on a
+schedule, that is a line per poll. The scan's logger can be turned down on its own:
 
 ```xml
 <logger name="io.github.octaviusframework.migrations.discovery.MigrationDiscovery" level="WARN"/>
@@ -189,7 +189,8 @@ migrations still says so:
 <logger name="io.github.octaviusframework.migrations" level="WARN"/>
 ```
 
-**A health check on `info()`**, without a line per poll — see [`info()` logs too](#info-logs-too):
+**A health check on `info()` or `validate()`**, without a line per poll — see
+[`info()` and `validate()` log too](#info-and-validate-log-too):
 
 ```xml
 <logger name="io.github.octaviusframework.migrations.discovery.MigrationDiscovery" level="WARN"/>

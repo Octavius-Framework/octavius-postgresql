@@ -14,6 +14,7 @@ package io.github.octaviusframework.migrations
 import io.github.octaviusframework.driver.jdbc.getOctaviusSession
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
+import io.github.octaviusframework.migrations.discovery.DiscoveredMigration
 import io.github.octaviusframework.migrations.discovery.MigrationDiscovery
 import io.github.octaviusframework.migrations.discovery.label
 import io.github.octaviusframework.migrations.execution.MigrationInfo
@@ -127,9 +128,33 @@ class OctaviusMigrator private constructor(
      * @return Every migration this application knows about and every one the database has run, merged.
      */
     fun info(): List<MigrationInfo> = withSession { session ->
+        merged(session, MigrationDiscovery.discover(config))
+    }
+
+    /**
+     * Refuses what [migrate] would refuse, and applies nothing.
+     *
+     * Creates nothing either, so a role that can read the history table is enough to run it. It waits for the
+     * migration lock: a run in progress has rows that look half-applied until it finishes.
+     *
+     * @return The same list as [info]. A [MigrationStatus.PENDING] migration is not refused, being what the next
+     * run is for; a caller that must have none looks for them here.
+     * @throws MigrationException for anything [migrate] would stop on before applying a migration.
+     */
+    fun validate(): List<MigrationInfo> = withSession { session ->
         val discovered = MigrationDiscovery.discover(config)
+
+        lock.withLock(session) {
+            val infos = merged(session, discovered)
+            MigrationValidation.refuse(infos, config.outOfOrder)
+            infos
+        }
+    }
+
+    /** What was found beside what has run, where a database with no history table has run nothing. */
+    private fun merged(session: OctaviusSession, discovered: List<DiscoveredMigration>): List<MigrationInfo> {
         val applied = if (history.exists(session)) history.readAll(session) else emptyList()
-        MigrationValidation.merge(discovered, applied, target)
+        return MigrationValidation.merge(discovered, applied, target)
     }
 
     private fun <T> withSession(block: (OctaviusSession) -> T): T {
