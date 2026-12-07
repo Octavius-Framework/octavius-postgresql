@@ -358,6 +358,33 @@ class OctaviusMigratorTest {
         assertEquals(1, info(config(dir)).count { it.version == null })
     }
 
+    @Test
+    fun `a renamed repeatable migration runs under its new name and the old one is walked past`(@TempDir dir: Path) {
+        val file = dir.resolve("R__view.sql")
+        file.writeText("CREATE OR REPLACE VIEW $schema.v AS SELECT 1 AS n;")
+        migrate(config(dir))
+
+        java.nio.file.Files.move(file, dir.resolve("R__01_view.sql"))
+
+        assertEquals(listOf("01 view"), migrate(config(dir)).applied.map { it.description })
+        assertEquals(
+            mapOf("01 view" to MigrationStatus.APPLIED, "view" to MigrationStatus.RETIRED),
+            info(config(dir)).associate { it.description to it.status }
+        )
+    }
+
+    @Test
+    fun `a repeatable migration left half-applied still stops the run once its file is gone`(@TempDir dir: Path) {
+        val file = dir.resolve("R__partly.sql")
+        file.writeText("-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM nope;")
+        assertThrows<MigrationException> { migrate(config(dir)) }
+
+        java.nio.file.Files.delete(file)
+
+        val e = assertThrows<MigrationException> { migrate(config(dir)) }
+        assertEquals(MigrationExceptionReason.HISTORY_INCOMPLETE, e.reason)
+    }
+
     // ---------------------------------------------------------------- baseline and target
 
     @Test

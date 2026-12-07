@@ -19,7 +19,7 @@ stopped at has happened yet:
 | Finding the migrations       | `INVALID_MIGRATION`   | One migration cannot be used: its name, its own `COMMIT`, an unknown directive, an unfilled placeholder, a missing constructor |
 | Finding the migrations       | `DUPLICATE_MIGRATION` | Two claim one identity: the same version, or the same script found twice                                                       |
 | Taking the lock              | `LOCK_NOT_ACQUIRED`   | The wait ran out — another migrator is still going                                                                             |
-| Reading the history          | `VALIDATION_FAILED`   | Disk and history disagree: one changed, one is gone, one arrived below what is applied                                         |
+| Reading the history          | `VALIDATION_FAILED`   | Disk and history disagree: one changed, a versioned one is gone, one arrived below what is applied                             |
 | Reading the history          | `HISTORY_INCOMPLETE`  | A previous run died inside a migration that had no transaction                                                                 |
 | Applying                     | `MIGRATION_FAILED`    | A migration ran and failed                                                                                                     |
 

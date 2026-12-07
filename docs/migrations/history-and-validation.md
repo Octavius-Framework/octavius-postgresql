@@ -59,7 +59,8 @@ in both without either database refusing the other's. See
 | `OUT_OF_ORDER`   | Not applied, and below a version that already is                  | refuses¹    |
 | `APPLIED`        | Applied, unchanged                                                | skips it    |
 | `CHANGED`        | Applied, and the file has changed since                           | refuses     |
-| `MISSING`        | The database ran it and there is no file or class for it any more | refuses     |
+| `MISSING`        | A versioned one ran, and no file or class has it any more         | refuses     |
+| `RETIRED`        | A repeatable one ran, and its file has been deleted or renamed    | skips it    |
 | `INCOMPLETE`     | A previous run died part-way through it                           | refuses     |
 | `BELOW_BASELINE` | At or below the version this database was adopted at              | skips it    |
 | `ABOVE_TARGET`   | Above `target`                                                    | skips it    |

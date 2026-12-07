@@ -59,8 +59,13 @@ internal object MigrationValidation {
                 script = row.script,
                 origin = null,
                 checksum = null,
-                status = if (row.state == MigrationState.SUCCESS) MigrationStatus.MISSING
-                else MigrationStatus.INCOMPLETE,
+                status = when {
+                    row.state != MigrationState.SUCCESS -> MigrationStatus.INCOMPLETE
+                    // A definition retired or renamed with its file. What it created goes with a versioned migration,
+                    // not with the file, and a fresh database built without it is built as intended.
+                    row.version == null -> MigrationStatus.RETIRED
+                    else -> MigrationStatus.MISSING
+                },
                 applied = row
             )
         }

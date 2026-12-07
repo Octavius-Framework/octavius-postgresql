@@ -56,6 +56,15 @@
   for them. It waits for the migration lock, because while a run is applying a migration outside a transaction, that
   migration's row reads as half-applied.
 
+#### Changed
+
+- **[BREAKING]** A repeatable migration whose file is gone no longer stops the run: its row stays in the history,
+  `info()` and `validate()` report it as `RETIRED`, and `migrate()` goes on. Deleting or renaming an `R__` file is how
+  a definition is retired or reordered, and each one took a history row deleted by hand in every database.
+  `MigrationStatus` gains `RETIRED`, so a `when` over it with no `else` needs a branch for it. A versioned migration
+  with no file is still `MISSING` and refused, and a repeatable one left `FAILED` or `RUNNING` still stops the run as
+  `INCOMPLETE`.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project

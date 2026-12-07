@@ -125,6 +125,11 @@ sets the order where one matters: `R__01_base_views` before `R__02_derived_views
 
 The history keeps one row per repeatable migration, updated in place rather than added to.
 
+Deleting or renaming one does not stop the run. Its row stays in the history and `info()` reports it as
+`RETIRED`, while a renamed file runs under its new name as a new migration. What the old one created stays in the
+database: a view goes with a versioned migration that drops it, not with the file. Only a versioned migration with
+no file is refused, a fresh database being built without it.
+
 ## Placeholders
 
 `MigratorConfig.placeholders` is a map, and `${name}` in a `.sql` file becomes what `name` maps to:
