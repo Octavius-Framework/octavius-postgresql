@@ -89,12 +89,17 @@ open class SimpleDataBenchmark {
 
     @Benchmark
     fun pgjdbc_simpleData(): Int {
-        var count = 0
+        // Kept in a list, as fetchObjects keeps its result. An object dropped inside the loop never escapes it, and
+        // the JIT is free not to allocate it at all.
+        val rows = mutableListOf<SimpleData>()
         pgStatement.executeQuery().use { rs ->
             while (rs.next()) {
-                val data = SimpleData(rs.getInt(1), rs.getString(2), rs.getBoolean(3), rs.getDouble(4))
-                count += data.i + (if(data.b) 1 else 0) + data.s.length + data.d.toInt()
+                rows.add(SimpleData(rs.getInt(1), rs.getString(2), rs.getBoolean(3), rs.getDouble(4)))
             }
+        }
+        var count = 0
+        for (data in rows) {
+            count += data.i + (if(data.b) 1 else 0) + data.s.length + data.d.toInt()
         }
         return count
     }
