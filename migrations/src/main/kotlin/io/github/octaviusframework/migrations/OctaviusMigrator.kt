@@ -97,6 +97,14 @@ class OctaviusMigrator private constructor(
             val infos = MigrationValidation.merge(discovered, history.readAll(session), target)
             MigrationValidation.refuse(infos, config.outOfOrder)
 
+            val newer = infos.filter { it.status == MigrationStatus.NEWER }
+            if (newer.isNotEmpty()) {
+                logger.warn {
+                    "The database has run ${newer.joinToString(", ") { it.label }}, newer than every migration " +
+                        "this application has - going past"
+                }
+            }
+
             val runnable = MigrationValidation.toRun(infos).map { it.script }.toSet()
             val toRun = discovered.filter { it.script in runnable }
 

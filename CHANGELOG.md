@@ -58,6 +58,13 @@
 
 #### Changed
 
+- **[BREAKING]** A versioned migration the database has run, with no file for it and a version above every one the
+  application has, is `NEWER` rather than `MISSING`, and `migrate()` goes past it with a warning instead of
+  refusing. A release rolled back after its successor migrated, or the old half of a blue/green deployment
+  restarting, starts where it stopped on `VALIDATION_FAILED`. `MigrationStatus` gains `NEWER`, so a `when` over it
+  with no `else` needs a branch for it. A versioned row missing below the newest version the application has is
+  refused as before, and so is every one where the application finds no versioned migration at all.
+
 - **[BREAKING]** A repeatable migration whose file is gone no longer stops the run: its row stays in the history,
   `info()` and `validate()` report it as `RETIRED`, and `migrate()` goes on. Deleting or renaming an `R__` file is how
   a definition is retired or reordered, and each one took a history row deleted by hand in every database.

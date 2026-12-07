@@ -61,6 +61,7 @@ in both without either database refusing the other's. See
 | `CHANGED`        | Applied, and the file has changed since                           | refuses     |
 | `MISSING`        | A versioned one ran, and no file or class has it any more         | refuses     |
 | `RETIRED`        | A repeatable one ran, and its file has been deleted or renamed    | skips it    |
+| `NEWER`          | A newer release ran it: above every version this application has  | skips it    |
 | `INCOMPLETE`     | A previous run died part-way through it                           | refuses     |
 | `BELOW_BASELINE` | At or below the version this database was adopted at              | skips it    |
 | `ABOVE_TARGET`   | Above `target`                                                    | skips it    |
@@ -127,6 +128,21 @@ MigratorConfig(sqlLocations = listOf("db/migration"), target = "12")
 **`outOfOrder`** applies a migration whose version is below one already applied — a branch merged after a
 release. Off by default: with it on, two databases can end up having run the same migrations in different
 orders.
+
+## An older release on a newer database
+
+A release rolled back after its successor migrated, or the old half of a blue/green deployment restarting, finds
+the successor's migrations in the history with no file for them. Those above every version it has are `NEWER`,
+and the run goes past them with a warning in the log: the schema is newer already, and refusing would not make it
+older.
+
+Whether the old code works on that schema is up to how those migrations were written. One that adds a nullable
+column or a table goes unnoticed; one that drops what the old code reads breaks it at its first query rather than
+at the migrator.
+
+A versioned row missing from below the newest version the application has is still `MISSING` and refused, and a
+newer migration left `FAILED` or `RUNNING` still stops the run as `INCOMPLETE`. An application that finds no
+versioned migration at all has nothing to measure the history against, so every versioned row it does not have is `MISSING`.
 
 ## Two instances starting together
 

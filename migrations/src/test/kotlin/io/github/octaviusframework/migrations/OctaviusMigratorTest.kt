@@ -256,6 +256,33 @@ class OctaviusMigratorTest {
     }
 
     @Test
+    fun `a release older than the database goes past what a newer one applied`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        val newer = dir.resolve("V2__second.sql")
+        newer.writeText(creates("second"))
+        migrate(config(dir))
+
+        // The release before, which never had V2, starting against the database its successor migrated
+        java.nio.file.Files.delete(newer)
+
+        assertTrue(migrate(config(dir)).isEmpty())
+        assertEquals(listOf(MigrationStatus.APPLIED, MigrationStatus.NEWER), info(config(dir)).map { it.status })
+    }
+
+    @Test
+    fun `a history with no versioned migration found to measure it against is missing, not newer`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        migrate(config(dir))
+
+        // A location holding the wrong files: nothing versioned, so no end of what the application has
+        java.nio.file.Files.delete(dir.resolve("V1__first.sql"))
+        dir.resolve("R__view.sql").writeText("CREATE OR REPLACE VIEW $schema.v AS SELECT 1 AS n;")
+
+        val e = assertThrows<MigrationException> { migrate(config(dir)) }
+        assertEquals(MigrationExceptionReason.VALIDATION_FAILED, e.reason)
+    }
+
+    @Test
     fun `a migration arriving below one already applied is refused`(@TempDir dir: Path) {
         dir.resolve("V2__second.sql").writeText(creates("second"))
         migrate(config(dir))

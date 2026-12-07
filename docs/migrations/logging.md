@@ -44,7 +44,7 @@ A run happens once, at startup, so the split is by how much of it you want narra
 | Level   | How much          | What you get                                                                                                   |
 |:--------|:------------------|:---------------------------------------------------------------------------------------------------------------|
 | `error` | Practically never | A history row that could not be closed off and stays `RUNNING`                                                 |
-| `warn`  | Practically never | Nothing found to run; a lock or a `lock_timeout` that could not be restored                                    |
+| `warn`  | Practically never | Nothing found to run; migrations from a newer release; a lock or `lock_timeout` not restored                   |
 | `info`  | A few lines a run | The run narrated: what was found, what is being applied, what it came to                                       |
 | `debug` | Two lines more    | Every migration found, by name and origin, and the wait for the lock                                           |
 | `trace` | Nothing           | The migrator writes none; the statements are the driver's — [see below](#following-a-run-into-the-drivers-log) |
@@ -114,6 +114,7 @@ What is logged is what the migrator handled itself and carried on from:
 | What happened                                             | Level   |
 |:----------------------------------------------------------|:--------|
 | Nothing was found to run                                  | `warn`  |
+| The database has run migrations from a newer release      | `warn`  |
 | A history row could not be closed off and stays `RUNNING` | `error` |
 | The migration lock could not be released                  | `warn`  |
 | `lock_timeout` could not be put back to what it was       | `warn`  |

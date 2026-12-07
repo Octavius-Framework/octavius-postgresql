@@ -34,6 +34,12 @@ enum class MigrationStatus {
      */
     RETIRED,
 
+    /**
+     * The database has run it, there is no file or class for it, and its version is above every one this application
+     * has: a newer release ran it. The run goes past it.
+     */
+    NEWER,
+
     /** A previous run died part-way through it, and the run refuses until somebody has looked. */
     INCOMPLETE,
 
