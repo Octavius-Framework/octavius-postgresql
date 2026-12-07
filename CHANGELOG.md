@@ -24,6 +24,10 @@
   `createNativeQuery("SELECT pg_notify($1, $2)").fetchField<Unit>(channel, payload)`, from any session and inside any
   transaction, like any other query. It changed nothing on the connection it ran on, unlike `listen` beside it.
 
+- `isValid()` checks the connection with a protocol `Sync` instead of an empty query. It runs no statement, so a pool
+  validating a connection no longer leaves lines in the server's log under `log_statement = 'all'` or
+  `log_min_duration_statement = 0`. On `trace` the probe shows as `> (sync)`.
+
 #### Fixed
 
 - `runListenerLoop` fails with `NetworkException(CONNECTION_TIMEOUT)` once the server stops answering, where a

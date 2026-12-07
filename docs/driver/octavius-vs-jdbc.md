@@ -22,7 +22,7 @@ The answer is connection pooling. Production JVM applications lean on mature poo
 
 That `Statement` comes with a hard edge worth knowing before you configure a pool: **neither `execute()` nor `executeUpdate()` accepts a statement that returns rows.** A `RowDescription` arriving on either path is an `InvalidOperationException(UNEXPECTED_RESULT)`, because with no `ResultSet` to hand back there is nowhere for those rows to go. So the reflex `connectionTestQuery = "SELECT 1"` does not merely fail to help — HikariCP runs it on the first connection it opens, and the pool never starts: `PoolInitializationException`, with `InvalidOperationException(UNEXPECTED_RESULT)` underneath.
 
-Leave the test query unset. HikariCP then validates through `isValid()`, which Octavius implements properly: it runs an empty query, returns no rows, and only ever tightens the connection's existing network timeout for the duration of the check. A pool that insists on a query string needs one that returns nothing — `SET`-style, not `SELECT`-style.
+Leave the test query unset. HikariCP then validates through `isValid()`, which Octavius implements properly: it round-trips a protocol `Sync`, which runs no statement, and only ever tightens the connection's existing network timeout for the duration of the check. A pool that insists on a query string needs one that returns nothing — `SET`-style, not `SELECT`-style.
 
 Once the connection has cleared the gate, though, you stop reaching for JDBC. Instead, pull the native `OctaviusSession` straight out of the `DataSource`:
 ```kotlin

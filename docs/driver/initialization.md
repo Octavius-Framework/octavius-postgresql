@@ -213,11 +213,11 @@ which every connection starts with. Ordinary queries leave nothing behind on the
 
 Three members on the session that are about the connection rather than about queries:
 
-| Member             | Does                                                                                                                                        |
-|:-------------------|:--------------------------------------------------------------------------------------------------------------------------------------------|
-| `isValid(timeout)` | Round-trips an empty query to prove the connection is alive. `timeout` is in seconds and only ever *tightens* the existing network timeout. |
-| `networkTimeout`   | Read timeout in milliseconds for this connection, readable and writable at any point. `socketTimeout` sets its initial value.               |
-| `abort()`          | Kills the connection outright, so a pool evicts it instead of reusing it.                                                                   |
+| Member             | Does                                                                                                                                                                     |
+|:-------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `isValid(timeout)` | Round-trips a protocol `Sync`, which runs no statement, to prove the connection is alive. `timeout` is in seconds and only ever *tightens* the existing network timeout. |
+| `networkTimeout`   | Read timeout in milliseconds for this connection, readable and writable at any point. `socketTimeout` sets its initial value.                                            |
+| `abort()`          | Kills the connection outright, so a pool evicts it instead of reusing it.                                                                                                |
 
 `isValid` is what HikariCP calls to validate a borrowed connection, and it waits behind a query running on another
 thread; see [Concurrency](concurrency.md#one-session-runs-one-statement-at-a-time). It answers `false` for a dead

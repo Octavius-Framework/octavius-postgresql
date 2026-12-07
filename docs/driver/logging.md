@@ -156,10 +156,11 @@ SELECT name FROM senators WHERE province = $1
 [PID: 41288] < 14 rows in 0.302ms
 ```
 
-`isValid()` probes a connection with an empty query, which is what a pool checking a connection out shows up as:
+`isValid()` probes a connection with a protocol `Sync`, which runs no statement; a pool checking a connection out
+shows up as one, and so does the listener loop's keepalive:
 
 ```
-[PID: 41288] > (empty query)
+[PID: 41288] > (sync)
 [PID: 41288] < done in 0.505ms
 ```
 
