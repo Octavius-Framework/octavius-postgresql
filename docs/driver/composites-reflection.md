@@ -563,7 +563,8 @@ attributes are the table's columns.
 
 An anonymous record carries no attribute names on the wire. What it is for is the shape it *does* have: an **ad-hoc
 keyed structure**, assembled in SQL, with the fields taken as alternating key/value pairs — read as a `Map`, or as a
-data class whose properties the keys name.
+data class whose properties the keys name. The pairs are laid out as in `jsonb_build_object`, except that each value
+keeps its PostgreSQL type instead of becoming JSON.
 
 ```kotlin
 session.createNativeQuery("SELECT ROW('status', 'active', 'province', 7) AS r")
