@@ -1,5 +1,14 @@
 ## Version 2.16.0 (v2.16.0)
 
+### Project
+
+#### Added
+
+- `examples/console-app` runs its migrations from Gradle as well as at startup. `dbMigrate`, `dbInfo` and
+  `dbValidate` are `JavaExec` tasks starting a `main` of the application's own on its compiled classes, with the one
+  `MigratorConfig` startup uses, and CI runs `dbMigrate` and `dbValidate` after the smoke test. The recipe is in the
+  migrations [Quickstart](docs/migrations/quickstart.md#from-gradle).
+
 ### Driver
 
 #### Added

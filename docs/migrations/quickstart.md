@@ -177,6 +177,14 @@ then, and anything that queried on the way there queried the old schema.
 There is no starter and no auto-configuration to add; the driver's own is
 [Spring Integration](../driver/spring-integration.md), and this sits beside it rather than inside it.
 
+## From Gradle
+
+There is no plugin. A `JavaExec` task on the application's `runtimeClasspath` runs a `main` of the application's
+own, which builds its migrator from the `MigratorConfig` startup uses. A second copy written into the build could
+drift without a sound, a placeholder's value not being part of the checksum. `examples/console-app` does this in
+[`Migrations.kt`](../../examples/console-app/src/main/kotlin/com/roma/census/Migrations.kt), with `dbMigrate`,
+`dbInfo` and `dbValidate` in its [`build.gradle.kts`](../../examples/console-app/build.gradle.kts).
+
 ## Configuration reference
 
 `MigratorConfig` has a default for every field, so a config states only what differs from it. `baselineVersion`

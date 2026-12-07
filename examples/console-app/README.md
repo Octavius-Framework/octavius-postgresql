@@ -19,11 +19,20 @@ build/install/census/bin/census show 1
 
 What a command prints goes to stdout, and the libraries' log lines go to stderr.
 
+The migrations also run on their own, with nothing else of the application started, through `Migrations.main`:
+
+```shell
+./gradlew dbValidate   # fails on what migrate would refuse, applies nothing
+./gradlew dbMigrate
+./gradlew dbInfo
+```
+
 ## Where to look
 
 | File                                             | What it shows                                                                      |
 |--------------------------------------------------|------------------------------------------------------------------------------------|
 | `Main.kt`                                        | The pool, the client, and startup: migrate, reload the type catalogue, scan        |
+| `Migrations.kt`                                  | The migrator's config, read by startup and by the Gradle tasks that run it alone   |
 | `migrations/V1__Dynamic_dto.kt`                  | A migration written in Kotlin, creating the `dynamic_dto` type                     |
 | `resources/db/migration/V2__create_citizens.sql` | A migration in SQL, with the enum, the composite and the tables                    |
 | `Citizen.kt`                                     | An enum and a composite registered by annotation, and a row read into a data class |

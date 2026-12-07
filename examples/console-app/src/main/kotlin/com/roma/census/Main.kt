@@ -4,7 +4,6 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.client.scanner.registerAnnotatedTypes
-import io.github.octaviusframework.migrations.MigratorConfig
 import io.github.octaviusframework.migrations.OctaviusMigrator
 import javax.sql.DataSource
 import kotlin.system.exitProcess
@@ -34,14 +33,7 @@ fun main(args: Array<String>) {
         exitProcess(2)
     }
 
-    val config = HikariConfig().apply {
-        jdbcUrl = env("CENSUS_DATABASE_URL", "jdbc:octavius://localhost:5432/census")
-        username = env("CENSUS_DATABASE_USER", "postgres")
-        password = env("CENSUS_DATABASE_PASSWORD", "1234")
-        maximumPoolSize = 2
-    }
-
-    val status = HikariDataSource(config).use { dataSource ->
+    val status = censusDataSource().use { dataSource ->
         OctaviusClient.fromDataSource(dataSource).use { db ->
             prepare(dataSource, db)
             try {
@@ -56,12 +48,19 @@ fun main(args: Array<String>) {
     exitProcess(status)
 }
 
+/** The census database: `CENSUS_DATABASE_URL`, `CENSUS_DATABASE_USER` and `CENSUS_DATABASE_PASSWORD`. */
+fun censusDataSource(): HikariDataSource = HikariDataSource(
+    HikariConfig().apply {
+        jdbcUrl = env("CENSUS_DATABASE_URL", "jdbc:octavius://localhost:5432/census")
+        username = env("CENSUS_DATABASE_USER", "postgres")
+        password = env("CENSUS_DATABASE_PASSWORD", "1234")
+        maximumPoolSize = 2
+    }
+)
+
 /** Brings the schema up to date, then maps the classes in this package onto the types it now has. */
 private fun prepare(dataSource: DataSource, db: OctaviusClient) {
-    val migrated = OctaviusMigrator(
-        dataSource,
-        MigratorConfig(codePackages = listOf("com.roma.census.migrations"))
-    ).migrate()
+    val migrated = OctaviusMigrator(dataSource, Migrations.config).migrate()
 
     // The catalogue was read on the first connection, before the migrations created their types
     if (!migrated.isEmpty()) db.execute { reloadTypes() }

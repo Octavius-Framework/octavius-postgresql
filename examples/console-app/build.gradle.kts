@@ -28,6 +28,18 @@ application {
     mainClass.set("com.roma.census.MainKt")
 }
 
+// The migrations without the rest of the application. Each task runs Migrations.main on the compiled
+// application, so it reads the MigratorConfig startup reads, and finds the migrations written in Kotlin
+mapOf("dbMigrate" to "migrate", "dbInfo" to "info", "dbValidate" to "validate").forEach { (name, command) ->
+    tasks.register<JavaExec>(name) {
+        group = "database"
+        description = "Runs the migrator's $command against CENSUS_DATABASE_URL"
+        classpath = sourceSets.main.get().runtimeClasspath
+        mainClass.set("com.roma.census.Migrations")
+        args(command)
+    }
+}
+
 // The smoke test runs the installed application from its jars - see CensusTest for why
 tasks.test {
     useJUnitPlatform()
