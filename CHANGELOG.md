@@ -14,6 +14,24 @@
 - **[BREAKING]** `PgLsn` moves from `io.github.octaviusframework.driver.replication` to
   `io.github.octaviusframework.driver.type`, beside the other classes a codec reads into, so its import changes.
 
+- **[BREAKING]** `startPollingListenerLoop` is now `runListenerLoop`, named for running until it is cancelled rather
+  than starting something, and `startInterruptibleListenerLoop` is removed in its favour; where the connection was
+  meant to go with the loop, close the session after cancelling it. With the keepalive check below, the interruptible
+  loop woke up on its own too, and all it had left was stopping at once rather than at the next `pollTimeoutMs`, paid
+  for with the connection.
+
+- **[BREAKING]** `NotificationManager.notify` is removed; send a notification with
+  `createNativeQuery("SELECT pg_notify($1, $2)").fetchField<Unit>(channel, payload)`, from any session and inside any
+  transaction, like any other query. It changed nothing on the connection it ran on, unlike `listen` beside it.
+
+#### Fixed
+
+- `runListenerLoop` fails with `NetworkException(CONNECTION_TIMEOUT)` once the server stops answering, where a
+  connection that died without a word, dropped by a NAT or to a host gone without a reset, kept it reading for good,
+  `socketTimeout` or not. Every `keepalive`, 30 s by default, the loop sends a `Sync` and waits as long for the
+  `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
+  `keepalive = null` turns the check off.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project

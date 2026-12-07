@@ -225,8 +225,7 @@ connection rather than throwing, and throws only for misuse, such as being calle
 own connection.
 
 `abort()` does the work of `Connection.abort(executor)` without the exception that method throws to make a pool notice.
-Use it when a connection is in a state you would rather not pass on; the interruptible listener loop uses it on
-shutdown.
+Use it when a connection is in a state you would rather not pass on.
 
 ## What happens when a session opens
 

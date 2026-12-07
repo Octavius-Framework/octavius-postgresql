@@ -254,8 +254,8 @@ with the application's own `Json`, which is one line. See
 The terminal methods block the calling thread. No query anywhere in the API is `suspend`.
 
 The one place coroutines do appear is `LISTEN`/`NOTIFY`, and it is the exception that shows the rule:
-`NotificationManager` exposes its notifications as a `SharedFlow` and its listener loops as `suspend`
-functions, because waiting for something the server will send *whenever it likes* is the one thing here that
+`NotificationManager` exposes its notifications as a `SharedFlow` and its listener loop as a `suspend`
+function, because waiting for something the server will send *whenever it likes* is the one thing here that
 genuinely has nothing to occupy a thread with. A query does — it has a connection out on loan for its whole
 length.
 

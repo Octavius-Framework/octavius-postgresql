@@ -159,6 +159,18 @@ internal class QueryExecutor(
      */
     fun control(sql: String) = exchange { simpleQuery(sql, ignoreRows = false, beginFirst = false) }
 
+    /**
+     * Round-trips a `Sync`, which an idle server answers with `ReadyForQuery` alone, for a listener checking that the
+     * connection still answers. Runs no statement, so the statement log records none.
+     */
+    fun sync() = exchange {
+        stream.writeMessage(SyncMessage())
+        stream.flush()
+        while (stream.receiveMessage() !is ReadyForQueryMessage) {
+            // Nothing else answers a Sync; a notification on the way is taken by the read.
+        }
+    }
+
     /** The body of [execute] and [control], inside their exchange. */
     private fun simpleQuery(sql: String, ignoreRows: Boolean, beginFirst: Boolean) {
         val startedAt = traceStart(sql, emptyArray())

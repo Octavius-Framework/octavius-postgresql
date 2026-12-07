@@ -15,18 +15,18 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * A polling loop waits under a tick of its own, which notifications arriving meanwhile do not restart, and leaves the
+ * A listener loop waits under a tick of its own, which notifications arriving meanwhile do not restart, and leaves the
  * session's network timeout to whoever sets it.
  */
-class PollingLoopTimeoutTest : AbstractIntegrationTest() {
+class ListenerLoopTimeoutTest : AbstractIntegrationTest() {
 
     @Test
-    fun `a network timeout set while a polling loop runs is the one the session keeps`() = runBlocking {
+    fun `a network timeout set while a listener loop runs is the one the session keeps`() = runBlocking {
         val session = openSession()
         session.notifications.listen("watchtower")
         session.networkTimeout = 30_000
 
-        val loop = launch { session.notifications.startPollingListenerLoop(100) }
+        val loop = launch { session.notifications.runListenerLoop(100) }
         delay(300)
         assertEquals(30_000, session.networkTimeout, "the loop's tick is its own wait, not the session's timeout")
 
@@ -42,18 +42,19 @@ class PollingLoopTimeoutTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a polling loop ends at its next tick while notifications keep arriving faster than it ticks`() = runBlocking {
+    fun `a listener loop ends at its next tick while notifications keep arriving faster than it ticks`() = runBlocking {
         val listener = openSession()
         listener.notifications.listen("acta_diurna")
         val crier = openSession()
 
-        val loop = launch { listener.notifications.startPollingListenerLoop(500) }
+        val loop = launch { listener.notifications.runListenerLoop(500) }
         // A notification every 20 ms, so no 500 ms tick ever passes in silence; stops at the latest after 10 s.
         val crying = AtomicBoolean(true)
         val crierThread = thread {
             val until = System.nanoTime() + 10_000_000_000L
             while (crying.get() && System.nanoTime() < until) {
-                crier.notifications.notify("acta_diurna", "senatus consultum")
+                crier.createNativeQuery("SELECT pg_notify($1, $2)")
+                    .fetchField<Unit>("acta_diurna", "senatus consultum")
                 Thread.sleep(20)
             }
         }

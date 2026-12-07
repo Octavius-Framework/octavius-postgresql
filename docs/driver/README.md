@@ -25,7 +25,7 @@ Detailed documentation for Octavius Driver — a PostgreSQL driver for Kotlin th
 | [Spring Integration](spring-integration.md)         | `OctaviusTemplate`, autoconfiguration, `application.yml`, transaction manager, the driver's exceptions    |
 | [Concurrency and Virtual Threads](concurrency.md)   | What one session serializes, pinning, `OctaviusDispatchers`, the shared catalog, where the real limit is  |
 | [COPY Protocol](copy.md)                            | COPY IN and COPY OUT, data formats, operation lifecycle, cancelling, transactions                         |
-| [Listen & Notify](listen-notify.md)                 | Subscribing and emitting, when delivery actually happens, receiving as a flow, listener loops             |
+| [Listen & Notify](listen-notify.md)                 | Subscribing and emitting, when delivery actually happens, receiving as a flow, the listener loop          |
 | [Logical Replication](logical-replication.md)       | Slots, committed transactions as rows, unsent TOAST values, messages, acknowledging, a copy to start from |
 | [Large Objects](large-objects.md)                   | Creating, reading, seeking, resizing and deleting data beyond what `bytea` can hold                       |
 | [Performance](performance.md)                       | JMH benchmarks against `pgjdbc`, every figure reported with its confidence interval                       |
@@ -165,10 +165,10 @@ Detailed documentation for Octavius Driver — a PostgreSQL driver for Kotlin th
 - [Performance Notes](copy.md#performance-notes) — Where COPY wins against `UNNEST`
 
 ### Listen & Notify
-- [Subscribing and Emitting](listen-notify.md#subscribing-and-emitting) — `listen()` and `notify()`
+- [Subscribing and Emitting](listen-notify.md#subscribing-and-emitting) — `listen()` and `pg_notify`
 - [When a Notification Is Actually Delivered](listen-notify.md#when-a-notification-is-actually-delivered) — Commit boundaries
 - [Receiving Them](listen-notify.md#receiving-them) — The `SharedFlow`, and what triggers a read
-- [Listener Loops](listen-notify.md#listener-loops) — Polling and interruptible variants
+- [Listener Loop](listen-notify.md#listener-loop) — Reading an idle connection, and noticing when it dies
 - [Practical Rules](listen-notify.md#practical-rules) — A dedicated connection, and what is never replayed
 
 ### Logical Replication
