@@ -1,4 +1,4 @@
-package io.github.octaviusframework.driver.replication
+package io.github.octaviusframework.driver.type
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -10,11 +10,12 @@ import kotlin.test.assertTrue
 class PgLsnTest {
 
     @Test
-    fun `a position reads and writes as the server does`() {
+    fun `a position is written without leading zeros and read with or without them`() {
         assertEquals(0x16_B374D848L, PgLsn.parse("16/B374D848").value)
         assertEquals("16/B374D848", PgLsn(0x16_B374D848L).toString())
         assertEquals("0/1", PgLsn(1).toString())
         assertEquals(PgLsn(0xAB), PgLsn.parse("0/ab"))
+        assertEquals(PgLsn(0x153A2C8), PgLsn.parse("0/0153A2C8"))
     }
 
     @Test

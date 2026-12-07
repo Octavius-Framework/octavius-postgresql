@@ -2,11 +2,13 @@ package io.github.octaviusframework.driver.codec
 
 import io.github.octaviusframework.driver.exception.CodecAction
 import io.github.octaviusframework.driver.exception.CodecException
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.octaviusframework.driver.type.PgStandardType
 import io.github.octaviusframework.driver.type.geometric.*
 import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.assertTimeoutPreemptively
@@ -115,6 +117,16 @@ class CodecTest : AbstractIntegrationTest() {
         assertEquals(xmlVal, resXml)
 
         session.close()
+    }
+
+    @Test
+    fun `a pg_lsn reads and writes as a PgLsn`() {
+        openSession().use { session ->
+            assertEquals(PgLsn.parse("A/1"), session.createNativeQuery("SELECT 'A/1'::pg_lsn").fetchField<PgLsn>())
+
+            val high = PgLsn.parse("FFFFFFFF/1")
+            assertTrue(session.createNativeQuery("SELECT $1 = 'FFFFFFFF/1'::pg_lsn").fetchField<Boolean>(high))
+        }
     }
 
     @Test

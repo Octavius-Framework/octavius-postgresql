@@ -49,6 +49,7 @@ class CodecDictionary private constructor(
             register(OidCodec)
             register(NameCodec)
             register(CharCodec)
+            register(PgLsnCodec)
 
             // Number Types
             register(SmallIntCodec)

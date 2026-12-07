@@ -67,7 +67,7 @@ So the types a schema declares in plain SQL — `CREATE TYPE` `AS ENUM`, `AS (..
 
 A `PgType.Base` is a different story. Its binary layout is specific to that one type and can't be inferred from the catalog, so it needs a hand-written codec — and only the ones in [Basic codecs](#basic-codecs) have one. Everything else is discovered by the loader, appears in the `TypeDictionary`, and still has **no codec**. Notably absent among the built-ins:
 
-`money`, `timetz`, `tsvector`, `tsquery`, `jsonpath`, `pg_lsn`, `pg_snapshot`/`txid_snapshot`, `aclitem`, `tid`/`xid`/`cid`, the `reg*` types (`regclass`, `regproc`, ...), `int2vector`/`oidvector`.
+`money`, `timetz`, `tsvector`, `tsquery`, `jsonpath`, `pg_snapshot`/`txid_snapshot`, `aclitem`, `tid`/`xid`/`cid`, the `reg*` types (`regclass`, `regproc`, ...), `int2vector`/`oidvector`.
 
 The same goes for every base type created with `CREATE TYPE name (INPUT = ..., OUTPUT = ...)`, which in practice means every base type an extension brings: `citext`, `hstore`, `ltree`, `cube`, PostGIS's `geometry`, pgvector's `vector`.
 
@@ -265,34 +265,35 @@ They take effect from the next terminal, which is where the catalog for a run is
 
 The `io.github.octaviusframework.driver.codec` package ships the codecs translating between PostgreSQL and Kotlin types.
 
-| PostgreSQL Type                                             | Kotlin Type                                                               | Notes                                            |
-|:------------------------------------------------------------|:--------------------------------------------------------------------------|:-------------------------------------------------|
-| `int2`                                                      | `Short`                                                                   |                                                  |
-| `int4`                                                      | `Int`                                                                     |                                                  |
-| `int8`                                                      | `Long`                                                                    |                                                  |
-| `float4`                                                    | `Float`                                                                   |                                                  |
-| `float8`                                                    | `Double`                                                                  |                                                  |
-| `numeric`                                                   | `java.math.BigDecimal`                                                    |                                                  |
-| `text`, `varchar`, `unknown`, `bpchar` (`character`)        | `String`                                                                  |                                                  |
-| `json`, `jsonb`                                             | `String`                                                                  | Processed later by JSON converters               |
-| `timestamptz`                                               | `kotlin.time.Instant`                                                     | <sup>1</sup>                                     |
-| `timestamp`                                                 | `kotlinx.datetime.LocalDateTime`                                          | <sup>1</sup>                                     |
-| `date`                                                      | `kotlinx.datetime.LocalDate`                                              | <sup>1</sup>                                     |
-| `time`                                                      | `kotlinx.datetime.LocalTime`                                              |                                                  |
+| PostgreSQL Type                                             | Kotlin Type                                                               | Notes                                               |
+|:------------------------------------------------------------|:--------------------------------------------------------------------------|:----------------------------------------------------|
+| `int2`                                                      | `Short`                                                                   |                                                     |
+| `int4`                                                      | `Int`                                                                     |                                                     |
+| `int8`                                                      | `Long`                                                                    |                                                     |
+| `float4`                                                    | `Float`                                                                   |                                                     |
+| `float8`                                                    | `Double`                                                                  |                                                     |
+| `numeric`                                                   | `java.math.BigDecimal`                                                    |                                                     |
+| `text`, `varchar`, `unknown`, `bpchar` (`character`)        | `String`                                                                  |                                                     |
+| `json`, `jsonb`                                             | `String`                                                                  | Processed later by JSON converters                  |
+| `timestamptz`                                               | `kotlin.time.Instant`                                                     | <sup>1</sup>                                        |
+| `timestamp`                                                 | `kotlinx.datetime.LocalDateTime`                                          | <sup>1</sup>                                        |
+| `date`                                                      | `kotlinx.datetime.LocalDate`                                              | <sup>1</sup>                                        |
+| `time`                                                      | `kotlinx.datetime.LocalTime`                                              |                                                     |
 | `interval`                                                  | `PgInterval`                                                              | <sup>1</sup> Sealed — see [PgInterval](#pginterval) |
-| `bool`                                                      | `Boolean`                                                                 |                                                  |
-| `bytea`                                                     | `ByteArray`                                                               |                                                  |
-| `uuid`                                                      | `kotlin.uuid.Uuid`                                                        |                                                  |
-| `xml`                                                       | `String`                                                                  |                                                  |
-| `bit`, `varbit`                                             | `java.util.BitSet`                                                        |                                                  |
-| `inet`, `cidr`, `macaddr`, `macaddr8`                       | `String`                                                                  | String preserves original notation e.g., `/24`   |
-| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | `PgPoint`, `PgLine`, `PgLseg`, `PgBox`, `PgPath`, `PgPolygon`, `PgCircle` | Mapped to native driver geometric data classes   |
-| `void`                                                      | `Unit`                                                                    | Return type of void functions (e.g. `pg_notify`) |
-| `oid`, `name`, `"char"`                                     | `Int`, `String`, `String`                                                 | Internal PostgreSQL types                        |
-| `array`                                                     | `PgArray`                                                                 | Evaluated at runtime                             |
-| `composite`, `record`                                       | `PgComposite`, `PgRecord`                                                 | Evaluated at runtime                             |
-| `enum`                                                      | `String`                                                                  | Evaluated at runtime                             |
-| `domain`                                                    | *(Base type)*                                                             | Delegates to the codec of the underlying type    |
+| `bool`                                                      | `Boolean`                                                                 |                                                     |
+| `bytea`                                                     | `ByteArray`                                                               |                                                     |
+| `uuid`                                                      | `kotlin.uuid.Uuid`                                                        |                                                     |
+| `xml`                                                       | `String`                                                                  |                                                     |
+| `bit`, `varbit`                                             | `java.util.BitSet`                                                        |                                                     |
+| `inet`, `cidr`, `macaddr`, `macaddr8`                       | `String`                                                                  | String preserves original notation e.g., `/24`      |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | `PgPoint`, `PgLine`, `PgLseg`, `PgBox`, `PgPath`, `PgPolygon`, `PgCircle` | Mapped to native driver geometric data classes      |
+| `void`                                                      | `Unit`                                                                    | Return type of void functions (e.g. `pg_notify`)    |
+| `oid`, `name`, `"char"`                                     | `Int`, `String`, `String`                                                 | Internal PostgreSQL types                           |
+| `pg_lsn`                                                    | `PgLsn`                                                                   | Position in the write-ahead log                     |
+| `array`                                                     | `PgArray`                                                                 | Evaluated at runtime                                |
+| `composite`, `record`                                       | `PgComposite`, `PgRecord`                                                 | Evaluated at runtime                                |
+| `enum`                                                      | `String`                                                                  | Evaluated at runtime                                |
+| `domain`                                                    | *(Base type)*                                                             | Delegates to the codec of the underlying type       |
 
 All of these carry a fixed, hardcoded `oid`, so they work before the catalog is even loaded. The rows marked *"Evaluated at runtime"* are the dynamic codecs from [the catalog load](#codecs-are-synthesized-for-what-the-driver-has-never-seen) — those OIDs differ per database, so there is nothing to hardcode. Anything not on this list and not structural has no codec at all: see [Base types the driver does not implement](#base-types-the-driver-does-not-implement).
 
@@ -302,14 +303,14 @@ Several PostgreSQL types map onto the same Kotlin class — `text`, `varchar`, `
 
 The tie-break is `isDefaultForKotlinType`. Exactly one codec claims each Kotlin class, and it decides whenever the driver has no OID to work from:
 
-| Kotlin class                                                                             | Default PostgreSQL type                                                        | Also decoded by (not default)                                                                                          |
-|:-----------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------|
-| `String`                                                                                 | `text`                                                                         | `varchar`, `bpchar`, `unknown`, `json`, `jsonb`, `xml`, `inet`, `cidr`, `macaddr`, `macaddr8`, `name`, `"char"`, enums |
-| `Int`                                                                                    | `int4`                                                                         | `oid`                                                                                                                  |
-| `java.util.BitSet`                                                                       | `bit`                                                                          | `varbit`                                                                                                               |
-| `Short`, `Long`, `Float`, `Double`, `BigDecimal`, `Boolean`, `ByteArray`, `Uuid`, `Unit` | `int2`, `int8`, `float4`, `float8`, `numeric`, `bool`, `bytea`, `uuid`, `void` | —                                                                                                                      |
-| `Instant`, `LocalDateTime`, `LocalDate`, `LocalTime`, `PgInterval`                       | `timestamptz`, `timestamp`, `date`, `time`, `interval`                         | —                                                                                                                      |
-| `PgPoint`, `PgLine`, `PgLseg`, `PgBox`, `PgPath`, `PgPolygon`, `PgCircle`                | `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle`                    | —                                                                                                                      |
+| Kotlin class                                                                                      | Default PostgreSQL type                                                                  | Also decoded by (not default)                                                                                          |
+|:--------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------|
+| `String`                                                                                          | `text`                                                                                   | `varchar`, `bpchar`, `unknown`, `json`, `jsonb`, `xml`, `inet`, `cidr`, `macaddr`, `macaddr8`, `name`, `"char"`, enums |
+| `Int`                                                                                             | `int4`                                                                                   | `oid`                                                                                                                  |
+| `java.util.BitSet`                                                                                | `bit`                                                                                    | `varbit`                                                                                                               |
+| `Short`, `Long`, `Float`, `Double`, `BigDecimal`, `Boolean`, `ByteArray`, `Uuid`, `Unit`, `PgLsn` | `int2`, `int8`, `float4`, `float8`, `numeric`, `bool`, `bytea`, `uuid`, `void`, `pg_lsn` | —                                                                                                                      |
+| `Instant`, `LocalDateTime`, `LocalDate`, `LocalTime`, `PgInterval`                                | `timestamptz`, `timestamp`, `date`, `time`, `interval`                                   | —                                                                                                                      |
+| `PgPoint`, `PgLine`, `PgLseg`, `PgBox`, `PgPath`, `PgPolygon`, `PgCircle`                         | `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle`                              | —                                                                                                                      |
 
 This is the **common** path, not a rare fallback. The client decides every parameter's OID and declares it in `Parse`, and being binary in both directions it cannot leave the choice to the server: a binary representation belongs to one type, so the codec has to be picked before a single byte is written. pgjdbc's `stringtype=unspecified` defers that choice through the text format; here it is made per value instead. The one exception is a null with no type hint: it's declared as OID `0` and carries no bytes at all, so the server resolves it from context.
 

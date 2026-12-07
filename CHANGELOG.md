@@ -1,3 +1,19 @@
+## Version 2.16.0 (v2.16.0)
+
+### Driver
+
+#### Added
+
+- A `pg_lsn` column reads as a `PgLsn`, and a `PgLsn` parameter goes out as a `pg_lsn`. The position a stream
+  reports can be kept in a `pg_lsn` column and compared there in the order `PgLsn` uses, and `confirmed_flush_lsn` or
+  `pg_current_wal_lsn()` read back without a cast to `text`. The column failed with `TypeException(MISSING_CODEC)`
+  and the parameter with `MappingException(NO_CONVERTER_FOUND)`.
+
+#### Changed
+
+- **[BREAKING]** `PgLsn` moves from `io.github.octaviusframework.driver.replication` to
+  `io.github.octaviusframework.driver.type`, beside the other classes a codec reads into, so its import changes.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project

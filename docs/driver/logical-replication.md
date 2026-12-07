@@ -312,7 +312,7 @@ the block threw once the stream is closed. Trying again takes a new stream.
 when the stream closes. A process that dies in between gets the transactions it finished since the last status once
 more. A consumer that cannot apply a transaction twice stores the `commitLsn` of the last one it applied together with
 what it applied, and skips any transaction whose `commitLsn` is not past it, since commit positions grow in commit
-order. A `PgLsn` stores as its `value`, or as the `X/Y` text that `toString()` writes and `PgLsn.parse` reads.
+order. A `PgLsn` reads and writes as a `pg_lsn`, which orders positions as `PgLsn` does.
 
 `lastReceivedLsn` and `lastAcknowledgedLsn` on the stream say how far it has got.
 

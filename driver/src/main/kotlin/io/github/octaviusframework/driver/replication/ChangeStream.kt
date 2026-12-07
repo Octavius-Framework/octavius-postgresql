@@ -6,6 +6,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationExceptionRea
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.TypeException
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage

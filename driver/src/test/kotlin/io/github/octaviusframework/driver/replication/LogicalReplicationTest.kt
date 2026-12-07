@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.replication
 
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.properties.OctaviusProperties
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.AfterEach
@@ -122,10 +123,10 @@ class LogicalReplicationTest : AbstractIntegrationTest() {
 
         val confirmed = openSession().use { session ->
             session.createNativeQuery(
-                "SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = '$slot'"
-            ).fetchField<String>()
+                "SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name = '$slot'"
+            ).fetchField<PgLsn>()
         }
-        assertEquals(firstCommit, PgLsn.parse(confirmed))
+        assertEquals(firstCommit, confirmed)
 
         start().use { stream ->
             val (texts, _) = stream.nextTransaction()

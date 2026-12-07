@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.replication
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.type.PgLsn
 import kotlin.time.Instant
 
 /**

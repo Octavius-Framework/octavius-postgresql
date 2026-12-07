@@ -12,6 +12,7 @@ import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.jdbc.getOctaviusSession
 import io.github.octaviusframework.driver.properties.OctaviusProperties
 import io.github.octaviusframework.driver.registry.GlobalCatalogStore
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.octaviusframework.testsupport.TestDatabase
@@ -173,14 +174,12 @@ class PgOutputTest : AbstractIntegrationTest() {
     }
 
     private fun confirmedFlush(): PgLsn = openSession().use { session ->
-        PgLsn.parse(
-            session.createNativeQuery("SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = $1")
-                .fetchField<String>(slot)
-        )
+        session.createNativeQuery("SELECT confirmed_flush_lsn FROM pg_replication_slots WHERE slot_name = $1")
+            .fetchField<PgLsn>(slot)
     }
 
     private fun currentLsn(): PgLsn = openSession().use { session ->
-        PgLsn.parse(session.createNativeQuery("SELECT pg_current_wal_lsn()::text").fetchField<String>())
+        session.createNativeQuery("SELECT pg_current_wal_lsn()").fetchField<PgLsn>()
     }
 
     /** Whether [condition] comes to hold within [time]. */
