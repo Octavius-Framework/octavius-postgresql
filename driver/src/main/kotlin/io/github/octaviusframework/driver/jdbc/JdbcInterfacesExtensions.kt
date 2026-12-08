@@ -6,7 +6,6 @@ import io.github.octaviusframework.driver.exception.findOctaviusCause
 import io.github.octaviusframework.driver.initialization.OctaviusConnectionFactory
 import io.github.octaviusframework.driver.properties.OctaviusProperties
 import io.github.octaviusframework.driver.session.OctaviusSession
-import io.github.octaviusframework.driver.session.OctaviusSessionImpl
 import java.sql.Connection
 import java.sql.SQLTransientConnectionException
 import javax.sql.DataSource
@@ -39,7 +38,7 @@ fun getOctaviusSession(
     val mergedProps = OctaviusProperties.parse(url)
     mergedProps.merge(properties)
     val conn = OctaviusConnectionFactory.createConnection(mergedProps)
-    return OctaviusSessionImpl(conn)
+    return OctaviusSession(conn)
 }
 
 /** Opens a session on a new connection configured by [properties]. */
@@ -47,7 +46,7 @@ fun getOctaviusSession(
     properties: OctaviusProperties
 ): OctaviusSession {
     val conn = OctaviusConnectionFactory.createConnection(properties)
-    return OctaviusSessionImpl(conn)
+    return OctaviusSession(conn)
 }
 
 /** Opens a session on a new connection to [url] as [user]. */
@@ -59,7 +58,7 @@ fun getOctaviusSession(
     props.user = user
     props.password = password
     val conn = OctaviusConnectionFactory.createConnection(props)
-    return OctaviusSessionImpl(conn)
+    return OctaviusSession(conn)
 }
 
 // DataSource
@@ -80,7 +79,7 @@ inline fun <reified T> DataSource.unwrap(): T {
  * out or was closed. Where the pool restated a failure of the driver's own, that one is raised instead.
  */
 fun DataSource.getOctaviusSession(): OctaviusSession = obtainingSession(this) {
-    OctaviusSessionImpl(this.getConnection())
+    OctaviusSession(this.getConnection())
 }
 
 /**
@@ -89,7 +88,7 @@ fun DataSource.getOctaviusSession(): OctaviusSession = obtainingSession(this) {
  * @throws InitializationException as [getOctaviusSession] does.
  */
 fun DataSource.getOctaviusSession(username: String, password: String): OctaviusSession = obtainingSession(this) {
-    OctaviusSessionImpl(this.getConnection(username, password))
+    OctaviusSession(this.getConnection(username, password))
 }
 
 // Connection
@@ -104,7 +103,7 @@ fun DataSource.getOctaviusSession(username: String, password: String): OctaviusS
  * @throws InitializationException if a session could not be opened over this connection.
  */
 fun Connection.getOctaviusSession(ownsConnection: Boolean = true): OctaviusSession = obtainingSession(this) {
-    OctaviusSessionImpl(this, ownsConnection)
+    OctaviusSession(this, ownsConnection)
 }
 
 /** `unwrap(T::class.java)`. */

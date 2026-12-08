@@ -37,6 +37,14 @@
   validating a connection no longer leaves lines in the server's log under `log_statement = 'all'` or
   `log_min_duration_statement = 0`. On `trace` the probe shows as `> (sync)`.
 
+- **[BREAKING]** `OctaviusSession` is a class rather than an interface; `OctaviusSessionOperations`, the receiver of
+  `execute { }` and transaction blocks, stays one. Code that only calls a session compiles as before, a class
+  implementing `OctaviusSession` no longer does, and code compiled against an earlier version has to be compiled
+  again. Session close and abort log under `io.github.octaviusframework.driver.session.OctaviusSession`, where the
+  name was `…OctaviusSessionImpl`, so a level set for that logger needs the new name. The interface had one
+  implementation, which the driver itself cast to for what the interface hid, and nothing outside could implement
+  it: every query and manager a session hands out has an internal constructor.
+
 #### Fixed
 
 - `runListenerLoop` fails with `NetworkException(CONNECTION_TIMEOUT)` once the server stops answering, where a
@@ -57,6 +65,12 @@
   back on a returned `Failure` was `transactionResult`'s whole reason to exist. Outside one, `asResult()` was
   `dbResult` around a single call. A `Failure` a transaction's block returns no longer rolls it back; a block that
   must roll back on one calls `getOrThrow()` on it.
+
+- **[BREAKING]** `OctaviusClient` is a class rather than an interface, built by `fromDataSource` and
+  `fromSessionProvider` as before. Code that only calls a client compiles as before, a class implementing
+  `OctaviusClient` no longer does, and code compiled against an earlier version has to be compiled again. Nothing
+  outside could implement it, since the builders it hands out have internal constructors, and a client finding its
+  sessions somewhere else is still a `SessionProvider` passed to `fromSessionProvider`.
 
 ### Migrations
 

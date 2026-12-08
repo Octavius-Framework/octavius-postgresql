@@ -11,7 +11,6 @@ import io.github.octaviusframework.driver.registry.DatabaseKey
 import io.github.octaviusframework.driver.registry.GlobalCatalogStore
 import io.github.octaviusframework.driver.registry.TypeLookup
 import io.github.octaviusframework.driver.session.OctaviusSession
-import io.github.octaviusframework.driver.session.OctaviusSessionImpl
 import javax.sql.DataSource
 
 /** The cluster and database a session reaches, to hold against those of a replication connection. */
@@ -76,7 +75,7 @@ internal class StreamTypes private constructor(
         /** Through sessions of [dataSource], with its catalog, and which database that catalog is of. */
         fun pooled(dataSource: DataSource, lookupOrder: List<String>): Pair<StreamTypes, DatabaseIdentity> =
             dataSource.getOctaviusSession().use { session ->
-                val holder = (session as OctaviusSessionImpl).octaviusConnection.catalogHolder
+                val holder = session.octaviusConnection.catalogHolder
                 val row = session.createNativeQuery(
                     "SELECT system_identifier, current_database() FROM pg_catalog.pg_control_system()"
                 ).fetchRows().single()

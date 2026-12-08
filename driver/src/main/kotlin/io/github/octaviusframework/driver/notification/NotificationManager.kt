@@ -5,7 +5,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.identifier.quoteAsPgIdentifier
-import io.github.octaviusframework.driver.session.OctaviusSessionImpl
+import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.*
@@ -20,7 +20,7 @@ private val logger = KotlinLogging.logger {}
  * `LISTEN` on this session. Notifications arrive on [messages] while the connection is read: during any query, or in
  * [runListenerLoop].
  */
-class NotificationManager internal constructor(private val session: OctaviusSessionImpl) {
+class NotificationManager internal constructor(private val session: OctaviusSession) {
 
     private val connection get() = session.octaviusConnection
 

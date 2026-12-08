@@ -191,7 +191,7 @@ This is the part that surprises people, so it's worth stating bluntly:
 
 > **`typeManager` is created per session, but the catalog behind it is shared per database across the whole JVM.**
 
-`OctaviusSessionImpl` constructs a fresh `TypeManager` for each session, but hands it the `CatalogHolder` that `GlobalCatalogStore` keeps for that database. Nothing is copied. So:
+Every `OctaviusSession` constructs a fresh `TypeManager` of its own, but hands it the `CatalogHolder` that `GlobalCatalogStore` keeps for that database. Nothing is copied. So:
 
 * Registering an enum, composite, converter or codec through **one** session affects **every** session on that database — those already open, those still to be opened, and those borrowed from a different connection pool.
 * Closing the session that performed the registration changes nothing; the registration outlives it.

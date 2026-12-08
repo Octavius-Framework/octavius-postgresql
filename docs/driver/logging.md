@@ -54,7 +54,7 @@ their own.
 | `io.github.octaviusframework.driver.initialization.OctaviusConnectionFactory` | One line per physical connection opened                                                               |
 | `io.github.octaviusframework.driver.jdbc.OctaviusConnection`                  | Cancellation, abort, validation probes                                                                |
 | `io.github.octaviusframework.driver.transaction.TransactionControl`           | Transactions, savepoints, isolation and read only                                                     |
-| `io.github.octaviusframework.driver.session.OctaviusSessionImpl`              | Session close and abort, and a close that evicted its connection instead of returning it              |
+| `io.github.octaviusframework.driver.session.OctaviusSession`                  | Session close and abort, and a close that evicted its connection instead of returning it              |
 | `io.github.octaviusframework.driver.transaction.TransactionBlocks`            | Auto-commit left unrestored after a transaction scope committed                                       |
 | `io.github.octaviusframework.driver.execution.QueryExecutor`                  | Every statement and its duration                                                                      |
 | `io.github.octaviusframework.driver.registry.GlobalCatalogStore`              | The type catalog load, and every explicit reload of it                                                |

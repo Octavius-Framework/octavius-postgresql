@@ -20,6 +20,7 @@ import io.github.octaviusframework.client.query.UpdateQuery
 import io.github.octaviusframework.client.session.DefaultSessionProvider
 import io.github.octaviusframework.client.session.SessionProvider
 import io.github.octaviusframework.client.transaction.StepHandle
+import io.github.octaviusframework.client.transaction.TransactionDefinition
 import io.github.octaviusframework.client.transaction.TransactionPlan
 import io.github.octaviusframework.client.transaction.TransactionPlanResult
 import io.github.octaviusframework.client.transaction.TransactionPropagation
@@ -53,31 +54,36 @@ import kotlin.time.Duration
  * Failures are thrown. Where one should be a value, [dbResult] around a query, a transaction or anything else
  * returns it as one.
  */
-interface OctaviusClient : AutoCloseable {
+class OctaviusClient internal constructor(
+    private val provider: SessionProvider,
+    // What close() releases, or null where the client owns nothing.
+    private val onClose: (() -> Unit)? = null,
+    dynamicJson: Json = octaviusSnakeCaseJson
+) : AutoCloseable {
 
     /**
      * Runs [block] on a session: inside a [transaction] on this thread the transaction's, otherwise one borrowed
      * for this call, whose statements commit as they go.
      */
-    fun <T> execute(block: OctaviusSessionOperations.() -> T): T
+    fun <T> execute(block: OctaviusSessionOperations.() -> T): T = provider.execute(block)
 
     /** The `dynamic_dto` types this client knows. Nothing reaches the database until a type is registered. */
-    val dynamicTypes: DynamicTypes
+    val dynamicTypes: DynamicTypes = DynamicTypes(this, dynamicJson)
 
     /** SQL written by hand, with `@name` parameters. Every terminal call runs it, so calling two runs it twice. */
-    fun rawQuery(sql: String): RawQuery
+    fun rawQuery(sql: String): RawQuery = RawQuery(provider, sql)
 
     /** Starts a `SELECT` of [columns], each passed through as SQL: `"id"`, `"count(*) AS total"`. */
-    fun select(vararg columns: String): SelectQuery
+    fun select(vararg columns: String): SelectQuery = SelectQuery(provider, columns.joinToString(", "))
 
     /** Starts an `INSERT` into [table]. */
-    fun insertInto(table: String): InsertQuery
+    fun insertInto(table: String): InsertQuery = InsertQuery(provider, table)
 
     /** Starts an `UPDATE` of [table], which renders only with a `WHERE`. */
-    fun update(table: String): UpdateQuery
+    fun update(table: String): UpdateQuery = UpdateQuery(provider, table)
 
     /** Starts a `DELETE` from [table], which renders only with a `WHERE`. */
-    fun deleteFrom(table: String): DeleteQuery
+    fun deleteFrom(table: String): DeleteQuery = DeleteQuery(provider, table)
 
     /**
      * Runs [block] in a transaction, committing when it returns and rolling back when it throws. The receiver
@@ -101,7 +107,19 @@ interface OctaviusClient : AutoCloseable {
         transactionTimeout: Duration? = null,
         snapshot: String? = null,
         block: OctaviusClient.() -> T
-    ): T
+    ): T {
+        val definition = TransactionDefinition(
+            propagation = propagation,
+            isolation = isolation,
+            readOnly = readOnly,
+            statementTimeout = statementTimeout,
+            transactionTimeout = transactionTimeout,
+            snapshot = snapshot
+        )
+
+        // The block gets this client; its queries find the bound session through the provider.
+        return provider.transaction(definition) { block() }
+    }
 
     /**
      * Runs every step of [plan] in one transaction of this client, in order, and returns what each produced,
@@ -160,7 +178,9 @@ interface OctaviusClient : AutoCloseable {
     /**
      * Releases what this client holds. A data source it was given rather than built is not closed.
      */
-    override fun close()
+    override fun close() {
+        onClose?.invoke()
+    }
 
     companion object {
 
@@ -178,7 +198,7 @@ interface OctaviusClient : AutoCloseable {
             dynamicJson: Json = octaviusSnakeCaseJson
         ): OctaviusClient {
             val provider = DefaultSessionProvider(dataSource)
-            return OctaviusClientImpl(
+            return OctaviusClient(
                 provider,
                 onClose = {
                     provider.close()
@@ -199,7 +219,7 @@ interface OctaviusClient : AutoCloseable {
             provider: SessionProvider,
             ownsProvider: Boolean = true,
             dynamicJson: Json = octaviusSnakeCaseJson
-        ): OctaviusClient = OctaviusClientImpl(
+        ): OctaviusClient = OctaviusClient(
             provider,
             onClose = if (ownsProvider) ({ provider.close() }) else null,
             dynamicJson = dynamicJson
