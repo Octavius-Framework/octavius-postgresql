@@ -50,8 +50,7 @@ the rows hold several — and writes without being wrapped in anything.
 
 **A result style, opt-in.** Queries throw, the way the driver throws — which is what keeps them usable from a
 `try`/`catch` and from a Spring `@Transactional` without either knowing this module exists. Where a failure
-should be a value instead, there is a door for each width: `asResult()` for one query, `transactionResult` for
-a transaction, `dbResult { }` for anything else.
+should be a value instead, `dbResult { }` around a query, a transaction or anything else returns it as one.
 
 ## What it does not add
 

@@ -210,23 +210,22 @@ inside a transaction until it is rolled back, so `TransactionStateException(IN_F
 only where an earlier failure was turned into a value and the work carried on regardless — the combination two
 sections down. Throwing it is the loudest way of saying so, and the failure worth reading is the earlier one.
 
-## Three Doors, Three Widths
+## Where the Boundary Goes
 
 ```kotlin
 // One query
 val senators: DataResult<List<Senator>> =
-    db.select("id", "cognomen").from("senate").asResult().fetchObjects<Senator>()
+    dbResult { db.select("id", "cognomen").from("senate").fetchObjects<Senator>() }
 
-// Anything wider that is not a transaction
+// A stretch of code
 val report: DataResult<Report> = dbResult { buildReport() }
 
 // A transaction
-val outcome: DataResult<Int> = db.transactionResult { … }
+val outcome: DataResult<Int> = dbResult { db.transaction { … } }
 ```
 
-`asResult()` switches one query to result-returning terminals, which is worth it once a builder has put four
-calls in front of the terminal and wrapping the chain would mean indenting all of it. It is the same boundary,
-only a different shape at the call site.
+`dbResult` is the whole of the result style. Around one query, a stretch of code or a whole transaction, it is
+the same boundary with the same split.
 
 `DataResult` carries the driver's own `OctaviusException` rather than a parallel hierarchy, so a
 `ConstraintViolationException` caught here is the one the driver raised, constraint name and query context
@@ -254,17 +253,18 @@ otherwise, but the failure surfaces at the end of the block rather than where it
 rather than as itself. One the server never saw — a `Failure` the block made itself and carried on past — dooms
 nothing, and there the business stands: the transaction commits over it.
 
-`transactionResult` is what closes that gap, and it is why the two are not left to composition:
+The boundary belongs around the transaction. There the failure is still a throw while the transaction is open,
+so the transaction rolls back on it, and what comes out as the value is the failure itself rather than a refused
+commit:
 
 ```kotlin
-val outcome = db.transactionResult {
-    val id = insertInto("edicts").values(listOf("title")).returning("id")
-        .asResult().fetchFieldStrict<Int>("title" to title)
-    id.map { … }
+val outcome = dbResult {
+    db.transaction {
+        insertInto("edicts").values(listOf("title")).returning("id")
+            .fetchFieldStrict<Int>("title" to title)
+    }
 }
 ```
-
-A returned `Failure` rolls the transaction back and comes out as the value it already was; a `Success` commits.
 
 ## `SessionProvider`
 
@@ -325,8 +325,7 @@ class SpringSessionProvider(
 and isolation maps straight across because `TransactionIsolationLevel.jdbcValue` *is* Spring's `ISOLATION_*`
 constant. Failures need nothing either: the template and the transaction manager hand on the driver's own
 exceptions, which is what the client tells a failure it returns from one it throws by — see
-[Thrown or Returned](#thrown-or-returned) — so `asResult()`, `dbResult`, `transactionResult` and plans behave under
-Spring as they do without it. What is not delegation is the timeouts and the snapshot: Spring has one timeout where
+[Thrown or Returned](#thrown-or-returned) — so `dbResult` and plans behave under Spring as they do without it. What is not delegation is the timeouts and the snapshot: Spring has one timeout where
 the client has two, and `OctaviusJdbcTransactionManager` sends Spring's as whichever of the two settings its
 `timeoutScope` names — so the client's pair, which a Spring definition has no room for, are yours to issue as
 `SET LOCAL`s. A Spring definition has no room for a snapshot either, so it goes with them as `SET TRANSACTION

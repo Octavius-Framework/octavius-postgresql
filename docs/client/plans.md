@@ -328,7 +328,7 @@ insertInto("audit").values(listOf("summary"))
 **A transformation is the one place a plan runs code you wrote.** Anything it throws arrives as a
 `MappingException` naming the step, the parameter and which `map` of the chain it was, with what was actually
 thrown as its cause — a bare `NumberFormatException` out of `map { it.toInt() }` would otherwise travel as
-itself, past `dbResult` and `transactionResult`, which catch `OctaviusException` and nothing else:
+itself, past `dbResult`, which catches `OctaviusException` and nothing else:
 
 ```
 Details: Step 1 of the plan, parameter 'amount': map #2 over step 0.map(#1) threw

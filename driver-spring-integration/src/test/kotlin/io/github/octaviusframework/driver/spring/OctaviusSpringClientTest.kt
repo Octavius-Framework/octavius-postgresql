@@ -33,7 +33,7 @@ private const val DATASOURCE_DRIVER = "spring.datasource.driver-class-name=io.gi
 
 /**
  * The client over [SpringSessionProvider]: its queries and transactions run in the ones Spring manages, and
- * `asResult()`, `dbResult`, `transactionResult` and plans behave as they do without Spring.
+ * `dbResult` and plans behave as they do without Spring.
  */
 @ImportAutoConfiguration(OctaviusSpringAutoConfiguration::class, DataSourceAutoConfiguration::class)
 @SpringBootTest(
@@ -126,11 +126,13 @@ class OctaviusSpringClientTest {
     }
 
     @Test
-    fun `transactionResult rolls back over a returned failure and hands it back`() {
-        val result = db.transactionResult {
-            val insert = rawQuery("INSERT INTO spring_client (name) VALUES (@name)")
-            insert.asResult().executeUpdate("name" to "first")
-            insert.asResult().executeUpdate("name" to "first")
+    fun `dbResult around a transaction returns the failure that rolled it back`() {
+        val result = dbResult {
+            db.transaction {
+                val insert = rawQuery("INSERT INTO spring_client (name) VALUES (@name)")
+                insert.executeUpdate("name" to "first")
+                insert.executeUpdate("name" to "first")
+            }
         }
 
         val failure = assertInstanceOf<DataResult.Failure>(result)

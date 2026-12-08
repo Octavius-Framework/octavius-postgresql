@@ -45,6 +45,19 @@
   `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
   `keepalive = null` turns the check off.
 
+### Client
+
+#### Changed
+
+- **[BREAKING]** `RunnableQuery.asResult()` and `OctaviusClient.transactionResult` are removed, and `dbResult { }`
+  is the result style at every width: `dbResult { query.fetchObjects<T>() }` for one query, and
+  `dbResult { db.transaction { … } }` for a transaction, which rolls back on the failure and returns it as
+  `transactionResult` did when its block threw. Inside a transaction, a failure the server raised has already doomed
+  it, so a `Failure` from `asResult()` there could only be handed back out, which a throw already does, and rolling
+  back on a returned `Failure` was `transactionResult`'s whole reason to exist. Outside one, `asResult()` was
+  `dbResult` around a single call. A `Failure` a transaction's block returns no longer rolls it back; a block that
+  must roll back on one calls `getOrThrow()` on it.
+
 ### Migrations
 
 #### Added

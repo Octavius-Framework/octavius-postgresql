@@ -1,15 +1,12 @@
 package io.github.octaviusframework.client.query
 
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
-import io.github.octaviusframework.client.DataResult
-import io.github.octaviusframework.client.getOrNull
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -557,19 +554,5 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
             .groupBy("province")
 
         assertEquals(3L, provinces.toCountQuery().fetchFieldStrict<Long>())
-    }
-
-    @Test
-    fun `a builder reaches the result style like any other query`() {
-        db.insertInto("builder_legions").values(listOf("name", "strength"))
-            .executeUpdate("name" to "IX Hispana", "strength" to 4800)
-
-        val clash = db.insertInto("builder_legions")
-            .values(listOf("name", "strength"))
-            .asResult()
-            .executeUpdate("name" to "IX Hispana", "strength" to 1)
-
-        assertTrue(clash is DataResult.Failure)
-        assertNull(clash.getOrNull())
     }
 }

@@ -65,7 +65,7 @@ see [What a Scan Logs](scanner.md#what-a-scan-logs).
 - [Propagation](transactions-failures.md#propagation) — `REQUIRED`, `REQUIRES_NEW`, `NESTED`
 - [Isolation, Read-Only, Timeouts and a Snapshot](transactions-failures.md#isolation-read-only-timeouts-and-a-snapshot) — What applies where, and why
 - [Thrown or Returned](transactions-failures.md#thrown-or-returned) — The split, and that it reads only the exception's type
-- [Three Doors, Three Widths](transactions-failures.md#three-doors-three-widths) — `asResult`, `dbResult`, `transactionResult`
+- [Where the Boundary Goes](transactions-failures.md#where-the-boundary-goes) — `dbResult` around a query, a block or a transaction
 - [The Combination That Misleads](transactions-failures.md#the-combination-that-misleads) — `dbResult` inside a plain `transaction`
 - [`SessionProvider`](transactions-failures.md#sessionprovider) — The seam, and Spring in under thirty lines
 

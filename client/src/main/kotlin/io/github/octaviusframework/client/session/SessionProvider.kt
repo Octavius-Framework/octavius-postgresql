@@ -22,9 +22,8 @@ interface SessionProvider : AutoCloseable {
      * [execute] from this thread while [block] runs lands on the transaction's session; work handed to another
      * thread does not.
      *
-     * A failure turned into a value inside [block] is not a throw, so the transaction commits over it;
-     * [transactionResult][io.github.octaviusframework.client.OctaviusClient.transactionResult] turns a returned
-     * failure back into one.
+     * A failure turned into a value inside [block] is not a throw, so nothing rolls the transaction back for it;
+     * [dbResult][io.github.octaviusframework.client.dbResult] goes around the transaction instead.
      */
     fun <T> transaction(definition: TransactionDefinition, block: () -> T): T
 

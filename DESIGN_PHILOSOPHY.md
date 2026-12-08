@@ -297,8 +297,8 @@ decide that question differently.
 
 ## Why exceptions, and `DataResult` when you ask for it
 
-Failures throw. `DataResult<T>` exists, is a sealed `Success`/`Failure`, and is opt-in — `asResult()` on a
-builder, or a `dbResult { }` block around a stretch of code.
+Failures throw. `DataResult<T>` exists, is a sealed `Success`/`Failure`, and is opt-in — a `dbResult { }` block
+around whatever the failure should be a value of: one query, a stretch of code, a whole transaction.
 
 The previous generation had this the other way round: every operation returned a `DataResult`. The case for that
 is real: the signature is honest, and failure is handled at the call site. What it costs is that *every* call is a

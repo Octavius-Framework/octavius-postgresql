@@ -11,8 +11,8 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
  * A query that can be run: the base of every builder and of [RawQuery], carrying the terminal methods.
  *
  * The terminals are the driver's, with the same names and meanings, and find their session when they run -
- * inside a transaction, the transaction's. They throw as the driver throws; [asResult] switches to terminals
- * that return a value.
+ * inside a transaction, the transaction's. They throw as the driver throws, and
+ * [dbResult][io.github.octaviusframework.client.dbResult] around one returns the failure as a value instead.
  *
  * Parameters are `@name` only and are supplied at the terminal. Positional `$1` placeholders are reached through
  * `db.execute { createNativeQuery(…) }`.
@@ -77,13 +77,6 @@ abstract class RunnableQuery<T : RunnableQuery<T>> internal constructor(
      * cached: a builder walks its clauses again on every call.
      */
     fun toSql(): String = querySql()
-
-    /**
-     * This query with terminals that return a [DataResult][io.github.octaviusframework.client.DataResult] instead
-     * of throwing, on the boundary [dbResult][io.github.octaviusframework.client.dbResult] applies - a
-     * `fetch*Strict` that found no row still throws.
-     */
-    fun asResult(): ResultQuery = ResultQuery(this)
 
     // --- Rows -------------------------------------------------------------------------------------
 

@@ -50,9 +50,8 @@ import kotlin.time.Duration
  * Either way the session joins the transaction running on this thread, if there is one, so the same repository
  * function works standalone and inside a larger transaction.
  *
- * Failures are thrown. Where one should be a value,
- * [asResult][io.github.octaviusframework.client.query.RunnableQuery.asResult] covers one query, [transactionResult]
- * a transaction, and [dbResult] anything else.
+ * Failures are thrown. Where one should be a value, [dbResult] around a query, a transaction or anything else
+ * returns it as one.
  */
 interface OctaviusClient : AutoCloseable {
 
@@ -103,52 +102,6 @@ interface OctaviusClient : AutoCloseable {
         snapshot: String? = null,
         block: OctaviusClient.() -> T
     ): T
-
-    /**
-     * [transaction] for the result style. A plain [transaction] rolls back only on a throw, so a failure turned
-     * into a value inside it is committed over; here a returned [DataResult.Failure] rolls back.
-     *
-     * ```kotlin
-     * val created = db.transactionResult {
-     *     val id = rawQuery("INSERT INTO citizens (name) VALUES (@n) RETURNING id")
-     *         .asResult().fetchFieldStrict<Int>("n" to name)
-     *         .getOrElse { return@transactionResult it }
-     *
-     *     rawQuery("INSERT INTO citizen_profiles (citizen_id, bio) VALUES (@id, @bio)")
-     *         .asResult().executeUpdate("id" to id, "bio" to bio)
-     *         .map { id }
-     * }
-     * ```
-     *
-     * - [DataResult.Success] commits and is returned.
-     * - [DataResult.Failure] rolls back and is returned.
-     * - A throw rolls back. What [dbResult] would return comes back as a [DataResult.Failure]; the rest - an
-     *   exception from your own code, a caller bug - keeps going up.
-     *
-     * Everything else is as on [transaction].
-     */
-    fun <T> transactionResult(
-        propagation: TransactionPropagation = TransactionPropagation.REQUIRED,
-        isolation: TransactionIsolationLevel? = null,
-        readOnly: Boolean = false,
-        statementTimeout: Duration? = null,
-        transactionTimeout: Duration? = null,
-        snapshot: String? = null,
-        block: OctaviusClient.() -> DataResult<T>
-    ): DataResult<T> = try {
-        transaction(propagation, isolation, readOnly, statementTimeout, transactionTimeout, snapshot) {
-            when (val result = block()) {
-                is DataResult.Success -> result
-                // Thrown so the transaction rolls back; caught below and handed back as it was.
-                is DataResult.Failure -> throw RollbackSignal(result)
-            }
-        }
-    } catch (signal: RollbackSignal) {
-        signal.failure
-    } catch (e: OctaviusException) {
-        // A commit that failed, a session that could not be obtained, or a terminal the block let throw.
-        if (isCallerBug(e)) throw e else DataResult.Failure(e)
-    }
 
     /**
      * Runs every step of [plan] in one transaction of this client, in order, and returns what each produced,

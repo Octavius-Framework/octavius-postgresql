@@ -5,10 +5,8 @@ import io.github.octaviusframework.driver.exception.OctaviusException
 /**
  * The outcome of a database operation: a value, or the failure that replaced it.
  *
- * The result style - [dbResult], [transactionResult][OctaviusClient.transactionResult] and
- * [asResult][io.github.octaviusframework.client.query.RunnableQuery.asResult] - returns one for the failures the
- * database reports: a violated constraint, a deadlock, a routine's `RAISE EXCEPTION`, a timeout. A failure that
- * means the calling code is wrong is thrown instead.
+ * [dbResult] returns one for the failures the database reports: a violated constraint, a deadlock, a routine's
+ * `RAISE EXCEPTION`, a timeout. A failure that means the calling code is wrong is thrown instead.
  *
  * @param T The type of the value carried on success.
  */
@@ -56,7 +54,7 @@ fun <T> DataResult<T>.getOrThrow(): T = when (this) {
  * it is, for an early exit:
  *
  * ```kotlin
- * val id = insertCitizen().getOrElse { return@transactionResult it }
+ * val id = dbResult { insertCitizen() }.getOrElse { return it }
  * ```
  */
 inline fun <R, T : R> DataResult<T>.getOrElse(onFailure: (DataResult.Failure) -> R): R = when (this) {
