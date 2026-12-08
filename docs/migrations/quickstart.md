@@ -44,7 +44,8 @@ logger.info { "Octavius: $report" }
 ```
 
 That is the whole entry point. It borrows one session, takes the migration lock, creates its history table if
-this database has never seen it, applies what is missing, and gives the session back.
+this database has never seen it, applies what is missing, has the driver read its type catalogue again if it
+applied anything, and gives the session back.
 
 The report is worth logging either way: `MigrationReport(nothing to do, 3ms)` is an answer too.
 
@@ -121,36 +122,27 @@ Nothing else. No types, no functions, no triggers.
 ## A migration that creates a type
 
 The driver reads a database's type catalogue **once**, when the first connection to it is opened, and DDL that
-runs afterwards is invisible to it until it is told. For most applications that is a footnote. Here it is not:
-running DDL after the pool is up is the whole job. `CREATE TYPE ... AS ENUM`, `CREATE TYPE ... AS (...)` and —
-because a table has a row type — a plain `CREATE TABLE` all leave the catalogue a version behind.
+runs afterwards is invisible to it until the catalogue is read again. `CREATE TYPE ... AS ENUM`,
+`CREATE TYPE ... AS (...)` and — because a table has a row type — a plain `CREATE TABLE` all leave it a version
+behind.
 
-So a run is followed by one call:
+So a run that applied anything ends with
+[`reloadTypes()`](../driver/type-system.md#keeping-the-catalog-fresh--reloadtypes) on its own session, and
+`migrate()` returns with the catalogue current. There is one catalogue per database, not one per session or per
+pool, so the next query maps the types the migrations created whichever pool in the process it runs on.
 
-```kotlin
-val report = OctaviusMigrator(dataSource).migrate()
-dataSource.getOctaviusSession().use { it.reloadTypes() }
-```
+That holds inside the process that ran the migrations. A run from [Gradle](#from-gradle) or a pipeline re-reads
+the catalogue of its own process, and an application that was already up when the schema changed under it calls
+`reloadTypes()` itself.
 
-[`reloadTypes()`](../driver/type-system.md#keeping-the-catalog-fresh--reloadtypes) refreshes the registry for
-the **whole database** rather than for the session that called it, so one call covers every pool in the
-process. It also wants to be made while nothing else is querying — which is exactly where this one is, at
-startup, before the application has served anything.
+### Where the scan goes in a startup sequence
 
-Without it, the first query against a type the migration just created fails to map, and the
-`TypeException(TYPE_NOT_FOUND)` it raises
-[says nothing about migrations](../driver/exceptions.md#14-typeexception) — it is a question about a registry,
-asked hours after the answer was decided.
-
-### Where it goes in a startup sequence
-
-An application that also registers annotated types has three things to do and one order that makes them read
+An application that also registers annotated types has two things to do and one order that makes them read
 correctly:
 
 ```kotlin
-OctaviusMigrator(dataSource).migrate()                   // 1. the schema, types included
-dataSource.getOctaviusSession().use { it.reloadTypes() } // 2. the catalogue catches up
-db.registerAnnotatedTypes("com.roma.domain")             // 3. mappings, against types that now exist
+OctaviusMigrator(dataSource).migrate()       // 1. the schema, types included, and the catalogue read again
+db.registerAnnotatedTypes("com.roma.domain") // 2. mappings, against types that now exist
 ```
 
 Scanning first also works — [registration is not checked against the
@@ -166,7 +158,6 @@ One bean, and whatever needs the schema depends on it:
 @Bean
 fun migrations(dataSource: DataSource): MigrationReport =
     OctaviusMigrator(dataSource).migrate()
-        .also { dataSource.getOctaviusSession().use { session -> session.reloadTypes() } }
 ```
 
 Returning the report rather than `Unit` is what gives the ordering a handle: a bean that must not start against

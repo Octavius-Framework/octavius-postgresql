@@ -99,6 +99,16 @@
   with no file is still `MISSING` and refused, and a repeatable one left `FAILED` or `RUNNING` still stops the run as
   `INCOMPLETE`.
 
+- `migrate()` has the driver read its type catalog again after a run that applied anything, so a type the
+  migrations created maps on the next query, on any session in the process. The catalog is read when the first
+  connection opens, which is before the migrations run, so a column of an enum or composite they created failed with
+  `TypeException(TYPE_NOT_FOUND)` until a `reloadTypes()` the Quickstart told every caller to add after the run. One
+  left there still works and reads the catalog once more. A run with nothing to apply reads nothing again, and a run
+  in another process, from Gradle or a pipeline, reloads that process's catalog rather than the application's. A
+  logical replication stream in the same process reads with the new catalog from its next change on, so a migration
+  changing the shape of a type it publishes runs once the stream has read every row written before it, as
+  [Logical Replication](docs/driver/logical-replication.md#changing-a-type-while-a-stream-runs) describes.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project

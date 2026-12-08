@@ -150,8 +150,10 @@ fun registerOctaviusTypes(template: OctaviusTemplate) = CommandLineRunner {
 Registering per request is not only wasted work: a converter registered again is added again, and the lists grow
 without bound; see [Scope: a session handle over global state](type-system.md#scope-a-session-handle-over-global-state).
 
-If the application creates types at runtime, in a schema bootstrap or a migration, call `reloadTypes()` in a block once
-the DDL has run, so the catalog knows them before the first query needs them.
+If the application creates types at runtime, in a schema bootstrap say, call `reloadTypes()` in a block once the DDL
+has run, so the catalog knows them before the first query needs them.
+[`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) does that itself after a run that
+applied anything.
 
 ## Transaction management
 

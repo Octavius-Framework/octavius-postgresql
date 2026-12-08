@@ -79,7 +79,7 @@ Detailed documentation for Octavius Driver — a PostgreSQL driver for Kotlin th
 
 ### Type System
 - [Where Types Come From](type-system.md#where-types-come-from) — The catalog is read from your database, not hardcoded
-- [Keeping the Catalog Fresh](type-system.md#keeping-the-catalog-fresh--reloadtypes) — `reloadTypes()` after a migration
+- [Keeping the Catalog Fresh](type-system.md#keeping-the-catalog-fresh--reloadtypes) — `reloadTypes()` after DDL at runtime
 - [2-Layer Architecture](type-system.md#2-layer-architecture) — Codecs on the wire, converters on the objects
 - [How a Value Actually Travels](type-system.md#how-a-value-actually-travels) — Both directions, end to end
 - [`TypeManager`](type-system.md#typemanager--the-entry-point) — The entry point, and what it exposes

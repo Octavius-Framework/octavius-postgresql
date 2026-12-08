@@ -76,6 +76,9 @@ class OctaviusMigrator private constructor(
      * Refuses before touching anything where the migrations and the history disagree - see
      * [MigrationStatus] for what each disagreement is called and [MigrationException] for what is raised.
      *
+     * A run that applied anything ends with `reloadTypes()`, so a type the migrations created maps from the next
+     * query on, whichever session runs it.
+     *
      * @return What was applied, read back from the history table. Empty where the database was already up
      * to date.
      * @throws MigrationException for anything that stops the run.
@@ -84,7 +87,7 @@ class OctaviusMigrator private constructor(
         val startedAt = System.nanoTime()
         val discovered = MigrationDiscovery.discover(config)
 
-        lock.withLock(session) {
+        val report = lock.withLock(session) {
             // Asked before the bootstrap, because "this database has no history table" is what makes it a
             // database that can still be adopted at a baseline.
             val fresh = !history.exists(session)
@@ -124,6 +127,10 @@ class OctaviusMigrator private constructor(
             logger.info { "Octavius applied ${applied.size} migrations in ${report.durationMs}ms" }
             report
         }
+
+        // The catalog was read when the first connection opened, before these migrations created their types.
+        if (!report.isEmpty()) session.reloadTypes()
+        report
     }
 
     /**

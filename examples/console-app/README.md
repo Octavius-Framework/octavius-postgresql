@@ -31,7 +31,7 @@ The migrations also run on their own, with nothing else of the application start
 
 | File                                             | What it shows                                                                      |
 |--------------------------------------------------|------------------------------------------------------------------------------------|
-| `Main.kt`                                        | The pool, the client, and startup: migrate, reload the type catalogue, scan        |
+| `Main.kt`                                        | The pool, the client, and startup: migrate, then scan                              |
 | `Migrations.kt`                                  | The migrator's config, read by startup and by the Gradle tasks that run it alone   |
 | `migrations/V1__Dynamic_dto.kt`                  | A migration written in Kotlin, creating the `dynamic_dto` type                     |
 | `resources/db/migration/V2__create_citizens.sql` | A migration in SQL, with the enum, the composite and the tables                    |

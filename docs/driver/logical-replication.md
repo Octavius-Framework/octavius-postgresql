@@ -293,7 +293,10 @@ Wrong names come silently where the neighbouring attributes have one type, and w
 not. A rename needs nothing more. Any other change, made while the stream runs, takes one of two ways:
 
 * **A pause in writes.** Stop writing to the type's tables, let the stream read everything written, change the type
-  and call `reloadTypes()`, then write again. The stream then never meets a row of the other shape.
+  and call `reloadTypes()`, then write again. The stream then never meets a row of the other shape. A change made by
+  [`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) in the stream's own process is
+  followed by the reload at once, so there the stream has to have read everything before the migration runs, not
+  after it.
 * **A new type.** Move the column to one, `ALTER TABLE census ALTER COLUMN tributum TYPE tributum_v2 USING …`, and each
   shape has a type of its own: a row written before comes under the old type, by its names, and one written after
   under the new one, which ends the stream with `TYPE_NOT_FOUND` until `reloadTypes()` reads it, as any new type does.

@@ -63,6 +63,13 @@ A migration is named as the history files it — `1 create castra`, or `R rebuil
 one — and followed by where it was found. The `Applying` line is written before the migration runs, so a run
 that dies part-way names the migration it died in.
 
+After the last line, a run that applied anything has the driver read its type catalogue again, and the driver
+[says so at `info`](../driver/logging.md#info-is-the-catalog) under a logger of its own:
+
+```
+ROME rebuilt for localhost:5432/curia - 423 types re-read in 31ms
+```
+
 Two more appear only in their own circumstances:
 
 ```

@@ -60,10 +60,7 @@ fun censusDataSource(): HikariDataSource = HikariDataSource(
 
 /** Brings the schema up to date, then maps the classes in this package onto the types it now has. */
 private fun prepare(dataSource: DataSource, db: OctaviusClient) {
-    val migrated = OctaviusMigrator(dataSource, Migrations.config).migrate()
-
-    // The catalogue was read on the first connection, before the migrations created their types
-    if (!migrated.isEmpty()) db.execute { reloadTypes() }
+    OctaviusMigrator(dataSource, Migrations.config).migrate()
 
     val found = db.registerAnnotatedTypes("com.roma.census")
     check(found.unresolved.isEmpty()) { "No type in the database for ${found.unresolved}" }
