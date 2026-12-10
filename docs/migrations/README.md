@@ -1,6 +1,6 @@
 # Octavius Migrations Documentation
 
-*Rome dated itself by its consuls. The Fasti were the list of them, year by year, kept as one continuous roll —
+*Rome dated itself by its consuls. The Fasti were the list of them, year by year, kept as one continuous roll,
 and the list was appended to, never rewritten. A year already on it was a year that had happened, whatever
 anyone later wished had been done differently.*
 
@@ -24,7 +24,7 @@ required nor consulted.
 
 `migrate()` borrows one session and holds it throughout:
 
-1. **Finds the migrations** — the `.sql` files in the configured locations and the classes in the configured
+1. **Finds the migrations**, the `.sql` files in the configured locations and the classes in the configured
    packages. This happens before the lock, and touches nothing but the classpath and the disk.
 2. **Takes the migration lock**, waiting if another instance is already running.
 3. **Creates the history table** if this database has never seen one.

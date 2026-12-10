@@ -1,7 +1,7 @@
 # Performance
 
 *The aediles kept the official weights in the temple and checked the market's scales against them. A pan that sat a
-grain low was not yet fraud — the scales themselves were not that fine, and everyone in the market knew it. Every figure
+grain low was not yet fraud: the scales themselves were not that fine, and everyone in the market knew it. Every figure
 below is reported with its tolerance for the same reason, and where two drivers sit closer together than that tolerance,
 this page says so instead of declaring a winner.*
 
@@ -33,11 +33,11 @@ Run them with `./gradlew :benchmarks:jmh`, or one class with `-Pjmh="InsertBench
 
 Operations per millisecond, higher is better; allocation per operation from JMH's `gc` profiler.
 
-| Benchmark              | Octavius      | pgjdbc        | Verdict                     | Allocated, Octavius / pgjdbc |
-|:-----------------------|:--------------|:--------------|:----------------------------|:-----------------------------|
-| Mapped to objects      | 0.218 ± 0.010 | 0.219 ± 0.006 | Tie — the intervals overlap | 2.57 / 2.33 MB               |
-| Raw values, no mapping | 0.228 ± 0.007 | 0.219 ± 0.004 | Tie — the intervals overlap | 2.08 / 2.33 MB               |
-| Arrays                 | 0.114 ± 0.007 | 0.101 ± 0.004 | Octavius ~13% ahead         | 11.44 / 8.52 MB              |
+| Benchmark              | Octavius      | pgjdbc        | Verdict                    | Allocated, Octavius / pgjdbc |
+|:-----------------------|:--------------|:--------------|:---------------------------|:-----------------------------|
+| Mapped to objects      | 0.218 ± 0.010 | 0.219 ± 0.006 | Tie: the intervals overlap | 2.57 / 2.33 MB               |
+| Raw values, no mapping | 0.228 ± 0.007 | 0.219 ± 0.004 | Tie: the intervals overlap | 2.08 / 2.33 MB               |
+| Arrays                 | 0.114 ± 0.007 | 0.101 ± 0.004 | Octavius ~13% ahead        | 11.44 / 8.52 MB              |
 
 The two drivers spread the same work differently, so these are each driver's own way of reading rather than one
 operation timed twice. By default `pgjdbc` keeps the whole result as the bytes the server sent and decodes a column when
@@ -82,8 +82,8 @@ Milliseconds per 10 000 rows in one transaction, lower is better.
 |:------------------------|:-------------|:-------------|:-----------------------------|
 | Single inserts          | 294.4 ± 17.2 | 232.9 ± 13.2 | 4.59 / 2.54 MB               |
 | `UNNEST` bulk insert    | 7.63 ± 0.59  | 5.84 ± 0.19  | 0.93 / 0.80 MB               |
-| JDBC batching           | n/a          | 24.10 ± 0.37 | — / 2.94 MB                  |
-| JDBC batching + rewrite | n/a          | 13.81 ± 0.48 | — / 2.48 MB                  |
+| JDBC batching           | n/a          | 24.10 ± 0.37 | n/a / 2.94 MB                |
+| JDBC batching + rewrite | n/a          | 13.81 ± 0.48 | n/a / 2.48 MB                |
 
 **Strategy dominates the driver.** `UNNEST` is about 40× faster than inserting row at a time, in either driver.
 Octavius's `UNNEST` is **1.8× faster** than pgjdbc's `reWriteBatchedInserts=true` and **3.2× faster** than plain JDBC

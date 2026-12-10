@@ -1,7 +1,7 @@
 # Quickstart
 
 *On the march a legionary carried the lot: stakes, tools, rations, roped to a pole over his shoulder. Inside
-the camp he set it down, because the camp already had them. Same soldier, same work — what changed was how
+the camp he set it down, because the camp already had them. Same soldier, same work. What changed was how
 much of it he had to have on him.*
 
 > **Note:** the client is a layer over the [driver](../driver/README.md), not a replacement for it. If you have
@@ -19,7 +19,7 @@ dependencies {
 }
 ```
 
-The driver arrives with it as an `api` dependency — there is no second coordinate to add and no version to keep
+The driver arrives with it as an `api` dependency, so there is no second coordinate to add and no version to keep
 in step. Everything the driver brings with it comes too: `kotlinx-datetime`, `kotlinx-serialization-json`,
 `kotlinx-coroutines-core`, and the `pg-model` module.
 
@@ -48,7 +48,7 @@ from the pool and gives it straight back.
 `ownsDataSource` is `false` by default, so `db.close()` closes what the client built and leaves your pool
 alone. Pass `true` only where the client is the only thing using it.
 
-Running under a framework that owns its own transactions — Spring, most often — means giving the client a
+Running under a framework that owns its own transactions (Spring, most often) means giving the client a
 `SessionProvider` that finds the session where that framework put it, through
 `OctaviusClient.fromSessionProvider`. See
 [`SessionProvider`](transactions-failures.md#sessionprovider), which is about thirty lines for Spring.
@@ -104,12 +104,12 @@ fun findSenators(provinceId: Int): List<Senator> =
 ```
 
 Called on its own, that function borrows a session and gives it back. Called from inside `db.transaction { }`
-on the same thread, it joins that transaction, commits with it and rolls back with it — without a parameter
+on the same thread, it joins that transaction, commits with it and rolls back with it, without a parameter
 saying so and without knowing which it is. That is the question the driver leaves open, being
 session-per-connection, and the one the client answers.
 
-Where the work is not a query at all — a [`COPY`](../driver/copy.md), or several statements that must share a
-session — `db.execute { }` hands over the driver's own session operations and gets out of the way:
+Where the work is not a query at all (a [`COPY`](../driver/copy.md), or several statements that must share a
+session), `db.execute { }` hands over the driver's own session operations and gets out of the way:
 
 ```kotlin
 db.execute {
@@ -120,16 +120,16 @@ db.execute {
 **The session lives for the block and no longer**, which decides what belongs here and what does not:
 
 * **[Large objects](../driver/large-objects.md) want `db.transaction { }` instead.** A descriptor is only valid
-  inside the transaction that opened it — PostgreSQL's rule, not the driver's — and under `execute` each
+  inside the transaction that opened it (PostgreSQL's rule, not the driver's), and under `execute` each
   statement commits on its own, so the descriptor is dead by the first write.
 * **A [listener](../driver/listen-notify.md) wants the driver directly.** A subscription lives on the
-  connection, and a session issues `UNLISTEN *` on its way back to the pool — so a `LISTEN` registered inside
+  connection, and a session issues `UNLISTEN *` on its way back to the pool, so a `LISTEN` registered inside
   `execute { }` is gone at the closing brace, with nothing said about it. Something that listens holds its
   connection for as long as it listens, which is a session you keep rather than one the client lends you for a
   block.
 
 ## Next
 
-- [Queries](queries.md) — the builders, and what they do and do not touch
-- [Transactions and Failures](transactions-failures.md) — propagation, timeouts, and when a failure is a value
-- [`dynamic_dto`](dynamic-dto.md) — one column holding several unrelated shapes
+- [Queries](queries.md): the builders, and what they do and do not touch
+- [Transactions and Failures](transactions-failures.md): propagation, timeouts, and when a failure is a value
+- [`dynamic_dto`](dynamic-dto.md): one column holding several unrelated shapes

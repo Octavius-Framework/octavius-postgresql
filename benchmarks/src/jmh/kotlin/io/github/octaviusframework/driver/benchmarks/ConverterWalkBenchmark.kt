@@ -60,14 +60,14 @@ private class DecliningViaClassifier : ResultConverter<Any, Any> {
  *
  * Every value the driver decodes is offered to the converters registered ahead of the built-in path, one at a
  * time, until one claims it. That walk is per value rather than per row or per query, so a composite of five
- * fields with a structure inside it pays for it seven times a row — which is why this benchmark reads one.
+ * fields with a structure inside it pays for it seven times a row, which is why this benchmark reads one.
  *
  * Two things are varied, and nothing else:
  *
- * - **`converters`** — how many declining converters sit in front. The slope across this is what one more
+ * - **`converters`**: how many declining converters sit in front. The slope across this is what one more
  *   registered converter costs, and it is the answer to whether adding a few hand-written ones slows down
  *   everything that does not use them.
- * - **`kind`** — whether each of them reads [KType.classifier] before declining. At the same count, the
+ * - **`kind`**: whether each of them reads [KType.classifier] before declining. At the same count, the
  *   distance between `cheap` and `classifier` is the price of that single property access, multiplied by the
  *   converters and by the values.
  *
@@ -78,7 +78,7 @@ private class DecliningViaClassifier : ResultConverter<Any, Any> {
  * ## What the answer is for
  *
  * `ResultConverter.canConvert` receives `sourceClass` already resolved but `expectedType` as a `KType`, so a
- * converter that needs the expected class resolves it itself — and every converter in the walk resolves it
+ * converter that needs the expected class resolves it itself, and every converter in the walk resolves it
  * again, for the same value. Whether that asymmetry is worth correcting in the signature depends on what one
  * such resolution costs and how many of them a real registry performs; this measures the first and lets the
  * second be counted.

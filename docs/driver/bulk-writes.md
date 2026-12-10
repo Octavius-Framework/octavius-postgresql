@@ -176,7 +176,7 @@ it is in memory twice: as your objects and in binary form. The buffer shrinks ba
 after a statement that pushed it past `maxParameterWriterCapacity`
 ([both configurable](initialization.md#network-and-limits)).
 
-Chunk at 10 000–50 000 rows. The cost per statement is spread thin long before that, and smaller chunks keep memory
+Chunk at 10 000-50 000 rows. The cost per statement is spread thin long before that, and smaller chunks keep memory
 and lock time predictable:
 
 ```kotlin
@@ -193,9 +193,9 @@ session.transaction.required {
 | Situation                                              | Reach for                                                            |
 |:-------------------------------------------------------|:---------------------------------------------------------------------|
 | Rows are objects in memory, tens to tens of thousands  | `UNNEST`                                                             |
-| You need `RETURNING`, `ON CONFLICT`, `UPDATE`/`DELETE` | `UNNEST` — `COPY` offers none of them                                |
-| Data is already a file or a stream                     | `COPY` — no reason to parse it into objects first                    |
-| Hundreds of thousands of rows and up, plain insert     | `COPY` — constant memory, and no array to build                      |
+| You need `RETURNING`, `ON CONFLICT`, `UPDATE`/`DELETE` | `UNNEST` (`COPY` offers none of them)                                |
+| Data is already a file or a stream                     | `COPY` (no reason to parse it into objects first)                    |
+| Hundreds of thousands of rows and up, plain insert     | `COPY` (constant memory, and no array to build)                      |
 | A full table reload                                    | `COPY` inside a transaction with the `TRUNCATE`, for `WITH (FREEZE)` |
 
 `UNNEST` builds the whole batch in memory; [`COPY`](copy.md) streams it.
@@ -207,4 +207,4 @@ session.transaction.required {
 * **Do not pair `RETURNING` rows with your input by position.** Use `WITH ORDINALITY` or return a key you sent.
 * **`= ANY($1)` is the `IN` clause.** A list is one parameter, never a placeholder per element.
 * **Scalar arrays are the cheapest form.** A `composite[]` allocates more for the same rows.
-* **Chunk.** 10 000–50 000 rows per statement.
+* **Chunk.** 10 000-50 000 rows per statement.

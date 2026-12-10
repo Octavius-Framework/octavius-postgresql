@@ -1,13 +1,13 @@
 # Queries
 
 *The praetor's edict published the formulae in advance: a fixed core naming the claim, and beside it the
-clauses a case might or might not need — an exceptio if the defendant had a defence, a replicatio if the
+clauses a case might or might not need: an exceptio if the defendant had a defence, a replicatio if the
 claimant had an answer to it. The parties did not compose the words. They settled which clauses applied, and
 the formula was assembled from that.*
 
 The builders here do the assembling. What goes in each clause is SQL, and it is passed through unread.
 
-> The terminal methods — `fetchRows`, `fetchObjects<T>`, `fetchField<T>`, `forEach*`, `executeUpdate` — are the
+> The terminal methods (`fetchRows`, `fetchObjects<T>`, `fetchField<T>`, `forEach*`, `executeUpdate`) are the
 > driver's own, under the driver's names, with the driver's meanings. This page does not describe them; see
 > [Executing Queries](../driver/queries.md) for the whole family, nullability, the strict variants and
 > streaming.
@@ -35,16 +35,16 @@ What the builder contributes is the mechanical part:
 - the clauses that disappear when they have nothing to say.
 
 [`toCountQuery()`](#a-query-is-a-value) goes one step past that. It turns a `select` into a count of the rows it
-matches on every page, and leaves out its ordering, its paging and its locking clause to do it — chosen by which
+matches on every page, and leaves out its ordering, its paging and its locking clause to do it, chosen by which
 clause each is, with what is written in them still unread.
 
-Every builder carries `with(name, query)` and `recursive()` for a `WITH` clause, so a CTE — recursive or not —
+Every builder carries `with(name, query)` and `recursive()` for a `WITH` clause, so a CTE, recursive or not,
 needs no raw SQL either.
 
 ### A name that comes from outside
 
 Passed through unread cuts both ways. A value belongs in an `@name` placeholder and is never part of the
-statement — that much the builders enforce, because `value(column)` and `setValue(column)` write the
+statement. That much the builders enforce, because `value(column)` and `setValue(column)` write the
 placeholder themselves. A **name** has nowhere else to go: `orderBy`, `from`, `insertInto(table)`, the columns
 handed to `select`, and the keys of `values(map)` and `setValues(map)` are all SQL text, and text that arrived
 in a request is SQL text like any other.
@@ -62,9 +62,9 @@ val ordering = when (sortParam) {
 db.select("*").from("senate").orderBy("$ordering ${if (descending) "DESC" else "ASC"}")
 ```
 
-A fixed `when` is the answer whenever the set of names is known, which it nearly always is — it also settles
-what happens to a name that is not in it. Where the name genuinely cannot be mapped onto one you wrote — a
-table per tenant, a column discovered from the catalog — `quoteAsPgIdentifier()` is the escape hatch, and it
+A fixed `when` is the answer whenever the set of names is known, which it nearly always is, and it also settles
+what happens to a name that is not in it. Where the name genuinely cannot be mapped onto one you wrote (a
+table per tenant, a column discovered from the catalog), `quoteAsPgIdentifier()` is the escape hatch, and it
 is the driver's own: see
 [Quoting a name that comes from outside](../driver/queries.md#quoting-a-name-that-comes-from-outside) for what
 it does and for the case-sensitivity it brings with it.
@@ -93,7 +93,7 @@ db.rawQuery("DELETE FROM staging_census").executeUpdate()
 ```
 
 The failure is an `InvalidOperationException` naming the table and pointing at `rawQuery`, and it is raised
-when the SQL is rendered — which is when a terminal runs, or when
+when the SQL is rendered, which is when a terminal runs, or when
 [a plan is validated](plans.md#checked-before-it-runs).
 
 Beyond `with` / `recursive`, which all four carry, each has the clauses its statement has:
@@ -105,7 +105,7 @@ Beyond `with` / `recursive`, which all four carry, each has the clauses its stat
 | `db.update(table)`     | `setValue`, `setValues`, `setExpression`, `setExpressions`, `from`, `where`, `returning`                                     |
 | `db.deleteFrom(table)` | `using`, `where`, `returning`                                                                                                |
 
-`fromSubquery(sql, alias)` parenthesises and aliases for you, which is all it does — `from("(…) AS t")` is the
+`fromSubquery(sql, alias)` parenthesises and aliases for you, which is all it does: `from("(…) AS t")` is the
 same statement. `using` is `DELETE`'s join clause, as `from` is `UPDATE`'s. `columns(…)` names the target
 columns of an `INSERT … SELECT` and goes with `fromSelect`, never with `values`: the `VALUES` forms declare
 their columns themselves, and an `INSERT` taking its rows from both is refused when it renders. `fromSelect`
@@ -128,7 +128,7 @@ db.update("edicts").setValues(row).where("id = @id").executeUpdate(row + ("id" t
 ```
 
 `RETURNING *` reads back into the same class, with the generated `id` and without any column the class does not
-declare. The keys are column names, so the map comes from a class and never from a request — see
+declare. The keys are column names, so the map comes from a class and never from a request; see
 [A name that comes from outside](#a-name-that-comes-from-outside).
 
 ## Clauses That Disappear
@@ -210,7 +210,7 @@ db.insertInto("edicts")
 
 `valueExpression(column, sql)` puts SQL on the right instead of a placeholder, and `valuesExpressions(map)`
 does several at once. `UPDATE` has the same pair under `setExpression` / `setExpressions`, and there it reaches
-the case a parameter cannot express at all — an expression may read the column it is assigning:
+the case a parameter cannot express at all: an expression may read the column it is assigning:
 
 ```kotlin
 db.update("legion_supplies")
@@ -225,7 +225,7 @@ the result back is two round trips and a lost update between them; there is no p
 old value, because the old value never left the server.
 
 Note what that example is not. The expression still carries `@taken`, so this is not "an expression *instead
-of* parameters" but an expression *around* them — the placeholders work inside it exactly as everywhere else,
+of* parameters" but an expression *around* them: the placeholders work inside it exactly as everywhere else,
 and every value in the statement is still bound. The rule that follows is
 [the one above](#a-name-that-comes-from-outside) and not a new one: an expression is SQL text, passed through
 unread, so nothing that arrived in a request belongs in the string. It belongs in an `@name` inside it.
@@ -244,17 +244,17 @@ db.insertInto("census")
     .executeUpdate("citizen_id" to id, "tribe" to tribe, "assessed_at" to assessedAt)
 ```
 
-Two decisions go in it. **What to conflict on** — `onColumns("citizen_id", …)` for a unique index over those
+Two decisions go in it. **What to conflict on**: `onColumns("citizen_id", …)` for a unique index over those
 columns, `onColumns("citizen_id", where = "revoked_at IS NULL")` for a partial one, or
-`onConstraint("census_citizen_uq")` for a named constraint. **What to do about it** — `doNothing()`, or
+`onConstraint("census_citizen_uq")` for a named constraint. **What to do about it**: `doNothing()`, or
 `doUpdate(…)`.
 
 The target is optional and the action is not: a clause saying what to conflict on and nothing about what to do
 is not a clause, and it is refused when the query renders. Whether you may leave the target out is
-PostgreSQL's rule rather than this builder's — it infers one for `DO NOTHING`, and requires one for
+PostgreSQL's rule rather than this builder's: it infers one for `DO NOTHING`, and requires one for
 `DO UPDATE`.
 
-`doUpdate` takes the `SET` body as it stands, as column-to-expression pairs, or as a map — the same assignment
+`doUpdate` takes the `SET` body as it stands, as column-to-expression pairs, or as a map, the same assignment
 three ways:
 
 ```kotlin
@@ -295,27 +295,27 @@ db.insertInto("census")
 
 `old` is the row as it stood before this statement, `new` the row as it stands after, and a bare column name is
 already `new`. A row that was *inserted* rather than updated has no old row at all, so every `old.` reference on
-it is `NULL` — which is how the statement tells you whether it created the row or overwrote one, the thing
-`ON CONFLICT` otherwise never says. It holds row by row where several rows go in at once — see
+it is `NULL`, which is how the statement tells you whether it created the row or overwrote one, the thing
+`ON CONFLICT` otherwise never says. It holds row by row where several rows go in at once; see
 [Bulk Writes](../driver/bulk-writes.md#upserts) for that shape.
 
 `returning` passes its list through unread like every other clause, so an expression with an alias sits there
 as readily as a column name.
 
-> **A `DO NOTHING` that conflicts returns no row**, whatever the `RETURNING` asks for — `old` included, there
+> **A `DO NOTHING` that conflicts returns no row**, whatever the `RETURNING` asks for, `old` included, there
 > being no row in the result to carry an `old` for. The row exists and the statement still hands back nothing,
 > because this statement did not write it.
 >
 > So `returning("id")` leaves the terminal with an empty result. `fetchFieldStrict<Int>()` raises
 > `InvalidOperationException(INCORRECT_RESULT_SIZE)`, and `fetchField<Int>()` raises
-> `MappingException(REQUIRED_ATTRIBUTE_MISSING)` — a non-nullable `T` counts no rows as a missing value.
+> `MappingException(REQUIRED_ATTRIBUTE_MISSING)`: a non-nullable `T` counts no rows as a missing value.
 > `fetchField<Int?>()` is the one that comes back rather than raising, but what it comes back with is `null`,
 > which says "nothing was inserted" and is not the id of the row that is sitting there. Reach for it when that
 > was the question; it is no use when the id was.
 >
-> **When you want the id either way, `doUpdate` is the answer** — an `UPDATE` happened, so `RETURNING` reports
+> **When you want the id either way, `doUpdate` is the answer**: an `UPDATE` happened, so `RETURNING` reports
 > it. Where there is nothing worth updating, the idiom is to assign a column to itself:
-> `doUpdate("citizen_id = excluded.citizen_id")`. That is a real write, not a no-op — the row is rewritten in
+> `doUpdate("citizen_id = excluded.citizen_id")`. That is a real write, not a no-op: the row is rewritten in
 > place of being left alone, so an upsert run hot leaves dead tuples behind for rows that did not change. A
 > `whereCondition` excluding the row puts you back in the empty-result case, for the same reason as
 > `DO NOTHING`.
@@ -345,7 +345,7 @@ val counts = db.rawQuery(
 ```
 
 The same rendered query drops into a subquery or an arm of a `UNION` on the same terms. Rendering is not cached
-and costs whatever assembling costs — nothing once per request, and not something to do per row.
+and costs whatever assembling costs: nothing once per request, and not something to do per row.
 
 **`copy()`** gives an independent builder with the same clauses, for variants off a shared base:
 
@@ -384,11 +384,11 @@ it.
 `toSql()`, and it can be a plan step.
 
 The difference is not reach. Every builder clause is passed-through SQL, `recursive()` is on all four of them,
-and a window function or a `DISTINCT ON` goes in `select` — there is not much the builders cannot say. Reach
+and a window function or a `DISTINCT ON` goes in `select`, so there is not much the builders cannot say. Reach
 for `rawQuery` when you would rather write the statement whole: because it already exists, because it came from
 somewhere else, or because assembling it a clause at a time buys nothing.
 
-The builders cover four statements, so anything that is a fifth arrives here by default — a `CALL` among them.
+The builders cover four statements, so anything that is a fifth arrives here by default, a `CALL` among them.
 It is still an ordinary query read with an ordinary terminal, the `OUT` parameters coming back as the columns
 of the single row it returns:
 
@@ -397,7 +397,7 @@ of the single row it returns:
 val population = db.rawQuery("CALL province_census(@uid, NULL)").fetchFieldStrict<Int>("uid" to 7)
 ```
 
-The `NULL` is PostgreSQL's rule rather than anything here — `CALL` wants a value in every argument position,
+The `NULL` is PostgreSQL's rule rather than anything here: `CALL` wants a value in every argument position,
 outbound ones included. See [Functions and procedures](../driver/queries.md#functions-and-procedures).
 
 It also has one terminal nothing else has:
@@ -413,10 +413,10 @@ db.rawQuery(
 
 `execute()` speaks the **Simple Query Protocol**, which binds nothing: the SQL reaches the server exactly as
 written, so an `@name` left in it arrives as literal text rather than as a parameter. That is why no builder
-offers it — a builder always has values to bind — and why an `INSERT`, `UPDATE` or `DELETE` written by hand
+offers it (a builder always has values to bind), and why an `INSERT`, `UPDATE` or `DELETE` written by hand
 belongs in `executeUpdate()` instead. What it does accept is several statements separated by `;` in one round trip,
 which PostgreSQL wraps in an implicit transaction. A statement that returned rows is refused, unless
-`execute(ignoreRows = true)` says to drop them instead — which is what a script written elsewhere needs, a
+`execute(ignoreRows = true)` says to drop them instead, which is what a script written elsewhere needs, a
 `pg_dump` one emitting `SELECT pg_catalog.setval(...)` for every sequence. There is no reading those rows
 from here either way.
 
@@ -434,7 +434,7 @@ val envelopes = db.select("payload").from("dispatches")
 
 A mapping that one report needs is registered for that report and nowhere else. Registering it on the type
 manager instead would reach **every session pointing at that database**, this being a JVM-wide registry keyed
-by the physical database — see [Type System](../driver/type-system.md#scope-a-session-handle-over-global-state).
+by the physical database; see [Type System](../driver/type-system.md#scope-a-session-handle-over-global-state).
 
 Both return the builder's own type, so they can sit anywhere in the chain rather than having to come last, and
 `copy()` carries them. Registered converters are consulted ahead of the session's, and a later registration
@@ -442,12 +442,12 @@ wins over an earlier one.
 
 Two uses common enough to be written for you rather than by you:
 
-- reading `dynamic_dto` payloads under a different `Json` — see
+- reading `dynamic_dto` payloads under a different `Json`; see
   [A Different `Json` for One Query](dynamic-dto.md#a-different-json-for-one-query);
-- reading composites as maps, the whole subtree, whatever they are registered as — `compositesAsMaps()`, see
+- reading composites as maps, the whole subtree, whatever they are registered as: `compositesAsMaps()`, see
   [Reading Them All as Maps](../driver/composites-reflection.md#reading-them-all-as-maps).
 
 ## Next
 
-- [Transactions and Failures](transactions-failures.md) — what happens around a query that goes wrong
-- [Transaction Plans](plans.md) — when the sequence of queries is itself data
+- [Transactions and Failures](transactions-failures.md): what happens around a query that goes wrong
+- [Transaction Plans](plans.md): when the sequence of queries is itself data

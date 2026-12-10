@@ -20,8 +20,8 @@ import org.junit.jupiter.api.assertThrows
  * A value that reaches the end of the parameter converter chain unclaimed is passed through, which is right for a
  * scalar its codec accepts as it stands and for a raw container, which names its own type. Where the target OID is
  * known and its codec cannot take that class, or no OID is known and no codec takes the class at all, the driver
- * reports it as `NO_CONVERTER_FOUND` with the attribute in the path — the same shape the read direction uses for the
- * same mistake — instead of letting it fail one layer down with no path at all. What a converter returns is held to
+ * reports it as `NO_CONVERTER_FOUND` with the attribute in the path (the same shape the read direction uses for the
+ * same mistake) instead of letting it fail one layer down with no path at all. What a converter returns is held to
  * the same codec, and refused as `CONVERSION_ERROR` naming the converter.
  */
 class ParameterMismatchTest : AbstractIntegrationTest() {

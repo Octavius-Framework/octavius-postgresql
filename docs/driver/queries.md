@@ -2,7 +2,7 @@
 
 *Rome's oldest civil procedure demanded exact words and prescribed gestures: a claimant who said "vines" where the
 statute said "trees" lost his case on the spot, having been right about everything except the ritual. It was eventually
-replaced by the formula — one written statement of what was claimed and what was to be decided. A query here is a
+replaced by the formula: one written statement of what was claimed and what was to be decided. A query here is a
 formula, not a ritual: say what you are asking and what shape you want it back in, and it is done in one call.*
 
 A query is built from a session and executed in one call. There is no statement object to close and no `ResultSet` to
@@ -22,7 +22,7 @@ Contents:
 
 ## Two ways to pass parameters
 
-### Positional — `createNativeQuery`
+### Positional: `createNativeQuery`
 
 PostgreSQL's native placeholders, `$1`, `$2`, `$3`, passed as a `vararg`:
 
@@ -31,7 +31,7 @@ session.createNativeQuery("SELECT id, cognomen FROM senators WHERE province_id =
     .fetchRows(7, true)
 ```
 
-### Named — `createNamedQuery`
+### Named: `createNamedQuery`
 
 Named placeholders take their values as `Pair`s or as a `Map`, so the order of the arguments stops mattering:
 
@@ -134,14 +134,14 @@ reachable from Java.
 
 The rest of the surface is metadata, for when the shape of the result is not known in advance:
 
-| Member                 | Gives                                                                              |
-|:-----------------------|:-----------------------------------------------------------------------------------|
-| `columnNames`          | Every column name, in order.                                                       |
-| `getColumnIndex(name)` | The index for a name, or `MappingException(COLUMN_NOT_FOUND)`.                     |
-| `hasColumn(name)`      | Whether a column carries that name — what `getColumnIndex` answers by raising.     |
-| `getRaw(index)`        | The decoded value *before* conversion — `Int`, `String`, `PgComposite`, `PgArray`. |
-| `getOid(index)`        | The PostgreSQL OID of that column's type.                                          |
-| `metadata`             | `RowMetadata` — what the result says about its own columns.                        |
+| Member                 | Gives                                                                             |
+|:-----------------------|:----------------------------------------------------------------------------------|
+| `columnNames`          | Every column name, in order.                                                      |
+| `getColumnIndex(name)` | The index for a name, or `MappingException(COLUMN_NOT_FOUND)`.                    |
+| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by raising.    |
+| `getRaw(index)`        | The decoded value *before* conversion: `Int`, `String`, `PgComposite`, `PgArray`. |
+| `getOid(index)`        | The PostgreSQL OID of that column's type.                                         |
+| `metadata`             | `RowMetadata`: what the result says about its own columns.                        |
 
 `hasColumn` is for a result whose shape is not fixed, such as a projection assembled at runtime or a `RETURNING` that
 differs by branch. A `try`/`catch` around a lookup would also catch the mapping failures you did want to hear about.
@@ -165,7 +165,7 @@ back a `ColumnMetadata`:
 
 | Member         | Gives                                                                               |
 |:---------------|:------------------------------------------------------------------------------------|
-| `name`         | The name the column came back under — the alias, where the query gave it one.       |
+| `name`         | The name the column came back under: the alias, where the query gave it one.        |
 | `type`         | The `PgType` it was read as, resolved against the catalog the query ran under.      |
 | `oid`          | That type's OID.                                                                    |
 | `typeModifier` | The server's raw `atttypmod`, `-1` where the type takes none.                       |
@@ -287,7 +287,7 @@ whether your code runs during the read:
 |:-----------------------------------------------------|:-------------------------------------|
 | `forEach*` block                                     | Collides                             |
 | `ResultConverter` under any mapping fetch            | Collides                             |
-| After `fetchRows()`, calling `row.get<T>()` yourself | Fine — the exchange is already over  |
+| After `fetchRows()`, calling `row.get<T>()` yourself | Fine: the exchange is already over   |
 
 The driver refuses such a call **before anything reaches the wire**: you get
 `InvalidOperationException(CONNECTION_BUSY)`, or that exception as the `cause` of a `MappingException(CONVERSION_ERROR)`

@@ -16,7 +16,7 @@ internal object ExceptionTranslator {
         val state = errorMsg.code
 
         return when {
-            // Class 08 — Connection Exception
+            // Class 08 - Connection Exception
             state.startsWith("08") -> NetworkException(
                 NetworkExceptionReason.CONNECTION_ERROR,
                 details = serverErrorMessage.message,
@@ -24,7 +24,7 @@ internal object ExceptionTranslator {
                 serverErrorMessage = serverErrorMessage,
             )
 
-            // Class 22 — Data Exception (Invalid data provided by the user)
+            // Class 22 - Data Exception (Invalid data provided by the user)
             state.startsWith("22") -> {
                 val reason = when (state) {
                     "22001", "22008", "22015" -> DataExceptionReason.DATA_TRUNCATION
@@ -51,7 +51,7 @@ internal object ExceptionTranslator {
                 serverErrorMessage = serverErrorMessage
             )
 
-            // Class 23 — Integrity Constraint Violation
+            // Class 23 - Integrity Constraint Violation
             state.startsWith("23") -> {
                 val reason = when (state) {
                     "23505" -> ConstraintViolationExceptionReason.UNIQUE_CONSTRAINT_VIOLATION
@@ -64,7 +64,7 @@ internal object ExceptionTranslator {
                 ConstraintViolationException(reason, state, serverErrorMessage)
             }
 
-            // Class 25 — Invalid Transaction State, Class 3B — Savepoint Exception
+            // Class 25 - Invalid Transaction State, Class 3B - Savepoint Exception
             state.startsWith("25") || state.startsWith("3B") -> {
                 val reason = when (state) {
                     "25P02" -> TransactionStateExceptionReason.IN_FAILED_TRANSACTION
@@ -75,7 +75,7 @@ internal object ExceptionTranslator {
                 TransactionStateException(reason, state, serverErrorMessage)
             }
 
-            // Class 40 — Transaction Rollback
+            // Class 40 - Transaction Rollback
             state.startsWith("40") -> {
                 val reason = when (state) {
                     "40001" -> ConcurrencyExceptionReason.SERIALIZATION_FAILURE
@@ -90,7 +90,7 @@ internal object ExceptionTranslator {
                 }
             }
 
-            // Class 42 — Syntax Error or Access Rule Violation
+            // Class 42 - Syntax Error or Access Rule Violation
             state.startsWith("42") -> {
                 if (state == "42501") {
                     PermissionDeniedException(state, serverErrorMessage)
@@ -139,7 +139,7 @@ internal object ExceptionTranslator {
                 "Database system error ($state): ${serverErrorMessage.message}", sqlState = state, serverErrorMessage = serverErrorMessage
             )
 
-            // Class P0 — PL/pgSQL Error: a failed assertion is a defect, a RAISE a decision.
+            // Class P0 - PL/pgSQL Error: a failed assertion is a defect, a RAISE a decision.
             state.startsWith("P0") -> {
                 val assertionReason = when (state) {
                     "P0002", "P0003" -> RoutineAssertionExceptionReason.INCORRECT_RESULT_SIZE

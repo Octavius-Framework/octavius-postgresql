@@ -1,7 +1,7 @@
 # Concurrency and Virtual Threads
 
 *A Roman road carried the traffic of an empire, and then narrowed to a bridge over a gorge that took one cart at a time.
-The queue that formed there was not a failure of the road — it was the one place the width was fixed. A connection is
+The queue that formed there was not a failure of the road: it was the one place the width was fixed. A connection is
 that bridge: everything around it scales, and the wire itself stays exactly one conversation wide.*
 
 The driver is blocking: `fetchObjects<T>()` holds its thread until the rows are there, and there is no async API beside

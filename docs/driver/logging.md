@@ -1,7 +1,7 @@
 # Logging
 
 *The vigiles walked their rounds every night of the year and filed nothing when the streets were quiet; a report existed
-because something had happened, not because anyone had been watching. Raising a level here works the same way — it does
+because something had happened, not because anyone had been watching. Raising a level here works the same way: it does
 not make the driver more careful, it only asks it to write down rounds it was already walking. What changes between
 `info` and `trace` is how much of that walking you have agreed to read.*
 
@@ -75,7 +75,7 @@ their own.
 All of them sit under `io.github.octaviusframework.driver`, so one entry configures the lot. The last one ships in the
 separate `driver-spring-integration` artifact.
 
-[`migrations`](../migrations/logging.md) logs under names of its own, and the client writes nothing at all — see
+[`migrations`](../migrations/logging.md) logs under names of its own, and the client writes nothing at all; see
 [Logging](../client/README.md#logging) there.
 
 ## What each level says
@@ -102,7 +102,7 @@ once per database for the lifetime of the JVM. It is also how much slower a pool
 ROME (Relational-Object Mapping Engine) open for localhost:5432/curia - 421 types read in 38ms
 ```
 
-[`reloadTypes()`](type-system.md#keeping-the-catalog-fresh--reloadtypes) writes a line of its own every time it is
+[`reloadTypes()`](type-system.md#keeping-the-catalog-fresh-reloadtypes) writes a line of its own every time it is
 called:
 
 ```
@@ -140,7 +140,7 @@ one it drops again after a failed start, and its stream one as it starts and one
 [PID: 41302] Replication stopped at 0/54CEBB8, acknowledged 0/54CEBB8
 ```
 
-It also carries the failures nothing else records — see
+It also carries the failures nothing else records; see
 [The driver does not log what it throws](#the-driver-does-not-log-what-it-throws).
 
 ### `trace` is every statement
@@ -172,8 +172,8 @@ The duration is always milliseconds with three decimals and a dot, whatever the 
 
 ### Session parameters that move
 
-A `SET` touching one of the parameters PostgreSQL reports back — `search_path`, `TimeZone`, `DateStyle`,
-`default_transaction_read_only` and about a dozen others — gets a line carrying both values:
+A `SET` touching one of the parameters PostgreSQL reports back (`search_path`, `TimeZone`, `DateStyle`,
+`default_transaction_read_only` and about a dozen others) gets a line carrying both values:
 
 ```
 [PID: 41288] Session parameter changed: search_path = pg_catalog, public (was "$user", public)
@@ -220,8 +220,8 @@ What the driver logs is what it handled itself and carried on from, because that
 | A listed server belongs to another cluster than the type catalog   | `warn`  |
 | A session was closed after its connection had gone back            | `warn`  |
 | A `NoticeHandler` you configured threw                             | `error` |
-| A listed server was passed over — with why                         | `debug` |
-| `isValid()` answered `false` — with the reason it did              | `debug` |
+| A listed server was passed over, with why                          | `debug` |
+| `isValid()` answered `false`, with the reason it did               | `debug` |
 | A cancel request could not be opened or sent                       | `debug` |
 | A large object descriptor could not be closed                      | `debug` |
 | A replication stream did not stop cleanly                          | `debug` |
@@ -237,7 +237,7 @@ nothing else reports while another server in the list answers.
 
 Three things are absent at every level, including `trace`:
 
-* **Passwords**, and every SCRAM intermediate — the client proof, the salted password, the server signature.
+* **Passwords**, and every SCRAM intermediate: the client proof, the salted password, the server signature.
 * **OAuth tokens**, sent or refused.
 * **Anything a large object carried.**
 * **Anything a replication stream carried**: its rows, and the content of its logical messages.
@@ -260,11 +260,11 @@ INSERT INTO senators (name, century, seal) VALUES ($1, $2, $3)
 ```
 
 Each value is rendered within a budget, without building the whole of it first: a `ByteArray` is named rather than
-dumped, a long string is cut, and a collection, array or map is walked until the budget runs out —
+dumped, a long string is cut, and a collection, array or map is walked until the budget runs out:
 `[0, 1, 2, … +9990 more]`. A
 class the driver does not know renders through its own `toString()`, which the budget cannot reach into.
 
-An `OctaviusException` carries the values whatever the property says — see [Query context](exceptions.md#query-context).
+An `OctaviusException` carries the values whatever the property says; see [Query context](exceptions.md#query-context).
 
 ## Following one connection
 
@@ -290,7 +290,7 @@ Nothing is logged per row, per column or per replicated change, at any level.
 **At `INFO`**, where most configurations leave the root logger, you get the `info` line per database and every notice
 the server sends.
 
-**Diagnosing a connection or pool problem** — why connections are evicted, whether TLS is really on, what a transaction
+**Diagnosing a connection or pool problem**: why connections are evicted, whether TLS is really on, what a transaction
 did:
 
 ```xml
@@ -310,7 +310,7 @@ did:
 <logger name="io.github.octaviusframework.driver.Notice" level="DEBUG"/>
 ```
 
-**Failures only** — the driver's own `warn` and `error`. A server `WARNING` still arrives, since the notice logger
+**Failures only**: the driver's own `warn` and `error`. A server `WARNING` still arrives, since the notice logger
 inherits the threshold:
 
 ```xml

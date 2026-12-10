@@ -33,7 +33,7 @@ the way, so an `int[]` of `{1,2,2,3}` becomes a three-element set. So are `Array
 `IntArray` and the rest. `LinkedList`, `TreeSet` and anything else that has to be built its own way are not.
 
 Element types follow the same rules as columns, so an array of anything the driver can decode works without extra
-setup — including arrays of your own registered composites and enums, which come back as `List<Senator>` and
+setup, including arrays of your own registered composites and enums, which come back as `List<Senator>` and
 `List<LegioStatus>`.
 
 ### Nulls in the array
@@ -48,7 +48,7 @@ val ok: List<Int?> = row.get("spotty")    // [1, null, 3]
 val bad: List<Int> = row.get("spotty")    // MappingException(REQUIRED_ATTRIBUTE_MISSING)
 ```
 
-The failure is not a surprise on purpose — a `List<Int>` promising no nulls and holding one would push the problem into
+The failure is not a surprise on purpose: a `List<Int>` promising no nulls and holding one would push the problem into
 your code and turn up somewhere less obvious. The exception's `path` names the offending index (`[1]`). An `IntArray`
 or any other primitive array has no way to hold a `NULL` and fails the same way.
 
@@ -68,7 +68,7 @@ val back: List<List<Int>> = session
 
 Each level of nesting is one dimension, and each level can be any of the targets above: `List<IntArray>` and
 `Array<List<Int>>` read `ARRAY[[1,2],[3,4]]` as well, and a list of `IntArray`s goes out as a two-dimensional `int4[]`.
-A `ByteArray` is the one that does not nest — it is a `bytea` value, so a `List<ByteArray>` goes out as a
+A `ByteArray` is the one that does not nest: it is a `bytea` value, so a `List<ByteArray>` goes out as a
 one-dimensional `bytea[]`.
 
 A Kotlin type shallower than the array fails rather than flattening it: `List<Int>` against a two-dimensional array
@@ -87,7 +87,7 @@ session.createNativeQuery("INSERT INTO provinces (id, legion_ids) VALUES ($1, $2
     .executeUpdate(7, listOf(9, 10, 13))
 ```
 
-The element type is inferred from the first non-null element — `List<Int>` goes out as `int4[]`, `List<String>` as
+The element type is inferred from the first non-null element: `List<Int>` goes out as `int4[]`, `List<String>` as
 `text[]`. Usually that is the end of it, including when the column is wider than what you sent: a `List<Int>` inserted
 into a `bigint[]` column is widened by PostgreSQL's own assignment cast, with nothing needed on the Kotlin side.
 
@@ -155,7 +155,7 @@ you. Reach for `PgArray` when you need the dimension metadata or PostgreSQL's no
 
 Everything in `elements` is what the **codec** for `elementOid` produced, with no converter having run over it: an
 `int4[]` holds `Int`s, but an array of a composite holds `PgComposite`s and an array of an enum holds its labels as
-`String`s. That is what the rule above rests on — a raw container is the converter layer's input, not its output.
+`String`s. That is what the rule above rests on: a raw container is the converter layer's input, not its output.
 Inside a converter you have a `DeserializationContext` to push each element through the chain; outside one,
 `row.get<List<T>>("legions")` has already done exactly that.
 
@@ -173,7 +173,7 @@ session.createNativeQuery("INSERT INTO senators (id, cognomen) SELECT * FROM UNN
     .executeUpdate(ids, cognomina)
 ```
 
-Both are covered in [Bulk Writes](bulk-writes.md) — the first under [the `IN` clause](bulk-writes.md#deleting-and-the-in-clause),
+Both are covered in [Bulk Writes](bulk-writes.md), the first under [the `IN` clause](bulk-writes.md#deleting-and-the-in-clause),
 the second as the replacement for JDBC batching.
 
 ## Ranges and multiranges
@@ -198,14 +198,14 @@ term.isUpperInfinite    // false
 term.isEmpty            // false
 ```
 
-A range over a date is read exactly the same way — `Range<LocalDate>` from a `daterange`, `Range<Instant>` from a
-`tstzrange` — and a range over a registered composite works too, since the bound type goes through the ordinary
+A range over a date is read exactly the same way (`Range<LocalDate>` from a `daterange`, `Range<Instant>` from a
+`tstzrange`), and a range over a registered composite works too, since the bound type goes through the ordinary
 converter chain.
 
 ### Writing
 
-`rangeOf()` builds one, and the element type is enough for the driver to work out which PostgreSQL range type it is — no
-cast required:
+`rangeOf()` builds one, and the element type is enough for the driver to work out which PostgreSQL range type it is,
+with no cast required:
 
 ```kotlin
 import io.github.octaviusframework.driver.type.range.rangeOf
@@ -219,22 +219,22 @@ session.createNativeQuery("INSERT INTO censuses (id, period) VALUES ($1, $2)")
     .executeUpdate(1, censusPeriod)
 ```
 
-The default bounds are PostgreSQL's own convention — lower inclusive, upper exclusive — and omitting a bound makes that
+The default bounds are PostgreSQL's own convention (lower inclusive, upper exclusive), and omitting a bound makes that
 side infinite. An infinite side is never inclusive, in any range type: the lower side is inclusive by default only where
 it has a bound, and the server drops the flag from an infinite side that asks for it. `Range<T>` carries the element class (that is what `rangeOf`'s `reified` parameter captures), and the
 driver resolves the range type from it: `Int` → `int4range`.
 
 > [!WARNING]
 > **A custom range type over a built-in subtype takes over every unqualified range of that element type.** Resolution
-> goes by subtype, and a subtype maps to exactly one range type — so `CREATE TYPE tenure_range AS RANGE (subtype = int4)`
+> goes by subtype, and a subtype maps to exactly one range type, so `CREATE TYPE tenure_range AS RANGE (subtype = int4)`
 > leaves two candidates for `Int`, and the one that wins is whichever the catalog loaded last, which is the higher OID,
 > which is always yours rather than the built-in.
 >
 > Once such a type exists, `rangeOf(lowerBound = 5, upperBound = 15)` goes out as `tenure_range` rather than
-> `int4range` — in every session on that database, since the registry is shared. Nothing warns you, and it is the
+> `int4range`, in every session on that database, since the registry is shared. Nothing warns you, and it is the
 > *other* ranges that break rather than the new one.
 >
-> Reading is unaffected — a column's own OID picks its codec, so `int4range` columns still come back as `Range<Int>`.
+> Reading is unaffected: a column's own OID picks its codec, so `int4range` columns still come back as `Range<Int>`.
 > Only outbound parameters are ambiguous. Pin them where it matters:
 >
 > ```kotlin
@@ -247,7 +247,7 @@ driver resolves the range type from it: `Int` → `int4range`.
 
 > [!IMPORTANT]
 > **PostgreSQL normalizes ranges over discrete types, and what you read back will not always match what you wrote.** For
-`int4range`, `int8range` and `daterange` — types with a well-defined "next value" — the server rewrites every range into
+`int4range`, `int8range` and `daterange` (types with a well-defined "next value") the server rewrites every range into
 > the canonical `[)` form:
 >
 > | Written        | Stored and read back |
@@ -256,7 +256,7 @@ driver resolves the range type from it: `Int` → `int4range`.
 > | `(1,5)`        | `[2,5)`              |
 > | `(10,∞)`       | `[11,∞)`             |
 >
-> So a `rangeOf(lowerBound = 5, upperBound = 15, isUpperInclusive = true)` comes back as `[5,16)` — `upperBound == 16`
+> So a `rangeOf(lowerBound = 5, upperBound = 15, isUpperInclusive = true)` comes back as `[5,16)`, `upperBound == 16`
 > and `isUpperInclusive == false`. Nothing was lost and the two describe the same set of integers, but comparing the
 > returned object field-by-field against the one you sent will not match. Continuous types (`numrange`, `tsrange`,
 `tstzrange`) have no canonical form and are stored as written, apart from an infinite side asked to be inclusive.
@@ -285,7 +285,7 @@ back.ranges       // List<Range<Int>>, normalized and ordered by the server
 ## JSON and JSONB
 
 `json` and `jsonb` columns surface as [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
-elements — the library comes with the driver as an `api` dependency, so there is nothing extra to add to your build.
+elements. The library comes with the driver as an `api` dependency, so there is nothing extra to add to your build.
 
 ### Reading
 
@@ -303,7 +303,7 @@ only; JSON kept in `text` needs a `::jsonb` cast in the SQL. Ask for the one the
 cannot come out of a stored array. Asked for `Any`, a `json`/`jsonb` column yields a `JsonElement` too, which is
 what makes a jsonb attribute inside a `Map<String, Any?>` usable.
 
-The raw text is always available too — the codec decodes both types to `String` before any converter runs, so
+The raw text is always available too: the codec decodes both types to `String` before any converter runs, so
 `row.get<String>("data")` hands you the document verbatim for feeding to a parser of your own.
 
 ### Writing
@@ -338,7 +338,7 @@ A `List<JsonObject>` becomes a `jsonb[]` by the ordinary array inference, and re
 
 > [!WARNING]
 > **A `String` of JSON is not a JSON parameter.** A bare `String` is declared as `text`, and PostgreSQL will not assign
-> text to a `jsonb` column — the statement fails with `StatementException(DATA_TYPE_ERROR)` rather than storing anything:
+> text to a `jsonb` column: the statement fails with `StatementException(DATA_TYPE_ERROR)` rather than storing anything:
 >
 > ```kotlin
 > // Fails: the parameter is declared as text
@@ -351,13 +351,13 @@ A `List<JsonObject>` becomes a `jsonb[]` by the ordinary array inference, and re
 > ```
 >
 > This is the same class of problem as `stringtype=unspecified` in pgjdbc, addressed per value rather than per
-> connection — see [One default per Kotlin class](type-system.md#one-default-per-kotlin-class).
+> connection; see [One default per Kotlin class](type-system.md#one-default-per-kotlin-class).
 
 ### Your own DTOs
 
 Two ways to store a `@Serializable` class, and the choice is about how often you do it.
 
-**Once or twice** — serialize at the call site and state the type:
+**Once or twice**: serialize at the call site and state the type:
 
 ```kotlin
 @Serializable
@@ -371,16 +371,16 @@ val loaded = Json.decodeFromString<Dossier>(row.get<String>("data"))
 
 The `Json` is yours either way, and so is one thing it will get wrong unasked: a `BigDecimal` property has no
 serializer at all, and a date holding `infinity` is written as the year 999999999, which `::date` refuses.
-Mark those `@Contextual` and build the `Json` with `octaviusSerializersModule` from `pg-model` —
+Mark those `@Contextual` and build the `Json` with `octaviusSerializersModule` from `pg-model`;
 [What JSON Does Not Carry](../client/dynamic-dto.md#what-json-does-not-carry) is the same question asked about
 `dynamic_dto` payloads, and the answer is the same here.
 
-**Everywhere** — register a converter pair once at startup and pass the DTO directly, with `getDefaultTypeName()`
+**Everywhere**: register a converter pair once at startup and pass the DTO directly, with `getDefaultTypeName()`
 supplying `jsonb` the same way the built-in one does. [Custom converters](type-system.md#custom-converters) has the pair
 for this same `Dossier`.
 
 Storing a JSON document inside a composite attribute works in both directions as well, provided the conversion recurses
-through the context rather than being done by hand —
+through the context rather than being done by hand:
 `context.convert(source.get("metadata"), typeOf<JsonObject>(), source.getAttributeOid("metadata"))` inside a custom
 converter is the shape.
 
@@ -388,13 +388,13 @@ converter is the shape.
 
 * **Nullable elements go in the element type.** `List<Int?>` for an array that may hold `NULL`; `List<Int>` throws
   `REQUIRED_ATTRIBUTE_MISSING` when one turns up.
-* **An empty collection on its own needs `withPgType`.** Read the `cause` when one slips through — the outer exception
+* **An empty collection on its own needs `withPgType`.** Read the `cause` when one slips through: the outer exception
   is a `MappingException`, the useful one under it is a `TypeException`.
 * **Discrete ranges come back normalized.** `[1,5]` is stored as `[1,6)`. Compare ranges by what they contain, not field
   by field.
 * **A custom range type over a built-in subtype hijacks unqualified parameters** of that element type, database-wide.
   Pin those with `withPgType`.
 * **A JSON `String` needs its type stated; a `JsonElement` does not.** The converter declares `jsonb` on its own.
-* **`= ANY($1)` is how a list reaches an `IN` clause** — one parameter, one plan, any length.
+* **`= ANY($1)` is how a list reaches an `IN` clause**: one parameter, one plan, any length.
   See [Bulk Writes](bulk-writes.md#deleting-and-the-in-clause).
 * **Reach for `PgArray` only for dimension metadata.** Everything else is easier as a `List`.

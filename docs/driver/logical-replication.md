@@ -269,7 +269,7 @@ converter both have to read with goes on the copy's query as well, or on the cat
 ## Changing a type while a stream runs
 
 **A type created after the catalog was read**, such as a new enum or composite, is not in it until
-[`reloadTypes()`](type-system.md#keeping-the-catalog-fresh--reloadtypes) reads it, as for a query. The first change
+[`reloadTypes()`](type-system.md#keeping-the-catalog-fresh-reloadtypes) reads it, as for a query. The first change
 to a table using it ends the stream with `TypeException(TYPE_NOT_FOUND)`, and the next stream from the slot, started
 once the catalog is read again, gets that transaction again.
 

@@ -2,20 +2,20 @@
 
 *A magistrate's office kept two kinds of writing and never confused them. The tabulae were cut and set up where
 anyone could read them in a hundred years; the commentarii were the day-book, filled in as the work went on and
-useful mostly to whoever was in the room. The history table is the first of those. Nothing on this page is —
+useful mostly to whoever was in the room. The history table is the first of those. Nothing on this page is:
 these lines are written for somebody watching a deployment, and are worth what that person reads out of them.*
 
 `migrations` logs through [SLF4J](https://www.slf4j.org/), like the driver beneath it, and is configured the
 same way: in your logging config, not on `MigratorConfig`. A run that is silent at every level is usually
-missing a backend — see [You supply the backend](../driver/logging.md#you-supply-the-backend).
+missing a backend; see [You supply the backend](../driver/logging.md#you-supply-the-backend).
 
 ## The log is not the record
 
 No line written here is ever read back. What a run leaves behind is the
 [history table](history-and-validation.md#the-table), and what it returns is a `MigrationReport`, which holds
 the history rows as the database answered them: `installedBy`, `installedOn` and `executionTimeMs` per
-migration. The summary line has only the count and the total, so logging the report yourself — [as the
-Quickstart does](quickstart.md#run-it-at-startup) — is not a duplicate of it:
+migration. The summary line has only the count and the total, so logging the report yourself ([as the
+Quickstart does](quickstart.md#run-it-at-startup)) is not a duplicate of it:
 
 ```kotlin
 val report = OctaviusMigrator(dataSource).migrate()
@@ -47,7 +47,7 @@ A run happens once, at startup, so the split is by how much of it you want narra
 | `warn`  | Practically never | Nothing found to run; migrations from a newer release; a lock or `lock_timeout` not restored                   |
 | `info`  | A few lines a run | The run narrated: what was found, what is being applied, what it came to                                       |
 | `debug` | Two lines more    | Every migration found, by name and origin, and the wait for the lock                                           |
-| `trace` | Nothing           | The migrator writes none; the statements are the driver's — [see below](#following-a-run-into-the-drivers-log) |
+| `trace` | Nothing           | The migrator writes none; the statements are the driver's ([see below](#following-a-run-into-the-drivers-log)) |
 
 ### `info` is the run, narrated
 
@@ -59,8 +59,8 @@ Applying R rebuild views (classpath:db/migration/R__rebuild_views.sql)
 Octavius applied 3 migrations in 412ms
 ```
 
-A migration is named as the history files it — `1 create castra`, or `R rebuild views` for a repeatable
-one — and followed by where it was found. The `Applying` line is written before the migration runs, so a run
+A migration is named as the history files it (`1 create castra`, or `R rebuild views` for a repeatable
+one) and followed by where it was found. The `Applying` line is written before the migration runs, so a run
 that dies part-way names the migration it died in.
 
 After the last line, a run that applied anything has the driver read its type catalogue again, and the driver
@@ -77,7 +77,7 @@ No history table here yet - adopting this database at version 7
 Database is up to date; nothing to apply
 ```
 
-The first is written once in a database's life — see [Adopting a database that already
+The first is written once in a database's life; see [Adopting a database that already
 exists](history-and-validation.md#adopting-a-database-that-already-exists). The second is every start after
 the first, and is what a run with nothing to do looks like.
 
@@ -89,7 +89,7 @@ The first line is the whole scan rather than its count, so a migration missing f
 1 create castra (classpath:db/migration/V1__create_castra.sql), 2 add nomen index (classpath:db/migration/V2__add_nomen_index.sql), R rebuild views (classpath:db/migration/R__rebuild_views.sql)
 ```
 
-The second is written before the wait for the lock, so a run stuck on the lock has it as its last line — see
+The second is written before the wait for the lock, so a run stuck on the lock has it as its last line; see
 [Two instances starting together](history-and-validation.md#two-instances-starting-together):
 
 ```
@@ -111,8 +111,8 @@ At `WARN` it still says when it found nothing.
 
 ## The migrator does not log what it throws
 
-[As in the driver](../driver/logging.md#the-driver-does-not-log-what-it-throws), every refusal — a checksum
-that drifted, two migrations claiming one version, a history row left `INCOMPLETE`, a lock never granted — is a
+[As in the driver](../driver/logging.md#the-driver-does-not-log-what-it-throws), every refusal (a checksum
+that drifted, two migrations claiming one version, a history row left `INCOMPLETE`, a lock never granted) is a
 `MigrationException` carrying the whole explanation, and is not logged. **If you swallow a
 `MigrationException`, nothing anywhere records that the run failed.**
 
@@ -158,7 +158,7 @@ statements draw none.
 
 At the driver's `trace` you get the statements themselves:
 
-* **In a transaction — the default.** The whole file is one traced statement carrying every line of it.
+* **In a transaction (the default).** The whole file is one traced statement carrying every line of it.
 * **[Outside one](writing-migrations.md#the-migration-that-cannot-run-in-a-transaction).** The file is split
   and traced statement by statement, each with its duration.
 
@@ -197,14 +197,14 @@ migrations still says so:
 <logger name="io.github.octaviusframework.migrations" level="WARN"/>
 ```
 
-**A health check on `info()` or `validate()`**, without a line per poll — see
+**A health check on `info()` or `validate()`**, without a line per poll; see
 [`info()` and `validate()` log too](#info-and-validate-log-too):
 
 ```xml
 <logger name="io.github.octaviusframework.migrations.discovery.MigrationDiscovery" level="WARN"/>
 ```
 
-**Watching what a migration does** — which statement is slow, or which one a stuck run is on. This is the
+**Watching what a migration does**: which statement is slow, or which one a stuck run is on. This is the
 driver's dial, and worth turning back down afterwards:
 
 ```xml
@@ -214,6 +214,6 @@ driver's dial, and worth turning back down afterwards:
 
 ## Next
 
-- [History and Validation](history-and-validation.md) — the table these lines are about, and what stops a run
-- [When a Run Is Refused](exceptions.md) — what the migrator throws instead of logging it
-- [The driver's Logging](../driver/logging.md) — the statements, the timings, and the backend id under all of it
+- [History and Validation](history-and-validation.md): the table these lines are about, and what stops a run
+- [When a Run Is Refused](exceptions.md): what the migrator throws instead of logging it
+- [The driver's Logging](../driver/logging.md): the statements, the timings, and the backend id under all of it
