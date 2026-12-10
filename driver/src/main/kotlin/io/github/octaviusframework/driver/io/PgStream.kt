@@ -260,9 +260,11 @@ internal class PgStream(
 
     //-----------------------------------------------------WRITING------------------------------------------------------
     /**
-     * Writes [msg] to the buffer, which goes out to the socket whenever it fills up.
+     * Writes [msg] to the buffer, which goes out to the socket whenever it fills up. Callers check what a message
+     * carries before writing it; anything that still stops it halfway closes the connection, since the bytes written
+     * next would complete it and the server would read the rest of them as messages of their own.
      *
-     * @throws NetworkException if the write fails.
+     * @throws NetworkException if the write fails or stops halfway.
      * @throws SessionTerminatedException if the write failed because the server had ended the session.
      */
     fun writeMessage(msg: FrontendMessage) {
@@ -270,6 +272,12 @@ internal class PgStream(
             msg.encode(outputStream)
         } catch (e: IOException) {
             throw writeFailed(e)
+        } catch (e: Throwable) {
+            val because = "A message was left half-written, so the connection was closed: $e"
+            markBroken(because)
+            dropSocket()
+            if (e !is Exception) throw e
+            throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
         }
     }
 

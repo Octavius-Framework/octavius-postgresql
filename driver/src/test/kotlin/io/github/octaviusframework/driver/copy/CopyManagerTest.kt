@@ -331,6 +331,19 @@ class CopyManagerTest : AbstractIntegrationTest() {
         }
     }
 
+    @Test
+    fun `a chunk reaching outside its array is refused unsent, and the copy goes on`() {
+        val copyIn = session.copy.copyIn("COPY census FROM STDIN WITH (FORMAT CSV)")
+
+        val error = assertFailsWith<InvalidOperationException> { copyIn.writeToCopy(ByteArray(10), 0, 1000) }
+        assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, error.reason)
+
+        // From an offset alone, the rest of the array.
+        copyIn.writeToCopy("--1,Marcus\n".toByteArray(), 2)
+        assertEquals(1L, copyIn.endCopy())
+        assertEquals("Marcus", session.createNativeQuery("SELECT name FROM census WHERE id = 1").fetchFieldStrict<String>())
+    }
+
     /**
      * Runs [statement] on a session with a read timeout, so a driver still waiting on the server fails here rather
      * than hanging the suite, and checks it raised `UNEXPECTED_RESULT` with the session in step with the server.

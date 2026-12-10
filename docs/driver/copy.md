@@ -86,7 +86,7 @@ val rows = session.copy.copyIn("COPY senators(id, cognomen) FROM STDIN").use { c
 
 A few mechanics worth knowing:
 
-* **`writeToCopy(data, offset = 0, length = data.size)`** sends exactly one message and flushes it. The bytes are copied into the driver's output buffer before the call returns, so reusing the same `ByteArray` for the next chunk is safe.
+* **`writeToCopy(data, offset = 0, length = data.size - offset)`** sends exactly one message and flushes it. The bytes are copied into the driver's output buffer before the call returns, so reusing the same `ByteArray` for the next chunk is safe. An `offset` and `length` reaching outside `data` are refused with `InvalidOperationException(INVALID_ARGUMENT)` before anything is sent, and the copy goes on.
 * **Chunk boundaries are not row boundaries.** The server reassembles a continuous byte stream, so a row may be split across two chunks, and one chunk may carry thousands of rows. What matters is that the *whole* stream is well-formed for the chosen format — the last row still needs its trailing newline in text and CSV.
 * **`endCopy()` returns the row count** parsed out of the `COPY n` tag, and blocks until the server has finished applying the data.
 * **A rejected row is reported by the first call after the server rejects it.** Some checks the server makes as it reads each row — a value that won't parse, a wrong column count, `NOT NULL`, `CHECK` — and it ends the copy on the spot: the next `writeToCopy` throws instead of sending, and the handle is finished. Foreign keys are checked only when the statement ends, so those always come from `endCopy()`. A duplicate key comes when the server writes out the rows it has buffered — at `endCopy()` on a small copy, from a later `writeToCopy` on a large one.

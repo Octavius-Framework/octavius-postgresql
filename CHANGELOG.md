@@ -53,6 +53,23 @@
   `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
   `keepalive = null` turns the check off.
 
+- A statement with more than 65535 parameters is refused with `InvalidOperationException(INVALID_ARGUMENT)` before
+  anything is sent, and the session goes on. It failed with an `IllegalArgumentException` halfway through writing its
+  `Parse`, and the half stayed in the connection's buffer: the next statement's bytes completed it, and the server read
+  the rest of them, parameter values included, as messages of their own, so a value shaped as a `Query` message ran
+  as SQL. pgjdbc fixed the same kind of half-written message as CVE-2026-134843.
+
+- `CopyIn.writeToCopy` refuses an `offset` and `length` reaching outside the array with
+  `InvalidOperationException(INVALID_ARGUMENT)` before anything is sent, and the copy goes on; given an `offset`
+  alone, it sends the rest of the array. Such a range failed with an `ArrayIndexOutOfBoundsException` after the
+  `CopyData` header had gone into the buffer, so the next chunk completed that message and the server read the rest
+  of it as messages of their own. `length` defaulted to the whole array whatever the `offset`, so
+  `writeToCopy(data, offset)` always failed that way.
+
+- A message the driver stops writing halfway for any other reason closes the connection with
+  `NetworkException(CONNECTION_ERROR)`, and every later call on it is told why, instead of leaving the half in the
+  buffer for the next message to complete.
+
 ### Client
 
 #### Changed
