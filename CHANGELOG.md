@@ -1251,7 +1251,7 @@
   registered both ways went out as one into composite attributes and array elements too, which the server
   refuses as `42804`. A known destination type decides now — which also makes `value.withPgType("honour")`
   the counterpart of `toDynamicDto`. See
-  [Writing](docs/client/dynamic-dto.md#what-the-modes-do-not-reach).
+  [Writing](docs/client/dynamic-dto.md#writing).
 
 ### Migrations
 
