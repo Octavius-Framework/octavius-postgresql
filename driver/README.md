@@ -123,10 +123,12 @@ Measured against `pgjdbc` on the same machine, same JVM, same work
 ([the numbers and their caveats](../docs/driver/performance.md)):
 
 - **Object mapping ties**, on the path most applications live on.
-- **`UNNEST` bulk inserts beat classic JDBC batching**, and tie with pgjdbc's `reWriteBatchedInserts`
-  optimization — while remaining usable for `UPDATE` and `DELETE`, where that optimization does not apply.
-- **Array decoding is slower than pgjdbc's** for going through the general conversion machinery — the same
-  machinery that makes a `List<Senator>` of composites work.
+- **Arrays read row by row come out ahead**, at more allocation: every element goes through the general conversion
+  machinery, the same that makes a `List<Senator>` of composites work. A large result read with `fetchRows` and
+  walked afterwards falls behind; where once is enough, read it with a `forEach*` terminal.
+- **`UNNEST` bulk inserts beat JDBC batching, `reWriteBatchedInserts` included**, and stay usable for `UPDATE` and
+  `DELETE`, where that optimization does not apply. The same `UNNEST` statement, like a single insert, runs faster on
+  pgjdbc.
 - **Reflective mapping costs more than a hand-written converter does** — in allocation when reading, and in time
   as well on a wider class. Worth replacing on your hottest path, and nowhere else.
 
