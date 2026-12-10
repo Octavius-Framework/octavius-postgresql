@@ -53,6 +53,12 @@
   `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
   `keepalive = null` turns the check off.
 
+- `runListenerLoop` and a replication stream wait however long nothing arrives. Since 2.14.0 every poll that timed
+  out before a message started counted one byte against the bound a message's reads are checked against, and only
+  the next message put it back, so after 2147483647 empty polls in a row the wait failed with
+  `NetworkException(CONNECTION_ERROR)` blaming the last message the server had sent. At the default `pollTimeoutMs`
+  that took decades; at `pollTimeoutMs = 1` with `keepalive = null` and no notification, about 25 days.
+
 - A statement with more than 65535 parameters is refused with `InvalidOperationException(INVALID_ARGUMENT)` before
   anything is sent, and the session goes on. It failed with an `IllegalArgumentException` halfway through writing its
   `Parse`, and the half stayed in the connection's buffer: the next statement's bytes completed it, and the server read
