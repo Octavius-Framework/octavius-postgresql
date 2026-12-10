@@ -52,7 +52,7 @@ class LargeObject internal constructor(
         checkClosed()
         if (length == 0) return ByteArray(0)
 
-        return session.createNativeQuery("SELECT loread($1, $2)")
+        return session.createNativeQuery("SELECT pg_catalog.loread($1, $2)")
             .fetchFieldStrict<ByteArray>(fd, length)
     }
 
@@ -78,7 +78,7 @@ class LargeObject internal constructor(
             data.copyOfRange(offset, offset + length)
         }
 
-        session.createNativeQuery("SELECT lowrite($1, $2)")
+        session.createNativeQuery("SELECT pg_catalog.lowrite($1, $2)")
             .fetchFieldStrict<Int>(fd, dataToWrite)
     }
 
@@ -91,21 +91,21 @@ class LargeObject internal constructor(
     /** Moves to [position], counted from [ref], and returns the new position. */
     fun seek(position: Long, ref: SeekWhence = SeekWhence.SET): Long {
         checkClosed()
-        return session.createNativeQuery("SELECT lo_lseek64($1, $2, $3)")
+        return session.createNativeQuery("SELECT pg_catalog.lo_lseek64($1, $2, $3)")
             .fetchFieldStrict<Long>(fd, position, ref.value)
     }
 
     /** The current position, from the start. */
     fun tell(): Long {
         checkClosed()
-        return session.createNativeQuery("SELECT lo_tell64($1)")
+        return session.createNativeQuery("SELECT pg_catalog.lo_tell64($1)")
             .fetchFieldStrict<Long>(fd)
     }
 
     /** Cuts or extends the object to [length] bytes, extending with zero bytes. */
     fun truncate(length: Long) {
         checkClosed()
-        session.createNativeQuery("SELECT lo_truncate64($1, $2)")
+        session.createNativeQuery("SELECT pg_catalog.lo_truncate64($1, $2)")
             .fetchFieldStrict<Int>(fd, length)
     }
 
@@ -114,7 +114,7 @@ class LargeObject internal constructor(
         if (!closed) {
             closed = true
             try {
-                session.createNativeQuery("SELECT lo_close($1)")
+                session.createNativeQuery("SELECT pg_catalog.lo_close($1)")
                     .fetchFieldStrict<Int>(fd)
             } catch (e: Exception) {
                 // The descriptor stays open until the transaction ends, which is visible only from here.

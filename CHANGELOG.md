@@ -70,6 +70,13 @@
   `NetworkException(CONNECTION_ERROR)`, and every later call on it is told why, instead of leaving the half in the
   buffer for the next message to complete.
 
+- The type catalog query and the large object calls name what they call in `pg_catalog`: `OPERATOR(pg_catalog.!~)`,
+  `pg_catalog.lo_open` and the other `lo_*` functions. `lo_create`, `lo_open` and `lo_unlink` take an `oid` where the
+  driver passes an `integer`, and `pg_catalog` has no `!~` taking a `name` and a literal, so a role able to create
+  objects in a schema on the session's `search_path` could put an exact match there and have the driver run it with
+  the session's privileges, the catalog one on every connection that read the catalog. pgjdbc fixed the same in its
+  own catalog queries as CVE-2026-134844.
+
 ### Client
 
 #### Changed
@@ -88,6 +95,14 @@
   `OctaviusClient` no longer does, and code compiled against an earlier version has to be compiled again. Nothing
   outside could implement it, since the builders it hands out have internal constructors, and a client finding its
   sessions somewhere else is still a `SessionProvider` passed to `fromSessionProvider`.
+
+#### Fixed
+
+- `DYNAMIC_DTO_DDL` calls `pg_catalog.to_jsonb`, so `to_dynamic_dto` turns its value into JSON through PostgreSQL's
+  own function whatever the caller's `search_path` lists first. A `to_jsonb` taking the value's exact type, in a
+  schema on the path, ran instead, with the caller's privileges; `pg_catalog`'s takes `anyelement`, so for a `text`
+  value any such function was the better match. A database that has the functions gets the change when the DDL runs
+  again: `install()`, or a migration running `DYNAMIC_DTO_DDL` anew.
 
 ### Migrations
 

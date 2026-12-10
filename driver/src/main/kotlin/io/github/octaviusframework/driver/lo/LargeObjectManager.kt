@@ -30,13 +30,13 @@ class LargeObjectManager internal constructor(private val session: OctaviusSessi
 
     /** Creates an empty large object and returns its OID. */
     fun create(): Int {
-        return session.createNativeQuery("SELECT lo_create(0)")
+        return session.createNativeQuery("SELECT pg_catalog.lo_create(0)")
             .fetchFieldStrict<Int>()
     }
 
     /** Opens the large object [oid] in [mode]. */
     fun open(oid: Int, mode: LargeObjectMode = LargeObjectMode.READ_WRITE): LargeObject {
-        val fd = session.createNativeQuery("SELECT lo_open($1, $2)")
+        val fd = session.createNativeQuery("SELECT pg_catalog.lo_open($1, $2)")
             .fetchFieldStrict<Int>(oid, mode.value)
 
         return LargeObject(session, oid, fd)
@@ -44,7 +44,7 @@ class LargeObjectManager internal constructor(private val session: OctaviusSessi
 
     /** Deletes the large object [oid]. */
     fun unlink(oid: Int) {
-        session.createNativeQuery("SELECT lo_unlink($1)")
+        session.createNativeQuery("SELECT pg_catalog.lo_unlink($1)")
             .fetchFieldStrict<Int>(oid)
     }
 }
