@@ -282,8 +282,8 @@ interface SessionProvider : AutoCloseable {
 deciding when transactions begin and end.
 
 Where a framework owns transactions itself, implement this against it and pass it to
-`OctaviusClient.fromSessionProvider` — otherwise the two will each open one. For Spring that is some thirty-five
-lines over the driver's existing `OctaviusTemplate` and a `PlatformTransactionManager`:
+`OctaviusClient.fromSessionProvider` — otherwise the two will each open one. The client ships none for Spring; there
+it is some thirty-five lines over the driver's existing `OctaviusTemplate` and a `PlatformTransactionManager`:
 
 ```kotlin
 class SpringSessionProvider(

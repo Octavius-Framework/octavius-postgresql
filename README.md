@@ -10,11 +10,6 @@
 Everything Octavius has to say about talking to PostgreSQL from Kotlin: a driver that speaks the wire protocol
 directly, a data access layer built on it, and a migrator that keeps the schema up to date.
 
-They are separate artifacts on purpose. The driver is complete on its own — a connection pool and the driver
-are a working stack, and plenty of applications need nothing else. The client is for the layer above:
-somewhere to put a query that does not want a session threaded through its signature. Migrations answers a
-different question again, and takes the driver alone — never the client.
-
 ## What it looks like
 
 ```kotlin
@@ -54,14 +49,14 @@ and where a reasonable person would have chosen otherwise.
 
 ## What is here
 
-| Artifact                                       | What it is                                                                                                                                                                                                               |
-|:-----------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`driver`** — *the road*                      | The core. Wire Protocol v3.2 spoken directly, a type system read from your catalog, `COPY`, `LISTEN`/`NOTIFY`, Large Objects, TLS. [README](driver/README.md)                                                            |
-| **`client`** — *the praetor*                   | Session scoping, thread-bound transactions, query builders, transaction plans, `dynamic_dto`. [README](client/README.md)                                                                                                 |
-| **`client-scanner`** — *the census*            | Finds the annotated classes in your packages and registers them, so thirty types are named once instead of thirty times. [README](client-scanner/README.md)                                                              |
-| **`migrations`** — *the surveyor*              | A migrator on the driver: `V`/`R` naming, `.sql` files and Kotlin classes, checksums, an advisory lock, and a history table it keeps itself. [README](migrations/README.md)                                              |
-| **`pg-model`** — *the codex*                   | Multiplatform: the annotations Octavius reads off your own classes, a `BigDecimal` `commonMain` can name, and the serializers that keep it and PostgreSQL's dates intact through JSON. [README](pg-model/README.md)      |
-| **`driver-spring-integration`** — *the treaty* | `OctaviusTemplate`, the driver's own exceptions, Spring Boot autoconfiguration. [README](driver-spring-integration/README.md)                                                                                            |
+| Artifact                                       | What it is                                                                                                                                                                                                          |
+|:-----------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`driver`** — *the road*                      | The core. Wire Protocol v3.2 spoken directly, a type system read from your catalog, `COPY`, `LISTEN`/`NOTIFY`, Large Objects, TLS. [Guides](docs/driver/README.md)                                                  |
+| **`client`** — *the praetor*                   | Session scoping, thread-bound transactions, query builders, transaction plans, `dynamic_dto`. [Guides](docs/client/README.md)                                                                                       |
+| **`client-scanner`** — *the census*            | Finds the annotated classes in your packages and registers them, so thirty types are named once instead of thirty times. [Guide](docs/client/scanner.md)                                                            |
+| **`migrations`** — *the surveyor*              | A migrator on the driver: `V`/`R` naming, `.sql` files and Kotlin classes, checksums, an advisory lock, and a history table it keeps itself. [Guides](docs/migrations/README.md)                                    |
+| **`pg-model`** — *the codex*                   | Multiplatform: the annotations Octavius reads off your own classes, a `BigDecimal` `commonMain` can name, and the serializers that keep it and PostgreSQL's dates intact through JSON. [README](pg-model/README.md) |
+| **`driver-spring-integration`** — *the treaty* | `OctaviusTemplate`, the driver's own exceptions, Spring Boot autoconfiguration. [Guide](docs/driver/spring-integration.md)                                                                                          |
 
 The road carries the query, the praetor decides which court hears it, the census enrols the citizens so that
 none has to present itself by name, the surveyor keeps the boundary stones and the record of who moved them,
@@ -169,10 +164,9 @@ across two.
 declaration, rebuilt on each push to `master`. Reach for it when you need a signature, a property, or the
 values of an enum.
 
-The guides cover what a signature cannot show — how the pieces behave together. There are three sets, because
-the driver stands on its own and the client and migrations are each optional beside it:
-[the documentation index](docs/README.md) points at all three, and the driver's
-[Quickstart](docs/driver/quickstart.md) is where to start from an empty project.
+The guides cover what a signature cannot show — how the pieces behave together.
+[The documentation index](docs/README.md) points at the driver's, the client's and the migrations' sets, and the
+driver's [Quickstart](docs/driver/quickstart.md) is where to start from an empty project.
 
 ## Relation to octavius-database
 
