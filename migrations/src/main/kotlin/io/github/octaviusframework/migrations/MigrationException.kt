@@ -26,8 +26,8 @@ enum class MigrationExceptionReason {
     LOCK_NOT_ACQUIRED,
 
     /**
-     * The migrations on disk and the ones in the history disagree: one has changed since it ran, one the
-     * database has run is gone, or one arrived with a version below what is already applied.
+     * The migrations on disk and the ones in the history disagree: one has changed since it ran, a versioned
+     * one the database has run is gone, or one arrived with a version below what is already applied.
      */
     VALIDATION_FAILED,
 

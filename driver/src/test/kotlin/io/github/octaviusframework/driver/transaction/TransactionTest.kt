@@ -12,7 +12,6 @@ import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
-import io.github.octaviusframework.driver.session.OctaviusSessionImpl
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 import io.github.octaviusframework.driver.session.TransactionIsolationLevel
 import org.junit.jupiter.api.assertThrows
@@ -311,7 +310,7 @@ class TransactionTest : AbstractIntegrationTest() {
 
     @Test
     fun `a term the server cannot parse leaves the first statement refused rather than run alone`() {
-        val connection = (session as OctaviusSessionImpl).octaviusConnection
+        val connection = session.octaviusConnection
         val statements = listOf<OctaviusSessionOperations.() -> Unit>(
             { createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").executeUpdate() },
             { createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute() }
@@ -476,9 +475,8 @@ class TransactionTest : AbstractIntegrationTest() {
 
     @Test
     fun `TRANSACTION_NONE is refused through the JDBC facade as INVALID_ARGUMENT`() {
-        val internalSession = session as OctaviusSessionImpl
         val wrapper = assertThrows<SQLExceptionWrapper> {
-            internalSession.octaviusConnection.transactionIsolation = java.sql.Connection.TRANSACTION_NONE
+            session.octaviusConnection.transactionIsolation = java.sql.Connection.TRANSACTION_NONE
         }
         val innerEx = wrapper.wrappedException as InvalidOperationException
         assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, innerEx.reason)

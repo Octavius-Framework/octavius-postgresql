@@ -487,3 +487,10 @@ jobs:
       - name: Run Example Smoke Test
         working-directory: examples/console-app
         run: ./gradlew test
+
+      # The tasks the migrations Quickstart describes, which the smoke test does not start
+      - name: Run Example Migrations From Gradle
+        working-directory: examples/console-app
+        env:
+          CENSUS_DATABASE_URL: jdbc:octavius://localhost:5432/postgres
+        run: ./gradlew dbMigrate dbValidate

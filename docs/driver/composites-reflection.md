@@ -2,11 +2,11 @@
 
 *A Roman muster took the roll by name. The clerk called, the man answered, and where he happened to be standing in the
 line changed nothing. What the clerk could not do was work out from the answers which legion he was standing in front
-of — that had to be written at the head of the tablet before the first name was read. Reflective mapping here works the
+of: that had to be written at the head of the tablet before the first name was read. Reflective mapping here works the
 same way: attributes and properties find each other by name, in any order, and the one thing the driver cannot infer is
 which PostgreSQL type your class is meant to be.*
 
-The machinery behind it — which converter is chosen, what the registry does — is in [Type System](type-system.md).
+The machinery behind it (which converter is chosen, what the registry does) is in [Type System](type-system.md).
 
 Contents:
 * [Reading needs a class, writing needs a type](#reading-needs-a-class-writing-needs-a-type)
@@ -86,7 +86,7 @@ The type name defaults to the class name in `snake_case`, and `schema` pins it. 
 asked for by name needs none of this: registration is what turns the class back into the composite on the way out,
 and what the composite becomes when it is read as `Any`. Nothing is resolved against the catalog at registration
 time, so the order of `registerAutoComposite` and `reloadTypes()` does not matter; the type only has to exist by the
-time a query uses it. Registration is global for the database, so do it once at startup — see
+time a query uses it. Registration is global for the database, so do it once at startup; see
 [Scope](type-system.md#scope-a-session-handle-over-global-state).
 
 A type name is registered for one class and a class under one type name. A second class under a taken name, or a
@@ -95,7 +95,7 @@ the same name again changes nothing.
 
 Names are compared as written, so `address` and `provincia.address` are two, and each can have a class of its own. Read
 as `Any`, a composite becomes the class registered under its schema-qualified name, and failing that the one registered
-under the bare name — so one schema, a tenant's say, can map its type onto a class of its own while every other falls
+under the bare name. So one schema, a tenant's say, can map its type onto a class of its own while every other falls
 back to the shared one.
 
 ### What you can ask a composite column for
@@ -112,13 +112,13 @@ Registration changes one row of what a composite value can become:
 The `Any` row is how a composite nested inside a `Map<String, Any?>`, a `ROW(...)` read as a map among them, comes out
 as your own type rather than a map. Without a registration it is the map the row above gives, its attributes read as
 `Any` in turn, so a composite read as `Any` never comes back as the driver's container; that one is there when
-`PgComposite` is asked for by name. A hand-written converter can cover every row of this table too — see
+`PgComposite` is asked for by name. A hand-written converter can cover every row of this table too; see
 [Claim `Any` as well as the class](#claim-any-as-well-as-the-class).
 
 The `Map` row is keyed by attribute name, so its key type is `String`, or `Any`. Any other key type, `Map<Int, Any?>`
-say, fails with `MappingException(CONVERSION_ERROR)`. Only a [`ROW(...)`](#pgrecord--anonymous-row) converts its keys.
+say, fails with `MappingException(CONVERSION_ERROR)`. Only a [`ROW(...)`](#pgrecord-anonymous-row) converts its keys.
 
-The table is what one column answers. To move the whole column — and everything under it — to the `Map` row for one
+The table is what one column answers. To move the whole column, and everything under it, to the `Map` row for one
 query, without touching what the class is registered as anywhere else, see
 [Reading them all as maps](#reading-them-all-as-maps).
 
@@ -145,9 +145,9 @@ session.createNativeQuery("SELECT d.*, c AS campaign FROM dispatches d JOIN camp
 ```
 
 A property the query has no column or attribute for takes its default, so one pair of classes reads both ways: the
-dispatches inside a campaign have no `campaign`, and a campaign beside a dispatch has no `dispatches` — see
+dispatches inside a campaign have no `campaign`, and a campaign beside a dispatch has no `dispatches`; see
 [When a value is missing](#when-a-value-is-missing). Where the children should carry only some columns, or columns
-from several tables, a [`ROW(...)` of keys and values](#pgrecord--anonymous-row) names them instead.
+from several tables, a [`ROW(...)` of keys and values](#pgrecord-anonymous-row) names them instead.
 
 ### Registration is per class, not per graph
 
@@ -165,7 +165,7 @@ session.typeManager.registerAutoComposite<Assessment>()
 // Writing:  MappingException(NO_CONVERTER_FOUND), path = payload
 ```
 
-The `path` names the offending attribute — the fastest way to find the class you forgot. Passed on its own or in a
+The `path` names the offending attribute, the fastest way to find the class you forgot. Passed on its own or in a
 list, the class has no attribute to name; it fails with the same `NO_CONVERTER_FOUND`, and the details name the class.
 
 ## Writing a whole object as one parameter
@@ -187,7 +187,7 @@ val saved: Senator = session.createNamedQuery(
 One round trip, one parameter, no column-by-column plumbing, and the object handed back is the row that was written.
 
 `OVERRIDING USER VALUE` is what makes the key column ignore whatever the object carried and take its sequence value
-instead. The `0` above is a placeholder and nothing more — `9999` is discarded just the same. Coming back, `RETURNING *`
+instead. The `0` above is a placeholder and nothing more: `9999` is discarded just the same. Coming back, `RETURNING *`
 is read by the ordinary reflective row mapper, which needs no registration of its own; the registration is what the
 *parameter* side uses.
 
@@ -207,7 +207,7 @@ session.createNamedQuery("INSERT INTO senators OVERRIDING USER VALUE SELECT (@ro
 ```
 
 A bare `emptyList()` has to have its element type guessed from a first element that is not there, which is why it
-fails — see
+fails; see
 [An empty collection on its own needs its type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated).
 Inside a composite there is nothing to guess: the attribute's OID comes from the enclosing type's catalog definition, so
 the inference never runs. That holds for every nested value, and it is
@@ -215,10 +215,10 @@ the inference never runs. That holds for every nested value, and it is
 
 ### The key column decides which form you can use
 
-`SELECT (@row).*` sends every attribute, key included, so the key has to be neutralized server-side — which is what
+`SELECT (@row).*` sends every attribute, key included, so the key has to be neutralized server-side, which is what
 `OVERRIDING USER VALUE` does, and it works for identity columns **only**. Against a `serial` key it is silently a no-op:
 the placeholder is stored as written, the first call succeeds and reports `id = 0`, and the second fails with
-`ConstraintViolationException(UNIQUE_CONSTRAINT_VIOLATION)` naming `(id)=(0)` — one row later than its cause.
+`ConstraintViolationException(UNIQUE_CONSTRAINT_VIOLATION)` naming `(id)=(0)`, one row later than its cause.
 
 Naming the fields leaves the key out of the statement instead, which works whatever kind of key it is:
 
@@ -229,7 +229,7 @@ session.createNamedQuery(
 // Senator(id = 2, cognomen = Sulla, tags = [dictator])
 ```
 
-`VALUES` does the same with `DEFAULT` standing in for the key and no column list —
+`VALUES` does the same with `DEFAULT` standing in for the key and no column list:
 `INSERT INTO senators VALUES (DEFAULT, (@row).cognomen, (@row).tags) RETURNING *`. `DEFAULT` is the uniform answer for a
 key: it works for `serial` and for both flavours of `GENERATED … AS IDENTITY`, and it is the only value a
 `GENERATED ALWAYS AS (…) STORED` column accepts, so a computed column written as `DEFAULT` is calculated normally
@@ -239,7 +239,7 @@ Both cost a field list in the SQL and give up nothing else. The object still tra
 nested empty collection still takes its OID from the catalog, and `RETURNING *` still hands the whole entity back.
 
 What does not work is combining the two. `VALUES (DEFAULT, (@row).*)` against a key-carrying composite is
-`StatementException(SYNTAX_ERROR)` — *"INSERT has more expressions than target columns"* — because `.*` already expanded
+`StatementException(SYNTAX_ERROR)` (*"INSERT has more expressions than target columns"*), because `.*` already expanded
 the key. So: `.*` with no field list is what `OVERRIDING USER VALUE` exists for, and everything else names its fields.
 
 ### Upsert, and what it costs
@@ -257,13 +257,13 @@ session.createNamedQuery(
 ```
 
 Note what is missing from it: `OVERRIDING USER VALUE`. The two do not compose. With it in place the key is replaced
-before the conflict is ever evaluated, so every call inserts a new row and the update branch never runs — and it does
+before the conflict is ever evaluated, so every call inserts a new row and the update branch never runs, and it does
 that silently rather than complaining. One statement can generate a key or conflict on one you supplied, not both; an
 entity that may be either new or existing needs those two paths kept apart.
 
 ### Without the key in the class
 
-Where the object is an *insert shape* rather than an entity — no key at all — nothing has to be overridden:
+Where the object is an *insert shape* rather than an entity, with no key at all, nothing has to be overridden:
 
 ```kotlin
 data class NewSenator(val cognomen: String, val tags: List<String>)
@@ -276,13 +276,13 @@ This is the one shape where `.*` and `DEFAULT` do combine, since there is no key
 placeholder: `INSERT INTO senators VALUES (DEFAULT, (@row).*)` drops the column list as well. Reach for `DEFAULT` per
 column anywhere the table's own default should win over what the object holds.
 
-The trade is a second type to keep in step with the table — though that type *is* the insert contract, which is an
+The trade is a second type to keep in step with the table, though that type *is* the insert contract, which is an
 argument for it as much as against.
 
 > [!NOTE]
 > **The `VALUES` form is positional; the column-list form is not.** `VALUES (DEFAULT, (@row).*)` assumes the key is the
-> first column and that the composite's fields line up with the ones after it. Adding a column is survivable —
-> PostgreSQL appends, and a `VALUES` list shorter than the table gives the remaining columns their defaults — but
+> first column and that the composite's fields line up with the ones after it. Adding a column is survivable
+> (PostgreSQL appends, and a `VALUES` list shorter than the table gives the remaining columns their defaults), but
 > reordering or dropping one shifts the mapping with nothing to warn you. `INSERT INTO senators (cognomen, tags)
 > SELECT (@row).*` names what it writes and is unaffected by any of that, including a later `ADD COLUMN … NOT NULL
 > DEFAULT`, which simply takes its default. Prefer it unless you have a reason not to.
@@ -292,7 +292,7 @@ argument for it as much as against.
 Every reflective mapper uses the same metadata, computed once per class and cached for the lifetime of the JVM:
 
 * **The primary constructor is the whole contract.** Only its parameters are read. A property declared in the class body
-  is invisible in both directions — it is never populated from the database and never written to it. A private
+  is invisible in both directions: it is never populated from the database and never written to it. A private
   class and a private constructor property are read and written like public ones. A private primary constructor is
   never called: such a class is written, but reading one raises `MappingException(CONVERSION_ERROR)` naming it, and
   building it is left to a converter of its own, through its factory.
@@ -339,7 +339,7 @@ Which gives the whole matrix:
 | `val province: String? = "unknown"` | `"unknown"`                  | `null`                       |
 
 The bottom two cells on the right are the point of the rule. A `SELECT` that returned the column and found `NULL` has
-told you something, and a default is not allowed to overwrite it — so a non-nullable property is a mapping failure, and
+told you something, and a default is not allowed to overwrite it. So a non-nullable property is a mapping failure, and
 a nullable one is `null` even though a default exists. Nullability is what says "`NULL` is acceptable here"; a default
 is what says "this column may not be in the result set at all". They answer different questions, and a property can
 legitimately carry both.
@@ -348,7 +348,7 @@ The second row is the same rule from the other side. A nullable property with no
 needs its column, since nothing it declares says the column may be missing; `= null` is what says so.
 
 The exception carries the property in its `path`, so a failure five levels down in a nested composite names the field
-rather than the root — read [`MappingException.path`](exceptions.md) before reading the message.
+rather than the root, so read [`MappingException.path`](exceptions.md) before reading the message.
 
 ## Reading them all as maps
 
@@ -370,7 +370,7 @@ converted as `Any?`, a nested composite asked for as `Any?` reaches the same con
 composites hands its elements down the same way. A `ROW(...)`
 [already answers to a map](#the-raw-forms-pgcomposite-and-pgrecord) on its own.
 
-**Naming a class still gets the class.** Only `Any` and `Map` are claimed — *no preference* and *a dictionary* — so an
+**Naming a class still gets the class.** Only `Any` and `Map` are claimed (*no preference* and *a dictionary*), so an
 explicit ask in the same query is untouched:
 
 ```kotlin
@@ -393,7 +393,7 @@ val row = session.createNativeQuery("SELECT assessment, tribute FROM censuses")
     .registerResultConverter(compositesAsMaps("tribute"))     // "tribute", "public" to pin the schema
     .fetchRowStrict()
 
-row.get<Any>("assessment")   // Assessment — not the named type, so reflection still has it
+row.get<Any>("assessment")   // Assessment: not the named type, so reflection still has it
 row.get<Any>("tribute")      // a Map
 ```
 
@@ -412,7 +412,7 @@ many names it holds.
 ## Writing the converters by hand
 
 Reach for a hand-written pair when reflection is not the mapping you want: a legacy column layout, a value class, a
-shape assembled from several attributes — or a hot path where the reflective cost shows up in a profile.
+shape assembled from several attributes, or a hot path where the reflective cost shows up in a profile.
 
 ```kotlin
 data class Tribute(val amount: Int, val currency: String)
@@ -456,7 +456,7 @@ session.typeManager.registerParameterConverter(TributeParameterConverter())
 
 `ContainerFactory` (`types.containers` in a converter, `typeManager.containers` on a session) is the clean way to build one: `createComposite` by name or by OID.
 
-That pair replaces `registerAutoComposite` — the class needs no registration and nothing else changes at the call site.
+That pair replaces `registerAutoComposite`: the class needs no registration and nothing else changes at the call site.
 A `List<Tribute>` becomes a `tribute[]`, a `Tribute` nested inside another composite is converted through the same chain
 in both directions, and the parameter needs no `withPgType` and no `::cast` in the SQL, because a `PgComposite` carries
 its own OID and is therefore self-describing.
@@ -487,19 +487,19 @@ row.get<Any>("some_other_composite")             // untouched - a Map, or the cl
 ```
 
 Order matters in that predicate. Testing `sourceType` first and returning early is what keeps the `Any::class` clause
-from turning into the source-only leak [described below](#canconvert-has-to-narrow-on-both-axes) — a converter that
+from turning into the source-only leak [described below](#canconvert-has-to-narrow-on-both-axes): a converter that
 answered `Any` for *every* composite would displace the reflective one database-wide.
 
 ### `canConvert` has to narrow on both axes
 
-A result converter is indexed by the class the codec produced — `PgComposite` for *every* composite in the database, not
-just yours — so the `sourceType.name == "tribute"` and `expectedType.classifier == Tribute::class` halves above are both
+A result converter is indexed by the class the codec produced (`PgComposite` for *every* composite in the database, not
+just yours), so the `sourceType.name == "tribute"` and `expectedType.classifier == Tribute::class` halves above are both
 load-bearing. [Custom converters](type-system.md#custom-converters) shows what each half alone does.
 
 ### `getDefaultTypeName` is not for the composite
 
 The comment in the example above is deliberate. `getDefaultTypeName` exists so a converter whose output is a plain
-scalar can declare what PostgreSQL type it should go out as — that is how a registered enum reaches its type without a
+scalar can declare what PostgreSQL type it should go out as. That is how a registered enum reaches its type without a
 cast. **It is skipped entirely when a converter returns a `PgContainer`**, and a composite converter always returns one.
 Drop the override and the converter still works everywhere a composite goes: as a top-level parameter, nested in another
 composite, or as an element of an array.
@@ -529,13 +529,13 @@ assessed.withPgType("tribute_range")
 Both are what the **codec** layer produces, one step below the converters: their fields hold exactly what the codec for
 each attribute's OID decoded, and nothing there has been through a converter. A nested composite is another
 `PgComposite`, an array is a `PgArray`, an enum is its label as a `String`. An attribute of a base type is already the
-Kotlin value you want — the `Int` and the `String` the [hand-written converter](#writing-the-converters-by-hand) reads
-straight off — and anything the converter layer would have mapped stays raw until something maps it: `context.convert`
+Kotlin value you want (the `Int` and the `String` the [hand-written converter](#writing-the-converters-by-hand) reads
+straight off), and anything the converter layer would have mapped stays raw until something maps it: `context.convert`
 with the attribute's OID, which is the call `ReflectionCompositeConverter` makes for every attribute.
 
-That context is a converter's own argument. Outside one, read a raw form for what it says about **shape** —
-`attributeNames`, `getAttributeOid`, a `PgRecord`'s positional `fields` — and read the values through `row.get<T>(...)`,
-which has already run the whole chain, nested attributes included.
+That context is a converter's own argument. Outside one, read a raw form for what it says about **shape**
+(`attributeNames`, `getAttributeOid`, a `PgRecord`'s positional `fields`), and read the values
+through `row.get<T>(...)`, which has already run the whole chain, nested attributes included.
 
 ### `PgComposite`
 
@@ -552,18 +552,19 @@ raw.getAttributeOid("city")     // the OID of that attribute's type
 raw["city"] = "Ostia"           // mutable - this is how a converter builds one
 ```
 
-`get` is checked: asking an attribute for the wrong class throws `MappingException(CONVERSION_ERROR)` — *"Expected Int,
-got String"* — rather than a `ClassCastException` further down. The setters are what make `ContainerFactory` plus
+`get` is checked: asking an attribute for the wrong class throws `MappingException(CONVERSION_ERROR)` (*"Expected Int,
+got String"*) rather than a `ClassCastException` further down. The setters are what make `ContainerFactory` plus
 `PgComposite` a usable pair for hand-written parameter converters.
 
 A table's row type is a composite like any other, so `SELECT t FROM senators t` hands back a `PgComposite` whose
 attributes are the table's columns.
 
-### `PgRecord` — anonymous `ROW(...)`
+### `PgRecord`: anonymous `ROW(...)`
 
 An anonymous record carries no attribute names on the wire. What it is for is the shape it *does* have: an **ad-hoc
-keyed structure**, assembled in SQL, with the fields taken as alternating key/value pairs — read as a `Map`, or as a
-data class whose properties the keys name.
+keyed structure**, assembled in SQL, with the fields taken as alternating key/value pairs, read as a `Map`, or as a
+data class whose properties the keys name. The pairs are laid out as in `jsonb_build_object`, except that each value
+keeps its PostgreSQL type instead of becoming JSON.
 
 ```kotlin
 session.createNativeQuery("SELECT ROW('status', 'active', 'province', 7) AS r")
@@ -573,9 +574,9 @@ session.createNativeQuery("SELECT ROW('status', 'active', 'province', 7) AS r")
 Both halves of a pair go through the converter chain, against the type arguments of the `Map` asked for, so
 `Map<Int, String>` reads a record keyed by `int4` and `Map<Tribute, Int>` one keyed by a registered composite. Asked for
 as `Any`, or as a `Map` with nothing said about its arguments, each half is what the chain makes of it with nothing
-narrower named — a registered composite still arriving as its class.
+narrower named, a registered composite still arriving as its class.
 
-Values go through the same chain, so anything the driver can convert belongs on the right-hand side — a registered
+Values go through the same chain, so anything the driver can convert belongs on the right-hand side: a registered
 composite, an enum, an array, or another `ROW(...)`:
 
 ```sql
@@ -611,8 +612,8 @@ session.createNativeQuery(
 `granted_on` is a `date` the whole way and arrives as a `LocalDate`, with no type declared for the child anywhere.
 
 Three shapes are refused with `MappingException(CONVERSION_ERROR)` rather than guessed at, whichever way the record is
-read, each of them one that would otherwise drop a field: an odd number of fields — *"Record fields must be in
-key-value pairs"* — a `NULL` key, and a key equal to one already read. A key that converts to none of what was asked for
+read, each of them one that would otherwise drop a field: an odd number of fields (*"Record fields must be in
+key-value pairs"*), a `NULL` key, and a key equal to one already read. A key that converts to none of what was asked for
 fails where it is met instead, `NO_CONVERTER_FOUND` at the field's position. That is how an `int4` key arrives under
 `Map<String, Any?>`, and under a data class, whose keys are read as `String`.
 
@@ -667,20 +668,20 @@ registration, since its values go out one by one rather than as a composite.
   refused with `InvalidOperationException(INVALID_ARGUMENT)`.
 * **Data classes only, and only their primary constructor.** `registerAutoComposite` rejects anything else outright;
   properties declared in the class body are invisible in both directions.
-* **Only a default covers an absent column, and never a value.** `NULL` is a value, so nullability — not a default —
+* **Only a default covers an absent column, and never a value.** `NULL` is a value, so nullability, not a default,
   is what makes `NULL` acceptable, and a nullable property that may also be absent needs `= null`. A property may
   carry both.
 * **Passing a whole object as one composite parameter dodges the empty-collection problem.** A nested `emptyList()`
   takes its element OID from the attribute definition, so it needs no `withPgType`.
 * **`OVERRIDING USER VALUE` only affects identity columns.** It is the price of `(@row).*` with a key-carrying class,
-  and against a `serial` key it is silently a no-op whose collision surfaces a row later. Naming the fields instead —
-  or `DEFAULT` in a `VALUES` list — works with any kind of key and keeps the single-parameter benefits.
+  and against a `serial` key it is silently a no-op whose collision surfaces a row later. Naming the fields instead,
+  or `DEFAULT` in a `VALUES` list, works with any kind of key and keeps the single-parameter benefits.
 * **A generated key and `ON CONFLICT` do not compose.** `OVERRIDING USER VALUE` replaces the key before the conflict is
   evaluated, so the update branch never runs and nothing says so.
-* **A hand-written converter needs `canConvert` narrowed on both axes** — the Kotlin type asked for *and* the source
+* **A hand-written converter needs `canConvert` narrowed on both axes**: the Kotlin type asked for *and* the source
   PostgreSQL type.
-* **A hand-written converter has to claim `Any::class` too** if you want `row.get<Any>` — and therefore composites
-  nested inside a `Map` or a `ROW(...)` — to resolve to your class. Narrow on `sourceType` first.
+* **A hand-written converter has to claim `Any::class` too** if you want `row.get<Any>` (and therefore composites
+  nested inside a `Map` or a `ROW(...)`) to resolve to your class. Narrow on `sourceType` first.
 * **`getDefaultTypeName` is skipped for container-returning converters.** Override it only for the `Range<T>` case, or
   pin the range with `withPgType`.
 * **`ROW(...)` is a keyed structure, not a row.** No names on the wire: its fields are alternating key/value pairs,

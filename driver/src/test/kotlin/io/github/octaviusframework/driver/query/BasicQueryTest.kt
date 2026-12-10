@@ -221,4 +221,19 @@ class BasicQueryTest : AbstractIntegrationTest() {
             }
         }
     }
+
+    @Test
+    fun `a statement with more parameters than the protocol counts is refused unsent, and the session goes on`() {
+        // With a read timeout, so a session left out of step with the server fails here rather than hanging.
+        openSession { socketTimeout = 5 }.use { session ->
+            val count = 65536
+            val sql = (1..count).joinToString(", ", prefix = "SELECT ") { "\$$it" }
+
+            val e = assertFailsWith<InvalidOperationException> {
+                session.createNativeQuery(sql).fetchRows(*arrayOfNulls<Any?>(count))
+            }
+            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, e.reason)
+            assertEquals(42, session.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
+        }
+    }
 }

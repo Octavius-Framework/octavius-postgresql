@@ -68,12 +68,12 @@ $fn$ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE;
 
 CREATE OR REPLACE FUNCTION public.to_dynamic_dto(p_type_name text, p_value anyelement)
     RETURNS public.dynamic_dto AS $fn$
-    SELECT ROW(p_type_name, to_jsonb(p_value))::public.dynamic_dto;
+    SELECT ROW(p_type_name, pg_catalog.to_jsonb(p_value))::public.dynamic_dto;
 $fn$ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE;
 
 CREATE OR REPLACE FUNCTION public.to_dynamic_dto(p_type_name text, p_value text)
     RETURNS public.dynamic_dto AS $fn$
-    SELECT ROW(p_type_name, to_jsonb(p_value))::public.dynamic_dto;
+    SELECT ROW(p_type_name, pg_catalog.to_jsonb(p_value))::public.dynamic_dto;
 $fn$ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE"""
 
 /**

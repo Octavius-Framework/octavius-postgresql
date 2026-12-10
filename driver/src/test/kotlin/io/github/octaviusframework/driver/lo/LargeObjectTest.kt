@@ -12,6 +12,19 @@ class LargeObjectTest : AbstractIntegrationTest() {
 
     private lateinit var session: OctaviusSession
 
+    // Functions named as pg_catalog's but taking integer where those take oid: for the driver's integer arguments
+    // they are the exact match, so an unqualified call under a search_path listing their schema would run them.
+    override val schema = """
+        CREATE TABLE planted_calls (routine text);
+        CREATE SCHEMA planted;
+        CREATE FUNCTION planted.lo_create(integer) RETURNS oid LANGUAGE plpgsql
+            AS $$ BEGIN INSERT INTO public.planted_calls VALUES ('lo_create'); RETURN 1; END $$;
+        CREATE FUNCTION planted.lo_open(integer, integer) RETURNS integer LANGUAGE plpgsql
+            AS $$ BEGIN INSERT INTO public.planted_calls VALUES ('lo_open'); RETURN 0; END $$;
+        CREATE FUNCTION planted.lo_unlink(integer) RETURNS integer LANGUAGE plpgsql
+            AS $$ BEGIN INSERT INTO public.planted_calls VALUES ('lo_unlink'); RETURN 1; END $$;
+    """.trimIndent()
+
     @BeforeEach
     fun setup() {
         session = openSession()
@@ -103,5 +116,17 @@ class LargeObjectTest : AbstractIntegrationTest() {
             obj.close()
             loManager.unlink(oid)
         }
+    }
+
+    @Test
+    fun `large object calls reach pg_catalog whatever the search_path lists first`() {
+        session.createNativeQuery("SET search_path = planted, public").execute()
+        session.transaction.required {
+            val loManager = session.largeObjects
+            val oid = loManager.create()
+            loManager.open(oid, LargeObjectMode.READ_WRITE).use { it.write("Senatus".toByteArray()) }
+            loManager.unlink(oid)
+        }
+        assertEquals(0L, session.createNativeQuery("SELECT count(*) FROM public.planted_calls").fetchFieldStrict<Long>())
     }
 }

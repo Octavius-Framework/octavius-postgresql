@@ -1,7 +1,7 @@
 # Transactions
 
 *A commander in the field could agree terms with an enemy, but the agreement bound Rome only once the Senate ratified
-it. After the Caudine Forks the Senate refused, and the terms simply ceased to exist — the war resumed as though nothing
+it. After the Caudine Forks the Senate refused, and the terms simply ceased to exist: the war resumed as though nothing
 had ever been agreed. A transaction is that arrangement: the work is real while it runs, and it counts only if the
 commit is granted.*
 
@@ -20,7 +20,7 @@ Contents:
 
 A fresh session runs in **auto-commit mode** (`session.autoCommit == true`): every statement is its own transaction, committed the moment it succeeds. Nothing is grouped, nothing is held open.
 
-Grouping statements means leaving that mode — either through a block, or by setting `autoCommit = false` yourself.
+Grouping statements means leaving that mode, either through a block, or by setting `autoCommit = false` yourself.
 
 ## Block API
 
@@ -31,7 +31,7 @@ Available through `session.transaction`. Both blocks commit on success, roll bac
 Runs the block inside a transaction, joining one if it is already open.
 
 - **Nothing active:** opens a transaction, commits on success, rolls back on exception, restores `autoCommit` afterwards.
-- **Transaction already active:** the block simply runs inside it — no new boundary, no savepoint. An exception propagates and rolls back the *whole* outer transaction.
+- **Transaction already active:** the block simply runs inside it, with no new boundary and no savepoint. An exception propagates and rolls back the *whole* outer transaction.
 
 ```kotlin
 session.transaction.required {
@@ -40,14 +40,14 @@ session.transaction.required {
 }
 ```
 
-Both blocks also take the terms the transaction runs under — isolation, read-only, the two timeouts and a
+Both blocks also take the terms the transaction runs under: isolation, read-only, the two timeouts and a
 snapshot. See [Terms for one transaction](#terms-for-one-transaction).
 
 ### `nested { ... }`
 
 Runs the block inside a savepoint, so its failure can be absorbed without losing the surrounding work.
 
-- **Transaction already active:** takes a savepoint, releases it on success, rolls back to it on exception — the outer transaction survives and stays usable.
+- **Transaction already active:** takes a savepoint, releases it on success, rolls back to it on exception. The outer transaction survives and stays usable.
 - **Nothing active:** there is nothing to nest inside, so it behaves exactly like `required`.
 
 ```kotlin
@@ -64,7 +64,7 @@ session.transaction.required {
 }
 ```
 
-Note the `try` around the nested block: `nested` rolls back to its savepoint and then **rethrows**. Rolling back is not the same as swallowing — if you want the outer transaction to carry on, you have to catch it, exactly as above. Without the `catch`, the exception would keep travelling and take the outer transaction down with it.
+Note the `try` around the nested block: `nested` rolls back to its savepoint and then **rethrows**. Rolling back is not the same as swallowing: if you want the outer transaction to carry on, you have to catch it, exactly as above. Without the `catch`, the exception would keep travelling and take the outer transaction down with it.
 
 > [!IMPORTANT]
 > Inside both blocks the receiver is `OctaviusSessionOperations`, which deliberately hides `commit()`, `rollback()` and `autoCommit`. The block owns the transaction lifecycle; nothing inside it can quietly commit half of it.
@@ -84,17 +84,17 @@ For integrating with an existing transaction manager, or when commit and rollbac
 
 **Leaving auto-commit opens a transaction, and its `BEGIN` goes out with the first statement.** `session.autoCommit = false` sends nothing. The session is `IN_TRANSACTION` from that line on, but the server hears of the transaction only when a statement arrives: the driver sends the `BEGIN` together with that statement, at no round trip of its own. A transaction that never runs a statement never reaches the server, and ending it sends nothing either.
 
-**`commit()` and `rollback()` end the transaction, and the next statement begins another.** The session stays `IN_TRANSACTION` until you turn auto-commit back on, so there is no need to "begin" anything before the next statement — and nothing is left open on the server in between.
+**`commit()` and `rollback()` end the transaction, and the next statement begins another.** The session stays `IN_TRANSACTION` until you turn auto-commit back on, so there is no need to "begin" anything before the next statement, and nothing is left open on the server in between.
 
-**As far as the server is concerned, a transaction starts at its first statement.** PostgreSQL fixes the transaction's `now()` at that moment, and a `transactionTimeout` starts counting from it. Before it — between `autoCommit = false` and the first statement, or between a `commit()` and the next one — the backend reports plain `idle`, not `idle in transaction`, so `idle_in_transaction_session_timeout` has nothing to act on. Nothing is lost by waiting: PostgreSQL takes no snapshot, no lock and no transaction id until a statement runs, however early the `BEGIN` arrives.
+**As far as the server is concerned, a transaction starts at its first statement.** PostgreSQL fixes the transaction's `now()` at that moment, and a `transactionTimeout` starts counting from it. Before it (between `autoCommit = false` and the first statement, or between a `commit()` and the next one) the backend reports plain `idle`, not `idle in transaction`, so `idle_in_transaction_session_timeout` has nothing to act on. Nothing is lost by waiting: PostgreSQL takes no snapshot, no lock and no transaction id until a statement runs, however early the `BEGIN` arrives.
 
-Once statements start running, the ordinary rules apply — a write consumes a transaction id, and under `REPEATABLE READ` or `SERIALIZABLE` the snapshot lasts the whole transaction, which holds back cleanup. From then on the backend is `idle in transaction` whenever your code is busy elsewhere, and `idle_in_transaction_session_timeout` does act: the server ends the session, connection and all, and whatever touches it next gets `SessionTerminatedException(TRANSACTION_TIMEOUT)`.
+Once statements start running, the ordinary rules apply: a write consumes a transaction id, and under `REPEATABLE READ` or `SERIALIZABLE` the snapshot lasts the whole transaction, which holds back cleanup. From then on the backend is `idle in transaction` whenever your code is busy elsewhere, and `idle_in_transaction_session_timeout` does act: the server ends the session, connection and all, and whatever touches it next gets `SessionTerminatedException(TRANSACTION_TIMEOUT)`.
 
 > [!NOTE]
-> **A pool configured with `auto-commit=false` saves nothing, and commits nothing you do not commit yourself.** Switching auto-commit costs no round trip — turning it off sends nothing, and turning it back on after a commit sends nothing either — so there is nothing for a pool to save by leaving it off. What it does do: with HikariCP's `isAutoCommit = false`, every session borrowed from the pool is inside a transaction from its first statement, and one closed without a `commit()` has that transaction rolled back as it closes. Whatever it wrote is gone, and nothing of it reaches the next borrower.
+> **A pool configured with `auto-commit=false` saves nothing, and commits nothing you do not commit yourself.** Switching auto-commit costs no round trip (turning it off sends nothing, and turning it back on after a commit sends nothing either), so there is nothing for a pool to save by leaving it off. What it does do: with HikariCP's `isAutoCommit = false`, every session borrowed from the pool is inside a transaction from its first statement, and one closed without a `commit()` has that transaction rolled back as it closes. Whatever it wrote is gone, and nothing of it reaches the next borrower.
 
 > [!WARNING]
-> **Setting `autoCommit = true` commits whatever is open — it does not discard it.** Returning to auto-commit mode issues a `COMMIT`, so work you never explicitly committed is made permanent rather than thrown away. If you meant to abandon it, call `rollback()` *before* flipping the flag. This is the JDBC contract for `setAutoCommit` rather than an Octavius decision, but it catches people out often enough to be worth spelling out.
+> **Setting `autoCommit = true` commits whatever is open; it does not discard it.** Returning to auto-commit mode issues a `COMMIT`, so work you never explicitly committed is made permanent rather than thrown away. If you meant to abandon it, call `rollback()` *before* flipping the flag. This is the JDBC contract for `setAutoCommit` rather than an Octavius decision, but it catches people out often enough to be worth spelling out.
 
 ```kotlin
 session.autoCommit = false      // nothing sent yet
@@ -110,16 +110,16 @@ try {
 }
 ```
 
-Calling `commit()` or `rollback()` while auto-commit is on throws `InvalidOperationException(AUTO_COMMIT_VIOLATION)` — there is no transaction of yours to end.
+Calling `commit()` or `rollback()` while auto-commit is on throws `InvalidOperationException(AUTO_COMMIT_VIOLATION)`: there is no transaction of yours to end.
 
 ## Savepoints
 
 Savepoints undo part of a transaction without abandoning all of it. `nested { }` is the ergonomic wrapper; these are the primitives underneath, and they all require auto-commit to be off:
 
-- `session.setSavepoint()` — an unnamed savepoint, `octavius_savepoint_1`, `_2`, … on the server.
-- `session.setSavepoint(name)` — a named one. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
-- `session.rollback(savepoint)` — undoes everything since that savepoint, leaving the transaction alive.
-- `session.releaseSavepoint(savepoint)` — drops the savepoint; it can no longer be rolled back to.
+- `session.setSavepoint()`: an unnamed savepoint, `octavius_savepoint_1`, `_2`, … on the server.
+- `session.setSavepoint(name)`: a named one. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
+- `session.rollback(savepoint)`: undoes everything since that savepoint, leaving the transaction alive.
+- `session.releaseSavepoint(savepoint)`: drops the savepoint; it can no longer be rolled back to.
 
 ```kotlin
 session.autoCommit = false
@@ -143,11 +143,11 @@ try {
 
 An unnamed savepoint answers `getSavepointId()` and throws on `getSavepointName()`; a named one does the reverse, both with `InvalidOperationException(INVALID_SAVEPOINT)`.
 
-A savepoint the server no longer has — released, or set after one that was released or rolled back to — is refused by the server instead, as `TransactionStateException(MISPLACED_STATEMENT)`, and like any server error it leaves the transaction [aborted](#transaction-state).
+A savepoint the server no longer has (released, or set after one that was released or rolled back to) is refused by the server instead, as `TransactionStateException(MISPLACED_STATEMENT)`, and like any server error it leaves the transaction [aborted](#transaction-state).
 
 ## Transaction state
 
-`session.transactionState` reports what the *server* thinks, taken from the status flag PostgreSQL attaches to every completed exchange — not from a client-side guess. The one addition is the `BEGIN` still waiting for a statement: with auto-commit off, the session answers `IN_TRANSACTION` from the moment it was turned off, not from the first statement.
+`session.transactionState` reports what the *server* thinks, taken from the status flag PostgreSQL attaches to every completed exchange, not from a client-side guess. The one addition is the `BEGIN` still waiting for a statement: with auto-commit off, the session answers `IN_TRANSACTION` from the moment it was turned off, not from the first statement.
 
 | State            | Meaning                                                                       |
 |:-----------------|:------------------------------------------------------------------------------|
@@ -155,7 +155,7 @@ A savepoint the server no longer has — released, or set after one that was rel
 | `IN_TRANSACTION` | A transaction is open and healthy.                                            |
 | `FAILED`         | A statement inside the transaction failed; PostgreSQL is awaiting a rollback. |
 
-The `FAILED` state is the one worth knowing about. Once a statement inside a transaction errors, PostgreSQL refuses everything that follows until the transaction is unwound — so the second failure you see is not a new bug:
+The `FAILED` state is the one worth knowing about. Once a statement inside a transaction errors, PostgreSQL refuses everything that follows until the transaction is unwound, so the second failure you see is not a new bug:
 
 ```kotlin
 session.autoCommit = false
@@ -172,9 +172,9 @@ session.rollback()
 session.transactionState                                  // IN_TRANSACTION again, and usable
 ```
 
-Two ways out: `rollback()`, which discards the whole transaction and leaves the next statement to begin a fresh one, or — if you saw it coming — a `nested { }` block around the risky part, whose savepoint rollback clears the failure while keeping everything before it. That is the practical reason to reach for `nested` rather than `required`.
+Two ways out: `rollback()`, which discards the whole transaction and leaves the next statement to begin a fresh one, or, if you saw it coming, a `nested { }` block around the risky part, whose savepoint rollback clears the failure while keeping everything before it. That is the practical reason to reach for `nested` rather than `required`.
 
-**`commit()` is not a third.** PostgreSQL answers a `COMMIT` in an aborted transaction with a `ROLLBACK` and no error, so sent, it would report a commit that never happened — the work before the failure gone, and nobody told. The driver does not send it: `commit()` raises `InvalidOperationException(COMMIT_OF_FAILED_TRANSACTION)`, and so does switching `autoCommit` back on, which commits. It knows the state from the last `ReadyForQuery`, so the refusal costs no round trip. A `required { }` block that caught a failure and carried on meets the same refusal at its own commit, and rolls back as it would for any other throw.
+**`commit()` is not a third.** PostgreSQL answers a `COMMIT` in an aborted transaction with a `ROLLBACK` and no error, so sent, it would report a commit that never happened: the work before the failure gone, and nobody told. The driver does not send it: `commit()` raises `InvalidOperationException(COMMIT_OF_FAILED_TRANSACTION)`, and so does switching `autoCommit` back on, which commits. It knows the state from the last `ReadyForQuery`, so the refusal costs no round trip. A `required { }` block that caught a failure and carried on meets the same refusal at its own commit, and rolls back as it would for any other throw.
 
 ## Terms for one transaction
 
@@ -195,23 +195,23 @@ session.transaction.required(
 
 Whatever of them is asked for travels **right behind the `BEGIN`**, so it costs no round trip of its
 own: `SET TRANSACTION` for the isolation level, the read-only flag and a snapshot, `SET LOCAL` for the
-timeouts. Ask for none of them — the default — and the `BEGIN` goes alone.
+timeouts. Ask for none of them (the default) and the `BEGIN` goes alone.
 
-The `BEGIN` goes out with the block's first statement, and so do the terms. A term the server refuses — a
-`statementTimeout` longer than PostgreSQL accepts, `SERIALIZABLE` on a hot standby — fails that statement, and
+The `BEGIN` goes out with the block's first statement, and so do the terms. A term the server refuses (a
+`statementTimeout` longer than PostgreSQL accepts, `SERIALIZABLE` on a hot standby) fails that statement, and
 the block rolls back as it would for any other failure. A block that runs no statement sends no terms, and
 nothing else.
 
 **The two timeouts do not fail the same way.** A statement that outlives `statementTimeout` is cancelled: it
 comes back as `ExecutionAbortedException`, the block rolls back as it would over any other
 failure, and the session is as usable as before. `transactionTimeout` is PostgreSQL's `transaction_timeout`, and
-when that runs out the server ends the session rather than the transaction — whether a statement is running or
+when that runs out the server ends the session rather than the transaction, whether a statement is running or
 the block is busy elsewhere. It reaches you as `SessionTerminatedException(TRANSACTION_TIMEOUT)`, and the
 connection is gone with it. That is the one to reach for where the transaction must not outlast its time even
 while your code holds it open doing something else; `statementTimeout` is the one that costs nothing when it
 fires. See [Error Handling](exceptions.md#8-sessionterminatedexception). A `transactionTimeout` replaces any
-`transaction_timeout` the server would start the transaction with — set for the database, the role or the
-session — whether it is shorter or longer.
+`transaction_timeout` the server would start the transaction with (set for the database, the role or the
+session), whether it is shorter or longer.
 
 **`snapshot` has the transaction read the database as another one saw it.** It takes the name a transaction
 exported with `pg_export_snapshot()`, and goes out as `SET TRANSACTION SNAPSHOT` behind the isolation level:
@@ -236,12 +236,12 @@ All of them end when the transaction ends. That is the difference from the sessi
 section, and it is the reason to prefer this form: nothing is left on the connection, so there is nothing for
 a pool to clean up and nothing for the next borrower to inherit. The other side of it is that
 `session.transactionIsolationLevel` reads the *session*, so it will answer `READ_COMMITTED` while a
-`SERIALIZABLE` block is running — correctly, since that is what the session is on.
+`SERIALIZABLE` block is running, correctly, since that is what the session is on.
 
 **Where a transaction is already running, none of them applies and a warning says so.** Isolation and
 read-only cannot be changed once a transaction has begun, and a timeout would be worse than ignored: `SET
 LOCAL` binds to the transaction rather than to the block, so it would quietly stand over the rest of the outer
-transaction after the inner block returned. The same holds for `nested` on its savepoint path — a savepoint is
+transaction after the inner block returned. The same holds for `nested` on its savepoint path: a savepoint is
 a point inside a transaction, not a transaction, and there is nothing there to give an isolation level to.
 Where the terms have to hold, the block needs a transaction of its own.
 
@@ -254,18 +254,18 @@ session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE
 session.readOnly = true
 ```
 
-`TransactionIsolationLevel` offers `READ_UNCOMMITTED`, `READ_COMMITTED` (PostgreSQL's default), `REPEATABLE_READ` and `SERIALIZABLE`. PostgreSQL treats `READ_UNCOMMITTED` as `READ_COMMITTED` — it has no dirty reads to offer. Anything outside the four, such as JDBC's `TRANSACTION_NONE`, is rejected with `InvalidOperationException(INVALID_ARGUMENT)`.
+`TransactionIsolationLevel` offers `READ_UNCOMMITTED`, `READ_COMMITTED` (PostgreSQL's default), `REPEATABLE_READ` and `SERIALIZABLE`. PostgreSQL treats `READ_UNCOMMITTED` as `READ_COMMITTED`, having no dirty reads to offer. Anything outside the four, such as JDBC's `TRANSACTION_NONE`, is rejected with `InvalidOperationException(INVALID_ARGUMENT)`.
 
 > [!NOTE]
 > These two are the **session** door, and are what you reach for when the setting should outlive one
 > transaction. For a single transaction, prefer the parameters on `required` in
-> [Terms for one transaction](#terms-for-one-transaction) — they cost no round trip of their own and leave
+> [Terms for one transaction](#terms-for-one-transaction); they cost no round trip of their own and leave
 > nothing behind.
 
 > [!NOTE]
-> Both settings change the **session default**, not just the current transaction: each issues a `SET SESSION CHARACTERISTICS AS TRANSACTION ...`, plus a `SET TRANSACTION ...` when a transaction has already begun on the server. One whose `BEGIN` is still waiting for its first statement needs no more than the session setting, which that `BEGIN` picks up. They therefore apply to every later transaction on that connection — but on a pooled connection the pool cleans up after you. HikariCP tracks `transactionIsolation` and `readOnly` and restores its own defaults when the connection returns, so a change made through these properties does not follow the connection to its next borrower.
+> Both settings change the **session default**, not just the current transaction: each issues a `SET SESSION CHARACTERISTICS AS TRANSACTION ...`, plus a `SET TRANSACTION ...` when a transaction has already begun on the server. One whose `BEGIN` is still waiting for its first statement needs no more than the session setting, which that `BEGIN` picks up. They therefore apply to every later transaction on that connection, but on a pooled connection the pool cleans up after you. HikariCP tracks `transactionIsolation` and `readOnly` and restores its own defaults when the connection returns, so a change made through these properties does not follow the connection to its next borrower.
 
 > [!WARNING]
-> Setting the same thing by running the SQL yourself — `session.createNativeQuery("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE").execute()` — escapes that tracking completely, and the next borrower inherits it. That is a general rule about connection state rather than anything specific to isolation levels — see [What survives a return to the pool](initialization.md#what-survives-a-return-to-the-pool).
+> Setting the same thing by running the SQL yourself (`session.createNativeQuery("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE").execute()`) escapes that tracking completely, and the next borrower inherits it. That is a general rule about connection state rather than anything specific to isolation levels; see [What survives a return to the pool](initialization.md#what-survives-a-return-to-the-pool).
 
-Serializable transactions can fail at commit even though every statement succeeded. That arrives as a `ConcurrencyException` — `SERIALIZATION_FAILURE` for `40001`, `DEADLOCK_DETECTED` for `40P01` — and both are worth retrying, unlike most failures. See [Error Handling](exceptions.md) for the full picture.
+Serializable transactions can fail at commit even though every statement succeeded. That arrives as a `ConcurrencyException` (`SERIALIZATION_FAILURE` for `40001`, `DEADLOCK_DETECTED` for `40P01`), and both are worth retrying, unlike most failures. See [Error Handling](exceptions.md) for the full picture.

@@ -114,9 +114,9 @@ internal class OctaviusConnection(
             try {
                 // A probe, so it opens nothing: a health check must not begin the transaction a BEGIN is waiting for.
                 if (tightens) {
-                    stream.withReadTimeout(requested) { queryExecutor.control("") }
+                    stream.withReadTimeout(requested) { queryExecutor.sync() }
                 } else {
-                    queryExecutor.control("")
+                    queryExecutor.sync()
                 }
                 true
             } catch (e: InvalidOperationException) {

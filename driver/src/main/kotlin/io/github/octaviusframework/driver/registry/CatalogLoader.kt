@@ -13,6 +13,8 @@ internal object CatalogLoader {
      */
     fun load(holder: CatalogHolder, queryExecutor: QueryExecutor) {
         // typtype: b base, c composite, d domain, e enum, p pseudo, r range, m multirange.
+        // pg_catalog has no !~ taking (name, name), the exact match for a name against a literal, so an unqualified
+        // one would run such an operator from any schema on the session's search_path.
         val typesSql = """
             SELECT 
                 t.oid, t.typname, t.typelem, t.typarray, t.typtype, t.typbasetype, n.nspname,
@@ -27,7 +29,7 @@ internal object CatalogLoader {
             LEFT JOIN pg_catalog.pg_range r ON t.oid = r.rngtypid
             LEFT JOIN pg_catalog.pg_attribute a ON t.typrelid = a.attrelid AND a.attnum > 0 AND a.attisdropped = false
             WHERE NOT (t.typtype = 'c' AND n.nspname IN ('pg_catalog', 'information_schema'))
-            AND n.nspname !~ '^pg_(toast_)?temp_[0-9]+$'
+            AND n.nspname OPERATOR(pg_catalog.!~) '^pg_(toast_)?temp_[0-9]+$'
             AND NOT (t.typtype = 'p' AND t.typname NOT IN ('void', 'record', '_record', 'unknown'))
             ORDER BY t.oid, e.enumsortorder, a.attnum
         """.trimIndent()

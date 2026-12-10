@@ -93,12 +93,16 @@ internal class PgInputStream(
     /** Whether a read would find something without waiting; over TLS, only what is already decrypted counts. */
     fun hasPending(): Boolean = position < limit || inputStream.available() > 0
 
-    /** Reads one byte, refilling the buffer if it is spent. */
+    /**
+     * Reads one byte, refilling the buffer if it is spent. Counted only once read, so the polling timeouts of a
+     * listener waiting for a message's tag never use up the bound.
+     */
     fun readByte(): Byte {
-        take(1)
+        if (messageLeft == 0) outOfStep(messageTag, messageLength, "fewer than its contents take")
         if (position >= limit) {
             fillBuffer()
         }
+        messageLeft--
         return buffer[position++]
     }
 

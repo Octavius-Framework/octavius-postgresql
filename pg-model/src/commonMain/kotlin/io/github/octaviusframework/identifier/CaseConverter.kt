@@ -8,8 +8,8 @@ object CaseConverter {
      * Rewrites [value] from one convention into another.
      *
      * The string is split into words according to [from] and rejoined according to [to]. An acronym is
-     * kept whole where the next character makes that unambiguous — `parseXMLDocument` splits as
-     * `parse` / `XML` / `Document` — and a digit stays in the word it follows, so `b2bCustomer` splits as
+     * kept whole where the next character makes that unambiguous (`parseXMLDocument` splits as
+     * `parse` / `XML` / `Document`), and a digit stays in the word it follows, so `b2bCustomer` splits as
      * `b2b` / `Customer`.
      *
      * @param value The identifier to rewrite.

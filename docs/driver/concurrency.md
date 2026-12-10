@@ -1,7 +1,7 @@
 # Concurrency and Virtual Threads
 
 *A Roman road carried the traffic of an empire, and then narrowed to a bridge over a gorge that took one cart at a time.
-The queue that formed there was not a failure of the road — it was the one place the width was fixed. A connection is
+The queue that formed there was not a failure of the road: it was the one place the width was fixed. A connection is
 that bridge: everything around it scales, and the wire itself stays exactly one conversation wide.*
 
 The driver is blocking: `fetchObjects<T>()` holds its thread until the rows are there, and there is no async API beside
@@ -69,7 +69,7 @@ Eight coroutines sharing one session would get the same results one after anothe
 The connections are the limit: as many statements run at once as the pool hands out connections, and a thousand
 virtual threads against a pool of ten are a thousand tasks waiting for ten connections. `Dispatchers.IO` works too, but
 it runs on a bounded set of platform threads, so its size is a limit of its own. `Dispatchers.Default` is sized for CPU
-work, and blocking it starves everything else in the process. The listener loops take an optional dispatcher and use
+work, and blocking it starves everything else in the process. The listener loop takes an optional dispatcher and uses
 `Virtual` when none is given.
 
 ## What is shared beyond the connection

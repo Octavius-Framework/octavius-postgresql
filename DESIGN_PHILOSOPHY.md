@@ -2,7 +2,7 @@
 
 *Augustus was offered the dictatorship and refused it, taking instead the powers that came with offices Rome
 already recognised. He changed what the machinery did without changing what it looked like from outside.
-Octavius does the same to JDBC: a `Connection`, a `DataSource`, a pool that recognises both — and none of JDBC
+Octavius does the same to JDBC: a `Connection`, a `DataSource`, a pool that recognises both, and none of JDBC
 underneath.*
 
 The [README](README.md) states five principles. This is the file that argues for them: the decisions that were
@@ -31,7 +31,7 @@ the one that does.
 
 ## SQL is not a problem to be solved
 
-Most data access layers treat SQL as an implementation detail to be hidden — a thing the library generates so
+Most data access layers treat SQL as an implementation detail to be hidden: a thing the library generates so
 you do not have to look at it. That trade buys you portability you will never use, and sells you the one
 language in your stack that is declarative, decades-stable, and understood by every profiler, every DBA and
 every `EXPLAIN` you will ever run.
@@ -61,8 +61,8 @@ does.
 
 The rest follows from that choice rather than adding to it. The driver speaks PostgreSQL's wire protocol instead
 of wrapping a portable interface, which is open only to a driver with one engine to speak to. The client's
-builders render one grammar, so they carry PostgreSQL's clauses as they are — `RETURNING` on all three writes,
-`ON CONFLICT`, `OVERRIDING … VALUE`, `UPDATE … FROM`, `DELETE … USING` — where a builder over several engines
+builders render one grammar, so they carry PostgreSQL's clauses as they are (`RETURNING` on all three writes,
+`ON CONFLICT`, `OVERRIDING … VALUE`, `UPDATE … FROM`, `DELETE … USING`), where a builder over several engines
 renders each one per engine, emulates it, or leaves it out.
 
 The cost is stated plainly: this runs against PostgreSQL and nothing else, ever.
@@ -86,7 +86,7 @@ filled in, and it says `INSERT` or `UPDATE` because you did. A `data class` is a
 came back or a value that goes out, and stops being interesting once it has crossed. The mapping works one
 value at a time, remembers nothing, and is the only thing between the row and your object.
 
-*It is not an ORM. It is a **ROME** — a Relational-Object Mapping Engine, because all rows lead to ROME.*
+*It is not an ORM. It is a **ROME**: a Relational-Object Mapping Engine, because all rows lead to ROME.*
 
 ## Why speak the protocol rather than wrap a driver
 
@@ -119,14 +119,14 @@ or above, and a `search_path` reported at all.
 
 The wire protocol is a separate question, and it is worth being straight about how it was answered, because it
 was answered the other way first. The driver asks for v3.2, which arrived in 18, and for a while it refused any
-server that offered less — demanding the protocol looked like a cheap and exact way of demanding the server, one
-check at the handshake. It was cheap, but it was not exact. Nothing here needs v3.2 as such — its headline change
-is a longer cancel key, kept at whatever length it arrives — while what sits between an application and its
+server that offered less. Demanding the protocol looked like a cheap and exact way of demanding the server, one
+check at the handshake. It was cheap, but it was not exact. Nothing here needs v3.2 as such (its headline change
+is a longer cancel key, kept at whatever length it arrives), while what sits between an application and its
 database often speaks v3.0 and nothing newer. Most poolers do, because libpq still asks for v3.0 by default and
 nothing has made them move. Refusing v3.0 refused PostgreSQL 18 behind every one of them. So a v3.0 answer is
 taken, and the server behind it is judged by what it reports.
 
-The alternative that stays rejected is the one the heading is about — keeping a path for older *servers*. That
+The alternative that stays rejected is the one the heading is about: keeping a path for older *servers*. That
 means resolving the search path a second way, and carrying that way forever, because a compatibility shim is
 the hardest thing there is to remove. It would also be the path nobody develops against, which is where the
 bugs would live. Refusing at login makes the failure immediate, total and legible, rather than a feature that
@@ -138,14 +138,14 @@ thing over either version.
 Six artifacts are published, dependencies run one way only, and no module assumes the ones above it exist.
 Each coordinate is separate because taking it costs something that whoever does not need it should not pay:
 
-| Artifact                    | Why it is not folded into the one below it                                                                                                                                               |
-|:----------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `driver`                    | A complete stack on its own — sessions, queries, the type system, transactions, `LISTEN`/`NOTIFY`, `COPY`. Everything else is optional beside it.                                        |
-| `client`                    | Builders, transaction plans, `dynamic_dto`. A data access layer is a set of opinions, and this is where they live rather than in the driver.                                             |
-| `client-scanner`            | Walking a classpath correctly — jars in jars, the module path, a fat jar — needs ClassGraph. Registering types by hand needs no such dependency, and most applications register by hand. |
-| `migrations`                | Beside the client, not under it: a migrator is a thing you may already have.                                                                                                             |
-| `driver-spring-integration` | Pulls `spring-boot-starter-jdbc` and HikariCP. Nobody outside Spring should inherit that.                                                                                                |
-| `pg-model`                  | Multiplatform, with no driver behind it — the annotations and serializers a class shared with a Kotlin/JS frontend needs, on a target where there is no JVM to put a driver on.          |
+| Artifact                    | Why it is not folded into the one below it                                                                                                                                             |
+|:----------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `driver`                    | A complete stack on its own: sessions, queries, the type system, transactions, `LISTEN`/`NOTIFY`, `COPY`. Everything else is optional beside it.                                       |
+| `client`                    | Builders, transaction plans, `dynamic_dto`. A data access layer is a set of opinions, and this is where they live rather than in the driver.                                           |
+| `client-scanner`            | Walking a classpath correctly (jars in jars, the module path, a fat jar) needs ClassGraph. Registering types by hand needs no such dependency, and most applications register by hand. |
+| `migrations`                | Beside the client, not under it: a migrator is a thing you may already have.                                                                                                           |
+| `driver-spring-integration` | Pulls `spring-boot-starter-jdbc` and HikariCP. Nobody outside Spring should inherit that.                                                                                              |
+| `pg-model`                  | Multiplatform, with no driver behind it: the annotations and serializers a class shared with a Kotlin/JS frontend needs, on a target where there is no JVM to put a driver on.         |
 
 So the split is not packaging hygiene, it is a statement about what you are allowed to disagree with. Want the
 driver and your own data access layer? Take the driver and write it. Already have a migrator, or register your
@@ -154,15 +154,15 @@ those an argument to have with its maintainer; separate artifacts make them choi
 
 One row of that table is less of a choice than it looks, and it is worth saying so rather than leaving it to be
 discovered. **A JDBC migration tool cannot run on this driver.** The JDBC surface goes exactly as far as
-connection pools need — `Connection`, `DataSource`, `Statement` — and `executeQuery` is not implemented,
+connection pools need (`Connection`, `DataSource`, `Statement`), and `executeQuery` is not implemented,
 because there is no `ResultSet` here and nothing internal wants one. So Flyway and Liquibase need pgjdbc,
 which means a second driver and a second connection story alongside this one. `migrations` exists because of
-that, not despite it. Running your migrations outside the application entirely — `psql` in a pipeline, a
-container step — remains as available as it ever was.
+that, not despite it. Running your migrations outside the application entirely (`psql` in a pipeline, a
+container step) remains as available as it ever was.
 
 ## Why the type registry is global per database
 
-Register a composite through one session and every other session pointing at that database sees it —
+Register a composite through one session and every other session pointing at that database sees it,
 including sessions from a different pool. The registry is keyed by the servers and the database name, and it is
 JVM-wide.
 
@@ -182,7 +182,7 @@ configuration done in code.
 
 So the registry is keyed by what a URL can say. What that costs is that two parts of one application cannot
 register different classes for the same type on one database. Registration is a startup step, done once, from
-one thread, and everything after it is lock-free on the read path — the catalog is one immutable value, and a
+one thread, and everything after it is lock-free on the read path: the catalog is one immutable value, and a
 registration replaces it whole.
 
 What it means in practice is that registration is *not* a per-request tool, and the scoped alternative is a
@@ -192,7 +192,7 @@ query's own converters rather than a second global registry. See
 ## Why registration order is the override mechanism
 
 Converters are consulted newest-first and the first one whose `canConvert` says yes takes the value. There is
-no priority number, no `@Order`, and no way to remove a converter once registered — a later registration simply
+no priority number, no `@Order`, and no way to remove a converter once registered. A later registration simply
 shadows an earlier one.
 
 The previous generation settled overrides by rule instead: a custom handler replaced the built-in one for its
@@ -207,18 +207,18 @@ Two consequences follow, and both are deliberate. A query's own converters are c
 session's, which is what makes
 [per-query overrides](docs/client/queries.md#per-query-converters) possible without touching global state. And
 the annotation scanner does **not** discover converters, because a classpath scan has no defined order and
-would make priority differ between builds — see
+would make priority differ between builds; see
 [What It Does Not Scan](docs/client/scanner.md#what-it-does-not-scan).
 
 ## Why nothing is created behind your back
 
-The library issues no DDL you did not ask for. `dynamic_dto` is a type you install — in a migration, which is
+The library issues no DDL you did not ask for. `dynamic_dto` is a type you install: in a migration, which is
 the reading this project prefers, or through an explicit `install()` call. No type is created on first use, and
 no schema is inspected and quietly corrected. The one table the library creates is the migrator's history, when
 you call `migrate()`.
 
 The reason is that a library which writes to your schema has taken a decision that belongs to whoever owns the
-migration history — and it takes it at a moment nobody is watching, on whichever connection happened to be
+migration history, and it takes it at a moment nobody is watching, on whichever connection happened to be
 first, possibly in production, possibly concurrently with a deploy. The failure modes of that are not worth the
 line of setup it saves.
 
@@ -254,21 +254,21 @@ with the application's own `Json`, which is one line. See
 The terminal methods block the calling thread. No query anywhere in the API is `suspend`.
 
 The one place coroutines do appear is `LISTEN`/`NOTIFY`, and it is the exception that shows the rule:
-`NotificationManager` exposes its notifications as a `SharedFlow` and its listener loops as `suspend`
-functions, because waiting for something the server will send *whenever it likes* is the one thing here that
-genuinely has nothing to occupy a thread with. A query does — it has a connection out on loan for its whole
+`NotificationManager` exposes its notifications as a `SharedFlow` and its listener loop as a `suspend`
+function, because waiting for something the server will send *whenever it likes* is the one thing here that
+genuinely has nothing to occupy a thread with. A query does: it has a connection out on loan for its whole
 length.
 
-The old argument for this was that JDBC is blocking and no library can change that. It does not apply here —
+The old argument for this was that JDBC is blocking and no library can change that. It does not apply here:
 this driver *is* the protocol, and a suspending API over non-blocking I/O was genuinely on the table.
 
 The argument that survives is different. **The concurrency limit is the server, not the threads.** A statement
-runs in a backend process, one at a time per connection, and `max_connections` — 100 by default, three of them
-held back for superusers — caps how many backends there are. A pool repeats that number on the client side, and
+runs in a backend process, one at a time per connection, and `max_connections` (100 by default, three of them
+held back for superusers) caps how many backends there are. A pool repeats that number on the client side, and
 a pooler such as PgBouncer lets more clients connect than there are backends, but neither makes more of them:
 the statements running at once are at most the backends the server has. A thousand coroutines are a thousand
 tasks waiting for those, and no amount of suspension changes that number. What a `suspend` API buys is not
-throughput but the ability to hold a great many waiting callers cheaply — and since JDK 21, a virtual thread does
+throughput but the ability to hold a great many waiting callers cheaply. Since JDK 21, a virtual thread does
 that too, at the cost of a blocking call that reads exactly like the sequential code it is.
 
 So the API stays blocking and honest about it, and `OctaviusDispatchers.Virtual` is shipped for launching that
@@ -277,7 +277,7 @@ work from a coroutine. The reader can see where the thread boundary is. See
 a session per coroutine, not one session shared by many.
 
 None of which stops you having the call-site shape, and it is worth being clear that the library is not
-withholding anything difficult — a suspending façade is a few lines in your own code:
+withholding anything difficult: a suspending façade is a few lines in your own code:
 
 ```kotlin
 suspend inline fun <reified T : Any> RunnableQuery<*>.awaitObjects(
@@ -286,33 +286,33 @@ suspend inline fun <reified T : Any> RunnableQuery<*>.awaitObjects(
 ```
 
 That it is this short is the argument, not a consolation. Shipped from here the same five lines would read as
-a claim about concurrency that they do not make — `suspend` in a signature is taken to mean the call does not
+a claim about concurrency that they do not make: `suspend` in a signature is taken to mean the call does not
 occupy anything while it waits, and a query still holds a connection, with a backend behind it, for as long as
 it waits. Written in your project
 it is what it is: a thread boundary you placed, on a dispatcher you named.
 
 The session a transaction runs on is bound to the thread, which is why work handed to another thread does not
-inherit it — and why `SessionProvider` is a seam rather than a fixed `ThreadLocal`, for the frameworks that
+inherit it, and why `SessionProvider` is a seam rather than a fixed `ThreadLocal`, for the frameworks that
 decide that question differently.
 
 ## Why exceptions, and `DataResult` when you ask for it
 
-Failures throw. `DataResult<T>` exists, is a sealed `Success`/`Failure`, and is opt-in — `asResult()` on a
-builder, or a `dbResult { }` block around a stretch of code.
+Failures throw. `DataResult<T>` exists, is a sealed `Success`/`Failure`, and is opt-in, through a `dbResult { }` block
+around whatever the failure should be a value of: one query, a stretch of code, a whole transaction.
 
 The previous generation had this the other way round: every operation returned a `DataResult`. The case for that
 is real: the signature is honest, and failure is handled at the call site. What it costs is that *every* call is a
 failure to handle, including those inside a transaction block that is going to roll back anyway, where the only
 sensible response is to abort. That is ceremony at every step, and it makes nothing safer.
 
-Throwing by default puts the ceremony where the decision is. An exception you actually intend to handle — a
-`ConstraintViolationException` on a duplicate insert, a `ConcurrencyException` worth retrying — is caught where
+Throwing by default puts the ceremony where the decision is. An exception you actually intend to handle (a
+`ConstraintViolationException` on a duplicate insert, a `ConcurrencyException` worth retrying) is caught where
 you handle it, and everything else propagates to the boundary that logs it. Where you want the result shape, you
 say so, and the same boundary applies either way.
 
 What makes this work is that the exceptions are worth catching. They descend from one `OctaviusException`, the
 class says what kind of failure it is and, where there are several, a `reason` enum says which one, `path` says
-where in a nested structure it happened, and the query context travels with it — so
+where in a nested structure it happened, and the query context travels with it, so
 `catch (e: ConstraintViolationException)` is a precise thing to write and the message is worth reading when nothing
 catches it. See [Exceptions](docs/driver/exceptions.md).
 
@@ -379,13 +379,13 @@ happen here:
   fetched later, so nothing can fail later, in a frame that no longer knows why.
 * **A full JDBC implementation.** The `Connection`, `DataSource` and `Statement` exist so that HikariCP and
   Spring recognise this as a driver and manage it as one. They are not there to run JDBC tooling, and
-  `executeQuery` is unimplemented rather than emulated — half a `ResultSet` would be worse than none.
+  `executeQuery` is unimplemented rather than emulated: half a `ResultSet` would be worse than none.
 
 ## When this is not the right tool
 
 * **You need to support more than PostgreSQL.** Nothing here is portable and none of it tries to be.
 * **You want a mapping layer to own the schema.** Entities-first development, generated DDL, migrations
-  derived from classes — that is a coherent way to work, and it is the opposite of this one.
+  derived from classes: that is a coherent way to work, and it is the opposite of this one.
 * **Your team wants to write no SQL.** That is a legitimate position and this library will make it worse, not
   better.
 * **You are on PostgreSQL 17 or older.** The connection refuses it at login, on purpose.

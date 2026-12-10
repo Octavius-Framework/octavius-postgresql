@@ -1,6 +1,6 @@
 # Octavius Migrations Documentation
 
-*Rome dated itself by its consuls. The Fasti were the list of them, year by year, kept as one continuous roll —
+*Rome dated itself by its consuls. The Fasti were the list of them, year by year, kept as one continuous roll,
 and the list was appended to, never rewritten. A year already on it was a year that had happened, whatever
 anyone later wished had been done differently.*
 
@@ -14,7 +14,7 @@ required nor consulted.
 
 | Document                                            | Description                                                                                 |
 |:----------------------------------------------------|:--------------------------------------------------------------------------------------------|
-| [Quickstart](quickstart.md)                         | One call at startup, where migrations live, what the first run does, and every config option |
+| [Quickstart](quickstart.md)                         | One call at startup, where migrations live, the first run, Gradle, and every config option  |
 | [Writing Migrations](writing-migrations.md)         | Naming, `.sql` and Kotlin, placeholders, and the migration that cannot run in a transaction |
 | [History and Validation](history-and-validation.md) | The history table, checksums, what stops a run and why, baseline, `target`, out of order    |
 | [Logging](logging.md)                               | What a run narrates at each level, and where the statements themselves are                  |
@@ -24,7 +24,7 @@ required nor consulted.
 
 `migrate()` borrows one session and holds it throughout:
 
-1. **Finds the migrations** — the `.sql` files in the configured locations and the classes in the configured
+1. **Finds the migrations**, the `.sql` files in the configured locations and the classes in the configured
    packages. This happens before the lock, and touches nothing but the classpath and the disk.
 2. **Takes the migration lock**, waiting if another instance is already running.
 3. **Creates the history table** if this database has never seen one.
@@ -32,7 +32,8 @@ required nor consulted.
 5. **Refuses, or applies.** Everything that can stop a run stops it here, before a single migration runs: a
    name that is not a name, two migrations claiming one version, a file that has changed since it ran. What is
    left is applied in version order.
-6. **Releases the lock** and reports what it applied.
+6. **Releases the lock** and reports what it applied, after having the driver read its type catalogue again
+   if it applied anything, so the types the migrations created map on the next query.
 
 Two instances of an application starting together therefore produce one migration run and one short wait,
 rather than a race.

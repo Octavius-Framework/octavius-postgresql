@@ -1,6 +1,7 @@
 package io.github.octaviusframework.driver.replication
 
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.AfterEach
@@ -187,7 +188,7 @@ class PgOutputConsumerExampleTest : AbstractIntegrationTest() {
             run("UPDATE senator SET cognomen = 'Cato' WHERE id = 1")
             run("BEGIN; DELETE FROM senator WHERE id = 1; INSERT INTO legion VALUES (10, 'Legio X'); COMMIT")
             val after = openSession().use {
-                PgLsn.parse(it.createNativeQuery("SELECT pg_current_wal_lsn()::text").fetchField<String>())
+                it.createNativeQuery("SELECT pg_current_wal_lsn()").fetchField<PgLsn>()
             }
             awaitUntil("everything sent and acknowledged") { sent.size == 3 && stream.lastAcknowledgedLsn >= after }
 

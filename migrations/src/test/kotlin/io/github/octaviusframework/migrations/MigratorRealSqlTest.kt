@@ -196,6 +196,22 @@ class MigratorRealSqlTest {
         assertFalse(firstExists, "a bad file stops the run before the database is touched at all")
     }
 
+    // ------------------------------------------------------ the type catalogue afterwards
+
+    @Test
+    fun `a type a migration created reads on another session with no reload of its own`(@TempDir dir: Path) {
+        dir.resolve("V1__status.sql").writeText(
+            "CREATE TYPE $schema.legio_status AS ENUM ('ON_CAMPAIGN', 'IN_GARRISON');"
+        )
+
+        OctaviusMigrator(MigrationTestDatabase.dataSource(), config(dir)).migrate()
+
+        val status = onSession { session ->
+            session.createNativeQuery("SELECT 'ON_CAMPAIGN'::$schema.legio_status").fetchFieldStrict<String>()
+        }
+        assertEquals("ON_CAMPAIGN", status)
+    }
+
     // ------------------------------------------------------ the session afterwards
 
     @Test

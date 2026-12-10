@@ -14,9 +14,6 @@ import io.github.octaviusframework.driver.exception.TypeException
  * Runs [block] and returns what it produced as a [DataResult]: a failure the application is expected to handle
  * becomes [DataResult.Failure], and one that means the calling code is wrong is still thrown.
  *
- * One query has [asResult][io.github.octaviusframework.client.query.RunnableQuery.asResult] and a transaction
- * [transactionResult][OctaviusClient.transactionResult]; this is for anything else.
- *
  * ```kotlin
  * val senators: DataResult<List<Senator>> = dbResult {
  *     db.execute {
@@ -27,9 +24,8 @@ import io.github.octaviusframework.driver.exception.TypeException
  * }
  * ```
  *
- * Not around the queries inside a [transaction][OctaviusClient.transaction]: the block then ends normally and the
- * transaction goes on to commit. [transactionResult][OctaviusClient.transactionResult] rolls back on a returned
- * failure instead.
+ * Around a [transaction][OctaviusClient.transaction], not around the queries inside one: there the block ends
+ * normally and the transaction goes on to commit.
  */
 inline fun <T> dbResult(crossinline block: () -> T): DataResult<T> =
     try {

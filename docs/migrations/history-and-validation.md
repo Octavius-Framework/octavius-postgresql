@@ -1,7 +1,7 @@
 # History and Validation
 
 *The censor's roll was what the state acted on. A citizen declared himself, the declaration went on the roll,
-and from then on the roll was the answer — a man whose declaration disagreed with it had that settled before
+and from then on the roll was the answer: a man whose declaration disagreed with it had that settled before
 anything else about him proceeded. And when a city was taken into the census for the first time, it was written
 down as it already stood; nobody rebuilt it to match an empty page.*
 
@@ -27,7 +27,7 @@ schema is created if it is not there.
 | `installed_by`      | The database user that ran it                                                 |
 | `installed_on`      | When                                                                          |
 
-Every column is plain `text`, `bigint` or `timestamptz` — no enum types are created, so the table is safe to
+Every column is plain `text`, `bigint` or `timestamptz`: no enum types are created, so the table is safe to
 read and query with nothing but the values above.
 
 **`script` is the file name, not the path it was found at**, so moving a migration between two configured
@@ -37,7 +37,7 @@ locations does not make it a new one. Where it came from is in the log and in `M
 
 A `.sql` migration is hashed over its content. A byte-order mark, the line endings, and whitespace at the very
 end of the file are normalised away first, so the same file checked out on Windows and on Linux hashes the
-same. **Everything else counts, whitespace inside the file included** — reformatting a migration that has
+same. **Everything else counts, whitespace inside the file included**: reformatting a migration that has
 already run is a change to it, and the run will say so.
 
 A migration written in Kotlin records no checksum unless it
@@ -45,7 +45,7 @@ A migration written in Kotlin records no checksum unless it
 checksum for.
 
 **Placeholders do not enter into it.** A `.sql` file is hashed as it was written, before `${name}` is filled
-in — so a value that differs between two deployments is not a change to the migration, and the same file runs
+in, so a value that differs between two deployments is not a change to the migration, and the same file runs
 in both without either database refusing the other's. See
 [Placeholders](writing-migrations.md#placeholders).
 
@@ -59,7 +59,9 @@ in both without either database refusing the other's. See
 | `OUT_OF_ORDER`   | Not applied, and below a version that already is                  | refuses¹    |
 | `APPLIED`        | Applied, unchanged                                                | skips it    |
 | `CHANGED`        | Applied, and the file has changed since                           | refuses     |
-| `MISSING`        | The database ran it and there is no file or class for it any more | refuses     |
+| `MISSING`        | A versioned one ran, and no file or class has it any more         | refuses     |
+| `RETIRED`        | A repeatable one ran, and its file has been deleted or renamed    | skips it    |
+| `NEWER`          | A newer release ran it: above every version this application has  | skips it    |
 | `INCOMPLETE`     | A previous run died part-way through it                           | refuses     |
 | `BELOW_BASELINE` | At or below the version this database was adopted at              | skips it    |
 | `ABOVE_TARGET`   | Above `target`                                                    | skips it    |
@@ -69,9 +71,12 @@ in both without either database refusing the other's. See
 **Everything that refuses does so before a single migration runs**, so a run that stops on validation has left
 the database untouched.
 
+`validate()` refuses on the same rows and stops there, applying nothing; see
+[Ask before doing](quickstart.md#ask-before-doing).
+
 ## When a migration fails
 
-**In a transaction — the default.** The migration's work and the row recording it are in one transaction, so a
+**In a transaction (the default).** The migration's work and the row recording it are in one transaction, so a
 failure takes both. The database is exactly as it was, no row is written, and the migration is `PENDING` again.
 Fix the file and run again; there is nothing to repair.
 
@@ -90,10 +95,10 @@ then delete its row from the history table so the run can go on.
 ```
 
 That is the whole recovery: look, fix by hand, delete the row. There is no setting that carries on past it.
-The exception that says so is `MigrationException(HISTORY_INCOMPLETE)` — see [When a Run Is
+The exception that says so is `MigrationException(HISTORY_INCOMPLETE)`; see [When a Run Is
 Refused](exceptions.md) for the rest of them.
 
-A row still saying `RUNNING` means the process died in the middle rather than a statement failing — same
+A row still saying `RUNNING` means the process died in the middle rather than a statement failing: same
 refusal, same answer.
 
 ## Adopting a database that already exists
@@ -120,14 +125,29 @@ needing them:
 MigratorConfig(sqlLocations = listOf("db/migration"), target = "12")
 ```
 
-**`outOfOrder`** applies a migration whose version is below one already applied — a branch merged after a
+**`outOfOrder`** applies a migration whose version is below one already applied, such as a branch merged after a
 release. Off by default: with it on, two databases can end up having run the same migrations in different
 orders.
+
+## An older release on a newer database
+
+A release rolled back after its successor migrated, or the old half of a blue/green deployment restarting, finds
+the successor's migrations in the history with no file for them. Those above every version it has are `NEWER`,
+and the run goes past them with a warning in the log: the schema is newer already, and refusing would not make it
+older.
+
+Whether the old code works on that schema is up to how those migrations were written. One that adds a nullable
+column or a table goes unnoticed; one that drops what the old code reads breaks it at its first query rather than
+at the migrator.
+
+A versioned row missing from below the newest version the application has is still `MISSING` and refused, and a
+newer migration left `FAILED` or `RUNNING` still stops the run as `INCOMPLETE`. An application that finds no
+versioned migration at all has nothing to measure the history against, so every versioned row it does not have is `MISSING`.
 
 ## Two instances starting together
 
 The run holds a PostgreSQL advisory lock for its whole length, and **waits** for it rather than failing: the
-instance that lost the race starts a moment later. `lockTimeout` — thirty seconds by default — bounds the wait,
+instance that lost the race starts a moment later. `lockTimeout` (thirty seconds by default) bounds the wait,
 and running out of it raises `LOCK_NOT_ACQUIRED`, which is the one failure here worth retrying on. It bounds that
 wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
 no limit unless the connection or the migration sets one.

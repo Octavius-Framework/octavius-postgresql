@@ -52,15 +52,25 @@ internal object MigrationValidation {
         // Rows with nothing on disk answering for them. The baseline marker is not one of these - it never
         // had a file, and reporting it as missing would make every adopted database look broken.
         val matched = infos.mapNotNull { it.applied }.toHashSet()
+        val highestKnown = discovered.mapNotNull { it.version }.maxOrNull()
         val orphans = realRows.filterNot { it in matched }.map { row ->
+            val version = row.version
             MigrationInfo(
-                version = row.version,
+                version = version,
                 description = row.description,
                 script = row.script,
                 origin = null,
                 checksum = null,
-                status = if (row.state == MigrationState.SUCCESS) MigrationStatus.MISSING
-                else MigrationStatus.INCOMPLETE,
+                status = when {
+                    row.state != MigrationState.SUCCESS -> MigrationStatus.INCOMPLETE
+                    // A definition retired or renamed with its file. What it created goes with a versioned migration,
+                    // not with the file, and a fresh database built without it is built as intended.
+                    version == null -> MigrationStatus.RETIRED
+                    // Past the end of what this application has rather than a hole in it. With nothing versioned
+                    // found there is no end to be past, and the row is missing like any other.
+                    highestKnown != null && version > highestKnown -> MigrationStatus.NEWER
+                    else -> MigrationStatus.MISSING
+                },
                 applied = row
             )
         }

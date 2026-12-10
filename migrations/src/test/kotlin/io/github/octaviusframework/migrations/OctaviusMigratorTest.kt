@@ -10,6 +10,8 @@ import io.github.octaviusframework.migrations.history.MigrationState
 import io.github.octaviusframework.migrations.history.MigrationType
 import io.github.octaviusframework.testsupport.TestDatabase
 import java.nio.file.Path
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -29,6 +31,9 @@ class OctaviusMigratorTest {
     fun freshSchema() = MigrationTestDatabase.reset()
 
     companion object {
+        /** An advisory lock in the single-key space, which the migrator's two-key lock never meets. */
+        private const val HELD_KEY = 1_487_000_001L
+
         @JvmStatic
         @AfterAll
         fun cleanUp() = MigrationTestDatabase.drop()
@@ -47,6 +52,9 @@ class OctaviusMigratorTest {
 
     private fun info(config: MigratorConfig): List<MigrationInfo> =
         onSession { OctaviusMigrator.onSession(it, config).info() }
+
+    private fun validate(config: MigratorConfig): List<MigrationInfo> =
+        onSession { OctaviusMigrator.onSession(it, config).validate() }
 
     /** Whether a table exists in the test schema. */
     private fun tableExists(name: String): Boolean = onSession { session ->
@@ -248,6 +256,33 @@ class OctaviusMigratorTest {
     }
 
     @Test
+    fun `a release older than the database goes past what a newer one applied`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        val newer = dir.resolve("V2__second.sql")
+        newer.writeText(creates("second"))
+        migrate(config(dir))
+
+        // The release before, which never had V2, starting against the database its successor migrated
+        java.nio.file.Files.delete(newer)
+
+        assertTrue(migrate(config(dir)).isEmpty())
+        assertEquals(listOf(MigrationStatus.APPLIED, MigrationStatus.NEWER), info(config(dir)).map { it.status })
+    }
+
+    @Test
+    fun `a history with no versioned migration found to measure it against is missing, not newer`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        migrate(config(dir))
+
+        // A location holding the wrong files: nothing versioned, so no end of what the application has
+        java.nio.file.Files.delete(dir.resolve("V1__first.sql"))
+        dir.resolve("R__view.sql").writeText("CREATE OR REPLACE VIEW $schema.v AS SELECT 1 AS n;")
+
+        val e = assertThrows<MigrationException> { migrate(config(dir)) }
+        assertEquals(MigrationExceptionReason.VALIDATION_FAILED, e.reason)
+    }
+
+    @Test
     fun `a migration arriving below one already applied is refused`(@TempDir dir: Path) {
         dir.resolve("V2__second.sql").writeText(creates("second"))
         migrate(config(dir))
@@ -350,6 +385,33 @@ class OctaviusMigratorTest {
         assertEquals(1, info(config(dir)).count { it.version == null })
     }
 
+    @Test
+    fun `a renamed repeatable migration runs under its new name and the old one is walked past`(@TempDir dir: Path) {
+        val file = dir.resolve("R__view.sql")
+        file.writeText("CREATE OR REPLACE VIEW $schema.v AS SELECT 1 AS n;")
+        migrate(config(dir))
+
+        java.nio.file.Files.move(file, dir.resolve("R__01_view.sql"))
+
+        assertEquals(listOf("01 view"), migrate(config(dir)).applied.map { it.description })
+        assertEquals(
+            mapOf("01 view" to MigrationStatus.APPLIED, "view" to MigrationStatus.RETIRED),
+            info(config(dir)).associate { it.description to it.status }
+        )
+    }
+
+    @Test
+    fun `a repeatable migration left half-applied still stops the run once its file is gone`(@TempDir dir: Path) {
+        val file = dir.resolve("R__partly.sql")
+        file.writeText("-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM nope;")
+        assertThrows<MigrationException> { migrate(config(dir)) }
+
+        java.nio.file.Files.delete(file)
+
+        val e = assertThrows<MigrationException> { migrate(config(dir)) }
+        assertEquals(MigrationExceptionReason.HISTORY_INCOMPLETE, e.reason)
+    }
+
     // ---------------------------------------------------------------- baseline and target
 
     @Test
@@ -418,6 +480,78 @@ class OctaviusMigratorTest {
 
         assertEquals(MigrationStatus.CHANGED, info.status)
         assertTrue(info.checksum != info.applied?.checksum, "both checksums should be there to compare")
+    }
+
+    // ---------------------------------------------------------------- validate
+
+    @Test
+    fun `validate refuses a drifted checksum that info only reports`(@TempDir dir: Path) {
+        val file = dir.resolve("V1__first.sql")
+        file.writeText(creates("first"))
+        migrate(config(dir))
+        file.writeText(creates("first") + "\n-- changed")
+
+        val e = assertThrows<MigrationException> { validate(config(dir)) }
+
+        assertEquals(MigrationExceptionReason.VALIDATION_FAILED, e.reason)
+    }
+
+    @Test
+    fun `validate creates nothing and does not refuse what is pending`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+
+        val infos = validate(config(dir))
+
+        assertEquals(listOf(MigrationStatus.PENDING), infos.map { it.status })
+        assertFalse(tableExists("history"), "validate must not bring the history table into being")
+    }
+
+    @Test
+    fun `validate waits out a run in progress rather than calling it half-applied`(@TempDir dir: Path) {
+        // Outside a transaction a migration is recorded RUNNING before its first statement, the same row a run
+        // that died in the middle leaves. This one stays on its first statement until the test lets it go.
+        dir.resolve("V1__held.sql").writeText(
+            "-- octavius:no-transaction\nSELECT pg_advisory_lock($HELD_KEY);\nSELECT pg_advisory_unlock($HELD_KEY);"
+        )
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val (migrating, validating) = onSession { holder ->
+                holder.createNativeQuery("SELECT pg_advisory_lock($HELD_KEY)").execute(ignoreRows = true)
+                try {
+                    val migrating = pool.submit<MigrationReport> { migrate(config(dir)) }
+                    awaitAdvisoryWaiters(1)
+                    val validating = pool.submit<List<MigrationInfo>> { validate(config(dir)) }
+                    awaitAdvisoryWaiters(2) { validating.isDone }
+                    migrating to validating
+                } finally {
+                    holder.createNativeQuery("SELECT pg_advisory_unlock($HELD_KEY)").execute(ignoreRows = true)
+                }
+            }
+
+            assertEquals(1, migrating.get(10, TimeUnit.SECONDS).applied.size)
+            assertEquals(listOf(MigrationStatus.APPLIED), validating.get(10, TimeUnit.SECONDS).map { it.status })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** Waits until [count] backends are queued for an advisory lock here, or [stop] says none will be. */
+    private fun awaitAdvisoryWaiters(count: Long, stop: () -> Boolean = { false }) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!stop()) {
+            val waiting = onSession { session ->
+                session.createNativeQuery(
+                    """
+                    SELECT count(*) FROM pg_locks
+                    WHERE locktype = 'advisory' AND NOT granted
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                    """.trimIndent()
+                ).fetchFieldStrict<Long>()
+            }
+            if (waiting >= count) return
+            check(System.nanoTime() < deadline) { "$count backends never queued for an advisory lock" }
+            Thread.sleep(20)
+        }
     }
 
     // ---------------------------------------------------------------- through a DataSource

@@ -5,15 +5,10 @@
 [![API Reference](https://img.shields.io/badge/docs-API%20reference-blue)](https://octavius-framework.github.io/octavius-postgresql/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
-*Not an ORM. A **ROME** — a Relational-Object Mapping Engine. Because all rows lead to ROME.*
+*Not an ORM. A **ROME**: a Relational-Object Mapping Engine. Because all rows lead to ROME.*
 
 Everything Octavius has to say about talking to PostgreSQL from Kotlin: a driver that speaks the wire protocol
 directly, a data access layer built on it, and a migrator that keeps the schema up to date.
-
-They are separate artifacts on purpose. The driver is complete on its own — a connection pool and the driver
-are a working stack, and plenty of applications need nothing else. The client is for the layer above:
-somewhere to put a query that does not want a session threaded through its signature. Migrations answers a
-different question again, and takes the driver alone — never the client.
 
 ## What it looks like
 
@@ -38,30 +33,30 @@ val legions = dataSource.getOctaviusSession().use { session ->
 ## Philosophy
 
 *Augustus kept every form of the Republic and quietly took the power out of them. Octavius keeps every form of
-JDBC — a `Connection`, a `DataSource`, a pool that recognises both — and quietly does none of what JDBC does
+JDBC (a `Connection`, a `DataSource`, a pool that recognises both) and quietly does none of what JDBC does
 underneath.*
 
-| Principle                        | What it means here                                                                                                         |
-|:---------------------------------|:---------------------------------------------------------------------------------------------------------------------------|
-| **Query is Imperator**           | Your SQL dictates the shape of the result. Nothing rewrites it, reorders it, or issues a query you did not write.          |
-| **Object is a Vessel**           | A `data class` is a typed container for what came back — no proxies, no lazy loading, nothing dirty to check.              |
-| **No Legate Speaks for It**      | The driver talks Wire Protocol v3.2 itself. Nothing is wrapped, and no other driver is delegated to underneath.            |
+| Principle                        | What it means here                                                                                                            |
+|:---------------------------------|:------------------------------------------------------------------------------------------------------------------------------|
+| **Query is Imperator**           | Your SQL dictates the shape of the result. Nothing rewrites it, reorders it, or issues a query you did not write.             |
+| **Object is a Vessel**           | A `data class` is a typed container for what came back: no proxies, no lazy loading, nothing dirty to check.                  |
+| **No Legate Speaks for It**      | The driver talks Wire Protocol v3.2 itself. Nothing is wrapped, and no other driver is delegated to underneath.               |
 | **Each Province Governs Itself** | Every artifact is its own coordinate and its own decision, and dependencies run one way. The driver alone is a working stack. |
-| **One Standard, No Fallback**    | PostgreSQL 18 or nothing: 17 is refused at login rather than half-working, so there are no compatibility shims to carry.   |
+| **One Standard, No Fallback**    | PostgreSQL 18 or nothing: 17 is refused at login rather than half-working, so there are no compatibility shims to carry.      |
 
-[Design Philosophy](DESIGN_PHILOSOPHY.md) is the argument behind them — what was decided, what was rejected,
+[Design Philosophy](DESIGN_PHILOSOPHY.md) is the argument behind them: what was decided, what was rejected,
 and where a reasonable person would have chosen otherwise.
 
 ## What is here
 
-| Artifact                                       | What it is                                                                                                                                                                                                               |
-|:-----------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **`driver`** — *the road*                      | The core. Wire Protocol v3.2 spoken directly, a type system read from your catalog, `COPY`, `LISTEN`/`NOTIFY`, Large Objects, TLS. [README](driver/README.md)                                                            |
-| **`client`** — *the praetor*                   | Session scoping, thread-bound transactions, query builders, transaction plans, `dynamic_dto`. [README](client/README.md)                                                                                                 |
-| **`client-scanner`** — *the census*            | Finds the annotated classes in your packages and registers them, so thirty types are named once instead of thirty times. [README](client-scanner/README.md)                                                              |
-| **`migrations`** — *the surveyor*              | A migrator on the driver: `V`/`R` naming, `.sql` files and Kotlin classes, checksums, an advisory lock, and a history table it keeps itself. [README](migrations/README.md)                                              |
-| **`pg-model`** — *the codex*                   | Multiplatform: the annotations Octavius reads off your own classes, a `BigDecimal` `commonMain` can name, and the serializers that keep it and PostgreSQL's dates intact through JSON. [README](pg-model/README.md)      |
-| **`driver-spring-integration`** — *the treaty* | `OctaviusTemplate`, the driver's own exceptions, Spring Boot autoconfiguration. [README](driver-spring-integration/README.md)                                                                                            |
+| Artifact                                       | What it is                                                                                                                                                                                                          |
+|:-----------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **`driver`** - *the road*                      | The core. Wire Protocol v3.2 spoken directly, a type system read from your catalog, `COPY`, `LISTEN`/`NOTIFY`, Large Objects, TLS. [Guides](docs/driver/README.md)                                                  |
+| **`client`** - *the praetor*                   | Session scoping, thread-bound transactions, query builders, transaction plans, `dynamic_dto`. [Guides](docs/client/README.md)                                                                                       |
+| **`client-scanner`** - *the census*            | Finds the annotated classes in your packages and registers them, so thirty types are named once instead of thirty times. [Guide](docs/client/scanner.md)                                                            |
+| **`migrations`** - *the surveyor*              | A migrator on the driver: `V`/`R` naming, `.sql` files and Kotlin classes, checksums, an advisory lock, and a history table it keeps itself. [Guides](docs/migrations/README.md)                                    |
+| **`pg-model`** - *the codex*                   | Multiplatform: the annotations Octavius reads off your own classes, a `BigDecimal` `commonMain` can name, and the serializers that keep it and PostgreSQL's dates intact through JSON. [README](pg-model/README.md) |
+| **`driver-spring-integration`** - *the treaty* | `OctaviusTemplate`, the driver's own exceptions, Spring Boot autoconfiguration. [Guide](docs/driver/spring-integration.md)                                                                                          |
 
 The road carries the query, the praetor decides which court hears it, the census enrols the citizens so that
 none has to present itself by name, the surveyor keeps the boundary stones and the record of who moved them,
@@ -84,18 +79,18 @@ implementation("io.github.octavius-framework:migrations:2.15.0")
 implementation("io.github.octavius-framework:driver-spring-integration:2.15.0")
 ```
 
-Take the ones you want and no more — each brings what it sits on. `client` brings the driver,
+Take the ones you want and no more. Each brings what it sits on. `client` brings the driver,
 `client-scanner` brings the client, `migrations` and `driver-spring-integration` bring the driver, and
 `pg-model` arrives with any of them, so it is rarely named by hand.
 
 ## Which one do I want
 
-**The driver alone** where something else already decides how connections and transactions are handled — a
+**The driver alone** where something else already decides how connections and transactions are handled: a
 Spring application, or code that is happy to open a session and use it. You write
 `dataSource.getOctaviusSession()` and everything below that line is the driver's.
 
 **The client as well** where that decision is yours to make. It answers one question the driver deliberately
-leaves open — which session does this operation run on — so that a repository function can open a scope
+leaves open (which session does this operation run on), so that a repository function can open a scope
 without knowing whether it is already inside a transaction, and be right either way. The query builders and
 `dynamic_dto` come with it.
 
@@ -109,14 +104,14 @@ unchanged next to it.
 ## Requirements
 
 - **Java 21+**
-- **Kotlin 2.4+** — Octavius is a Kotlin library, not a JVM one. Every ergonomic entry point is `inline` with a
+- **Kotlin 2.4+**: Octavius is a Kotlin library, not a JVM one. Every ergonomic entry point is `inline` with a
   `reified` parameter, and a reified function can only be inlined into Kotlin, never called. The non-reified
   layer underneath is reachable from Java, but it means hand-building a `KType` for every column you read:
   possible, not usable.
-- **PostgreSQL 18+** — the first version to report its `search_path` to the client, which is what unqualified
+- **PostgreSQL 18+**: the first version to report its `search_path` to the client, which is what unqualified
   type names resolve against. An older server is refused at login. The driver asks for **Wire Protocol v3.2**,
   and takes v3.0 from a connection pooler in front of 18 that speaks nothing newer.
-- **Spring Boot 4.x** — for `driver-spring-integration` only. The core driver has no Spring dependency at all.
+- **Spring Boot 4.x**: for `driver-spring-integration` only. The core driver has no Spring dependency at all.
 
 ## Project status
 
@@ -141,11 +136,11 @@ All six artifacts carry one version and are released together, so a module can t
 of its own work in it: 2.0.0 has a driver section in the changelog and no other, and `migrations` went to
 2.0.0 beside it untouched.
 
-**The number is the reach of a change.** A major runs through everything — something every query passes
+**The number is the reach of a change.** A major runs through everything, meaning something every query passes
 through, or the ground the library stands on: an artifact appearing or being renamed, the package root
 moving, the syntax a query is written in, the model a result is mapped by. 2.0.0 is one: every terminal,
 every converter and every codec reads one catalog pinned for the execution now, and much of the API they do
-it behind is unchanged. **An untouched signature does not make it a minor** — what counts is how much runs
+it behind is unchanged. **An untouched signature does not make it a minor**: what counts is how much runs
 differently underneath. Every major carries a cognomen, and nothing else does.
 
 **A minor is one capability, arrived or gone**, however much code it took: a whole mechanism you can decline
@@ -153,32 +148,31 @@ to use is a minor, and so is a function that disappears, because either reaches 
 thing. **A patch is a fix, or documentation.**
 
 None of the three is a compatibility promise. Where a release changes what existing code already does, the
-changelog entry is tagged `[BREAKING]` — 1.1.0 was a minor and added a constant to a public enum, which is enough
+changelog entry is tagged `[BREAKING]`: 1.1.0 was a minor and added a constant to a public enum, which is enough
 to stop an exhaustive `when` from compiling. Those entries are the ones to read before upgrading.
 
 Nothing is deprecated first. A name that goes is gone in the release that takes it, named in the changelog
 beside whatever replaced it.
 
-Every change is recorded in the [CHANGELOG](CHANGELOG.md), grouped by module under each version — one file,
+Every change is recorded in the [CHANGELOG](CHANGELOG.md), grouped by module under each version: one file,
 because one version covers all of them and a release where only half the repository moved reads oddly split
 across two.
 
 ## Documentation
 
-**[API Reference](https://octavius-framework.github.io/octavius-postgresql/)** — generated KDoc for every
+**[API Reference](https://octavius-framework.github.io/octavius-postgresql/)**: generated KDoc for every
 declaration, rebuilt on each push to `master`. Reach for it when you need a signature, a property, or the
 values of an enum.
 
-The guides cover what a signature cannot show — how the pieces behave together. There are three sets, because
-the driver stands on its own and the client and migrations are each optional beside it:
-[the documentation index](docs/README.md) points at all three, and the driver's
-[Quickstart](docs/driver/quickstart.md) is where to start from an empty project.
+The guides cover what a signature cannot show: how the pieces behave together.
+[The documentation index](docs/README.md) points at the driver's, the client's and the migrations' sets, and the
+driver's [Quickstart](docs/driver/quickstart.md) is where to start from an empty project.
 
 ## Relation to octavius-database
 
 [octavius-database](https://github.com/Octavius-Framework/octavius-database) is the previous generation and is
-superseded by what is here. Much of it existed to work around pgjdbc — text-protocol composites, enums the
-library had to be taught, a stateful `ResultSet`, no named parameters — and the driver answers all of that
+superseded by what is here. Much of it existed to work around pgjdbc (text-protocol composites, enums the
+library had to be taught, a stateful `ResultSet`, no named parameters), and the driver answers all of that
 natively. What was left over is the client, which is deliberately a much smaller thing than a port would have
 been.
 

@@ -1,6 +1,6 @@
 # `dynamic_dto`
 
-*A titulus was carried in front of the thing it named — the placard borne ahead of a captive in a triumph, hung
+*A titulus was carried in front of the thing it named: the placard borne ahead of a captive in a triumph, hung
 on a statue, nailed above a condemned man. What was on it was not a description of the class of object. It said
 what **this one** was, and it travelled with it.*
 
@@ -37,8 +37,8 @@ names. A composite's shape is decided once, in the schema, for every row.
 
 Where the shape *is* fixed, use a composite: no JSON to encode, no discriminator to keep honest, no document for the
 server to walk into before it can compare a field, and [ahead](performance.md#a-composite-or-a-dynamic_dto) writing,
-reading and filtering. Where nothing is stored — an object built in the projection, a parent read with its
-children — a [`ROW(...)` of keys and values](../driver/composites-reflection.md#pgrecord--anonymous-row) reads into
+reading and filtering. Where nothing is stored (an object built in the projection, a parent read with its
+children), a [`ROW(...)` of keys and values](../driver/composites-reflection.md#pgrecord-anonymous-row) reads into
 the class asked for with nothing registered, every field keeping its column's type. A `dynamic_dto` built in a query
 is for [a class chosen per row](#a-class-chosen-by-the-query).
 
@@ -66,7 +66,7 @@ nothing in common.
 ### A class chosen by the query
 
 The value does not have to be stored at all. Built in the projection, each row names its own class, so rows from
-tables that have nothing in common read as one list — here each veteran's benefits, from two tables:
+tables that have nothing in common read as one list. Here are each veteran's benefits, from two tables:
 
 ```kotlin
 data class Veteran(val id: Int, val name: String, val benefits: List<Benefit>)
@@ -92,7 +92,7 @@ The keys `jsonb_build_object` is given are the property names in `snake_case`, a
 ### Plain columns, the type only in transit
 
 Storing the composite ties the table to it: anything else reading the table meets a `dynamic_dto` it has to take
-apart. Where the table should stay plain — read by a report, a script, a service with no Octavius in it — the
+apart. Where the table should stay plain (read by a report, a script, a service with no Octavius in it), the
 discriminator and the payload live in columns of their own, and the type exists only on the way in and out:
 
 ```sql
@@ -173,10 +173,10 @@ A payload built in SQL therefore uses the names the schema already has, whether 
 val stipends = db.rawQuery("SELECT to_dynamic_dto('stipend', s) FROM stipends s").fetchFields<Stipend>()
 ```
 
-A `bytea`, an `interval` and a range are the exceptions. `to_jsonb` writes them in PostgreSQL's text form —
-`"\\xdead"`, `"1 day 02:00:00"`, `"[1,5)"` — and nothing in `octaviusSerializersModule` turns that text into a
+A `bytea`, an `interval` and a range are the exceptions. `to_jsonb` writes them in PostgreSQL's text form
+(`"\\xdead"`, `"1 day 02:00:00"`, `"[1,5)"`), and nothing in `octaviusSerializersModule` turns that text into a
 `ByteArray`, a `PgInterval` or a `Range`. Such a column stays out of the payload, or the object is built as a
-[`ROW(...)`](../driver/composites-reflection.md#pgrecord--anonymous-row), whose fields keep their types.
+[`ROW(...)`](../driver/composites-reflection.md#pgrecord-anonymous-row), whose fields keep their types.
 
 A `@SerialName` is converted like the property's own name, so `@PgName` is the way to give a key as it is. These are
 the keys of `octaviusSnakeCaseJson`, the client's default; a payload keyed by the Kotlin names, as a stock `Json`
@@ -199,8 +199,8 @@ what they found rather than half-filling an object. `DynamicDto.dataPayload` is 
 ## Writing
 
 An instance of a registered class is written as a `dynamic_dto` **as it is**, with nothing wrapped around it. Where
-the value goes into something that declares its type — an attribute of a composite, an element of an array, a value
-wrapped in `withPgType` — **that type decides**:
+the value goes into something that declares its type (an attribute of a composite, an element of an array, a value
+wrapped in `withPgType`), **that type decides**:
 
 ```kotlin
 data class Decoration(val award: Honour, val citation: Triumph)   // public.decoration
@@ -215,8 +215,8 @@ makes one.
 
 ### A class registered as a composite too
 
-Such a class can go in as either, so where nothing declares which — a parameter on its own, or the first element of
-a list whose array type it would decide — it is refused with a `MappingException(CONVERSION_ERROR)` naming both
+Such a class can go in as either, so where nothing declares which (a parameter on its own, or the first element of
+a list whose array type it would decide), it is refused with a `MappingException(CONVERSION_ERROR)` naming both
 registrations. That holds whichever column the value is going into: the driver states each parameter's type before
 the server has looked at the statement. `withPgType` names the one meant:
 
@@ -236,15 +236,15 @@ A list of it is named once, with `isArray = true`.
 The payload is [JSON](../driver/arrays-ranges-json.md#json-and-jsonb), and a few values the driver maps correctly in a
 column of their own come out differently under the default serializer:
 
-| Type              | What the default serializer writes    | What that costs                                                   |
-|:------------------|:--------------------------------------|:------------------------------------------------------------------|
-| `BigDecimal`      | nothing — it has no serializer        | the class does not encode at all                                  |
-| `LocalDate`       | `+999999999-12-31` for `infinity`     | past what a `date` holds, so reading it back raises               |
-| `LocalDateTime`   | `+999999999-12-31T23:59:59.999999999` | the same, a `timestamp` stopping at 294276 AD                     |
-| `Instant`         | `+100000-01-01T00:00:00Z`             | a year a `timestamptz` does hold — so it comes back quietly wrong |
-| `LocalTime`       | `23:59:59.999999999` for `24:00:00`   | the `24:00:00` that `to_jsonb` writes does not read back at all   |
-| any date at all   | ISO-8601                              | outside years `0001`..`9999`, PostgreSQL will not read it back    |
-| a registered enum | the Kotlin constant's own name        | `Praetor` in the payload where the enum column holds `PRAETOR`    |
+| Type              | What the default serializer writes    | What that costs                                                  |
+|:------------------|:--------------------------------------|:-----------------------------------------------------------------|
+| `BigDecimal`      | nothing, as it has no serializer      | the class does not encode at all                                 |
+| `LocalDate`       | `+999999999-12-31` for `infinity`     | past what a `date` holds, so reading it back raises              |
+| `LocalDateTime`   | `+999999999-12-31T23:59:59.999999999` | the same, a `timestamp` stopping at 294276 AD                    |
+| `Instant`         | `+100000-01-01T00:00:00Z`             | a year a `timestamptz` does hold, so it comes back quietly wrong |
+| `LocalTime`       | `23:59:59.999999999` for `24:00:00`   | the `24:00:00` that `to_jsonb` writes does not read back at all  |
+| any date at all   | ISO-8601                              | outside years `0001`..`9999`, PostgreSQL will not read it back   |
+| a registered enum | the Kotlin constant's own name        | `Praetor` in the payload where the enum column holds `PRAETOR`   |
 
 Each is answered by one annotation on the property:
 
@@ -272,7 +272,7 @@ between two queries applies to the second.
 `BigDecimal` is `io.github.octaviusframework.type.BigDecimal` from `pg-model`, on the JVM a `typealias` for
 `java.math.BigDecimal`; see [`BigDecimal` in a Shared Class](../driver/type-system.md#bigdecimal-in-a-shared-class).
 
-A `Json` you build yourself — for an HTTP layer, or for a frontend reading the same classes — needs both modules,
+A `Json` you build yourself (for an HTTP layer, or for a frontend reading the same classes) needs both modules,
 since they are the client's default and not a global:
 
 ```kotlin
@@ -328,5 +328,5 @@ with (`dynamicJson` on `fromDataSource` or `fromSessionProvider`), so build it o
 
 ## Next
 
-- [Annotation Scanning](scanner.md) — registering these by annotation instead of by hand
-- [Queries](queries.md) — the per-query converter mechanism this is built on
+- [Annotation Scanning](scanner.md): registering these by annotation instead of by hand
+- [Queries](queries.md): the per-query converter mechanism this is built on

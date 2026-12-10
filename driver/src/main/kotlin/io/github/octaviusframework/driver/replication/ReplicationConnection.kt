@@ -18,6 +18,7 @@ import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
 import io.github.octaviusframework.driver.properties.OctaviusProperties
 import io.github.octaviusframework.driver.session.SearchPath
 import io.github.octaviusframework.driver.session.TransactionIsolationLevel
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.oshai.kotlinlogging.KotlinLogging
 import javax.sql.DataSource
 import kotlin.time.Duration

@@ -1,9 +1,9 @@
 # Spring Integration
 
 *The legions were Roman, but half the army was not. Auxiliary cohorts marched in Roman order and took orders from Roman
-officers while keeping their own weapons and their own way of fighting — useful precisely because they had not been made
+officers while keeping their own weapons and their own way of fighting, useful precisely because they had not been made
 into legionaries. This module is that arrangement: Octavius takes its orders from Spring's transaction manager but
-fights with its own weapons — a failure stays the driver's own exception — and does not pretend to be the JDBC driver
+fights with its own weapons (a failure stays the driver's own exception) and does not pretend to be the JDBC driver
 it never was.*
 
 `driver-spring-integration` gives Spring one template and one transaction manager. It does not turn Octavius into an
@@ -150,8 +150,10 @@ fun registerOctaviusTypes(template: OctaviusTemplate) = CommandLineRunner {
 Registering per request is not only wasted work: a converter registered again is added again, and the lists grow
 without bound; see [Scope: a session handle over global state](type-system.md#scope-a-session-handle-over-global-state).
 
-If the application creates types at runtime, in a schema bootstrap or a migration, call `reloadTypes()` in a block once
-the DDL has run, so the catalog knows them before the first query needs them.
+If the application creates types at runtime, in a schema bootstrap say, call `reloadTypes()` in a block once the DDL
+has run, so the catalog knows them before the first query needs them.
+[`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) does that itself after a run that
+applied anything.
 
 ## Transaction management
 
@@ -160,7 +162,7 @@ session. `Propagation.NESTED` runs the method under a savepoint of the running t
 
 A client built with `OctaviusClient.fromDataSource` takes no part in this: its queries and its `db.transaction` borrow a
 connection of their own and commit apart from Spring's transaction, staying committed when it rolls back. Built with
-`fromSessionProvider` over the template and the transaction manager, it runs in Spring's transaction — see
+`fromSessionProvider` over the template and the transaction manager, it runs in Spring's transaction; see
 [`SessionProvider`](../client/transactions-failures.md#sessionprovider).
 
 ### Timeouts
@@ -174,7 +176,7 @@ trip more, and the server's clock starts when the method does.
 PostgreSQL has no timeout that bounds a whole transaction and leaves the connection standing, so `timeoutScope` chooses
 which setting the timeout goes out as:
 
-|                                  | `STATEMENT` — the default                                                                      | `TRANSACTION`                                                                                                                        |
+|                                  | `STATEMENT` (the default)                                                                      | `TRANSACTION`                                                                                                                        |
 |:---------------------------------|:-----------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------|
 | Sent when the transaction begins | `SET LOCAL statement_timeout`                                                                  | `SET LOCAL transaction_timeout`                                                                                                      |
 | A statement that runs past it    | Cancelled: `ExecutionAbortedException`, and the connection stays                               | The server ends the session: `SessionTerminatedException(TRANSACTION_TIMEOUT)`, and the connection goes with it                      |
@@ -295,16 +297,16 @@ connection can tell.
 as well. They exist but do not work: they bind parameters through `PreparedStatement` and read rows through `ResultSet`,
 and Octavius implements neither; see [Octavius vs Legacy JDBC](octavius-vs-jdbc.md).
 
-| Feature                                                    | Works | Notes                                                                                         |
-|:-----------------------------------------------------------|:------|:----------------------------------------------------------------------------------------------|
-| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                           |
-| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).            |
-| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()`. Leave `connection-test-query` unset — `SELECT 1` throws. |
-| `spring.sql.init` — `schema.sql` and `data.sql`            | Yes   | Those scripts run through a plain `Statement`, which Octavius implements.                     |
-| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()` — `DOWN` whenever `connection-test-query` is set.                    |
-| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                     |
-| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                            |
-| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                        |
+| Feature                                                    | Works | Notes                                                                                        |
+|:-----------------------------------------------------------|:------|:---------------------------------------------------------------------------------------------|
+| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                          |
+| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).           |
+| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()`. Leave `connection-test-query` unset: `SELECT 1` throws. |
+| `spring.sql.init` (`schema.sql` and `data.sql`)            | Yes   | Those scripts run through a plain `Statement`, which Octavius implements.                    |
+| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()`, so `DOWN` whenever `connection-test-query` is set.                 |
+| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                    |
+| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                           |
+| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                       |
 
 Something from the `No` rows fails with the raw `InvalidOperationException(FEATURE_NOT_SUPPORTED)` that
 `prepareStatement` throws, not with a Spring exception: it is not a `SQLException`, so `JdbcTemplate` has nothing to

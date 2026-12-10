@@ -1,6 +1,6 @@
 # Quickstart
 
-*Every road in the empire measured itself from a single gilded column standing in the Forum — the Milliarium Aureum,
+*Every road in the empire measured itself from a single gilded column standing in the Forum: the Milliarium Aureum,
 mile zero, the point from which all distances were counted. This page is that column: the shortest way from an empty
 project to a row coming back.*
 
@@ -20,7 +20,7 @@ dependencies {
 }
 ```
 
-Three Kotlin libraries come with the driver as `api` dependencies, because they appear in its public API — there is nothing to add for them, and no version to keep in step:
+Three Kotlin libraries come with the driver as `api` dependencies, because they appear in its public API. There is nothing to add for them, and no version to keep in step:
 
 | Library                      | Where it surfaces                                                                      |
 |:-----------------------------|:---------------------------------------------------------------------------------------|
@@ -81,9 +81,9 @@ session.createNamedQuery("INSERT INTO senators (id, cognomen, active) VALUES (@i
 ```
 
 ## Next Steps
-- [Executing Queries](queries.md) — the full `fetch*` family, streaming, and named parameters
-- [Session Initialization](initialization.md) — every connection option, and connection pooling in depth
-- [Type System](type-system.md) — how columns become Kotlin types, and how to extend that
-- [Arrays, Ranges and JSON](arrays-ranges-json.md) — nullable elements, multiple dimensions, range bounds, `json` against `jsonb`
-- [Bulk Writes](bulk-writes.md) — inserting thousands of rows in one statement
-- [Spring Integration](spring-integration.md) — `OctaviusTemplate` and autoconfiguration
+- [Executing Queries](queries.md): the full `fetch*` family, streaming, and named parameters
+- [Session Initialization](initialization.md): every connection option, and connection pooling in depth
+- [Type System](type-system.md): how columns become Kotlin types, and how to extend that
+- [Arrays, Ranges and JSON](arrays-ranges-json.md): nullable elements, multiple dimensions, range bounds, `json` against `jsonb`
+- [Bulk Writes](bulk-writes.md): inserting thousands of rows in one statement
+- [Spring Integration](spring-integration.md): `OctaviusTemplate` and autoconfiguration

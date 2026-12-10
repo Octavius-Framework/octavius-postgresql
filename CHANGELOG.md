@@ -1,3 +1,152 @@
+## Version 2.16.0 (v2.16.0)
+
+### Project
+
+#### Added
+
+- `examples/console-app` runs its migrations from Gradle as well as at startup. `dbMigrate`, `dbInfo` and
+  `dbValidate` are `JavaExec` tasks starting a `main` of the application's own on its compiled classes, with the one
+  `MigratorConfig` startup uses, and CI runs `dbMigrate` and `dbValidate` after the smoke test. The recipe is in the
+  migrations [Quickstart](docs/migrations/quickstart.md#from-gradle).
+
+### Driver
+
+#### Added
+
+- A `pg_lsn` column reads as a `PgLsn`, and a `PgLsn` parameter goes out as a `pg_lsn`. The position a stream
+  reports can be kept in a `pg_lsn` column and compared there in the order `PgLsn` uses, and `confirmed_flush_lsn` or
+  `pg_current_wal_lsn()` read back without a cast to `text`. The column failed with `TypeException(MISSING_CODEC)`
+  and the parameter with `MappingException(NO_CONVERTER_FOUND)`.
+
+#### Changed
+
+- **[BREAKING]** `PgLsn` moves from `io.github.octaviusframework.driver.replication` to
+  `io.github.octaviusframework.driver.type`, beside the other classes a codec reads into, so its import changes.
+
+- **[BREAKING]** `startPollingListenerLoop` is now `runListenerLoop`, named for running until it is cancelled rather
+  than starting something, and `startInterruptibleListenerLoop` is removed in its favour; where the connection was
+  meant to go with the loop, close the session after cancelling it. With the keepalive check below, the interruptible
+  loop woke up on its own too, and all it had left was stopping at once rather than at the next `pollTimeoutMs`, paid
+  for with the connection.
+
+- **[BREAKING]** `NotificationManager.notify` is removed; send a notification with
+  `createNativeQuery("SELECT pg_notify($1, $2)").fetchField<Unit>(channel, payload)`, from any session and inside any
+  transaction, like any other query. It changed nothing on the connection it ran on, unlike `listen` beside it.
+
+- `isValid()` checks the connection with a protocol `Sync` instead of an empty query. It runs no statement, so a pool
+  validating a connection no longer leaves lines in the server's log under `log_statement = 'all'` or
+  `log_min_duration_statement = 0`. On `trace` the probe shows as `> (sync)`.
+
+- **[BREAKING]** `OctaviusSession` is a class rather than an interface; `OctaviusSessionOperations`, the receiver of
+  `execute { }` and transaction blocks, stays one. Code that only calls a session compiles as before, a class
+  implementing `OctaviusSession` no longer does, and code compiled against an earlier version has to be compiled
+  again. Session close and abort log under `io.github.octaviusframework.driver.session.OctaviusSession`, where the
+  name was `…OctaviusSessionImpl`, so a level set for that logger needs the new name. The interface had one
+  implementation, which the driver itself cast to for what the interface hid, and nothing outside could implement
+  it: every query and manager a session hands out has an internal constructor.
+
+#### Fixed
+
+- `runListenerLoop` fails with `NetworkException(CONNECTION_TIMEOUT)` once the server stops answering, where a
+  connection that died without a word, dropped by a NAT or to a host gone without a reset, kept it reading for good,
+  `socketTimeout` or not. Every `keepalive`, 30 s by default, the loop sends a `Sync` and waits as long for the
+  `ReadyForQuery`; it runs no statement, so `log_statement` and `log_min_duration_statement` do not record it.
+  `keepalive = null` turns the check off.
+
+- `runListenerLoop` and a replication stream wait however long nothing arrives. Since 2.14.0 every poll that timed
+  out before a message started counted one byte against the bound a message's reads are checked against, and only
+  the next message put it back, so after 2147483647 empty polls in a row the wait failed with
+  `NetworkException(CONNECTION_ERROR)` blaming the last message the server had sent. At the default `pollTimeoutMs`
+  that took decades; at `pollTimeoutMs = 1` with `keepalive = null` and no notification, about 25 days.
+
+- A statement with more than 65535 parameters is refused with `InvalidOperationException(INVALID_ARGUMENT)` before
+  anything is sent, and the session goes on. It failed with an `IllegalArgumentException` halfway through writing its
+  `Parse`, and the half stayed in the connection's buffer: the next statement's bytes completed it, and the server read
+  the rest of them, parameter values included, as messages of their own, so a value shaped as a `Query` message ran
+  as SQL. pgjdbc fixed the same kind of half-written message as CVE-2026-134843.
+
+- `CopyIn.writeToCopy` refuses an `offset` and `length` reaching outside the array with
+  `InvalidOperationException(INVALID_ARGUMENT)` before anything is sent, and the copy goes on; given an `offset`
+  alone, it sends the rest of the array. Such a range failed with an `ArrayIndexOutOfBoundsException` after the
+  `CopyData` header had gone into the buffer, so the next chunk completed that message and the server read the rest
+  of it as messages of their own. `length` defaulted to the whole array whatever the `offset`, so
+  `writeToCopy(data, offset)` always failed that way.
+
+- A message the driver stops writing halfway for any other reason closes the connection with
+  `NetworkException(CONNECTION_ERROR)`, and every later call on it is told why, instead of leaving the half in the
+  buffer for the next message to complete.
+
+- The type catalog query and the large object calls name what they call in `pg_catalog`: `OPERATOR(pg_catalog.!~)`,
+  `pg_catalog.lo_open` and the other `lo_*` functions. `lo_create`, `lo_open` and `lo_unlink` take an `oid` where the
+  driver passes an `integer`, and `pg_catalog` has no `!~` taking a `name` and a literal, so a role able to create
+  objects in a schema on the session's `search_path` could put an exact match there and have the driver run it with
+  the session's privileges, the catalog one on every connection that read the catalog. pgjdbc fixed the same in its
+  own catalog queries as CVE-2026-134844.
+
+### Client
+
+#### Changed
+
+- **[BREAKING]** `RunnableQuery.asResult()` and `OctaviusClient.transactionResult` are removed, and `dbResult { }`
+  is the result style at every width: `dbResult { query.fetchObjects<T>() }` for one query, and
+  `dbResult { db.transaction { … } }` for a transaction, which rolls back on the failure and returns it as
+  `transactionResult` did when its block threw. Inside a transaction, a failure the server raised has already doomed
+  it, so a `Failure` from `asResult()` there could only be handed back out, which a throw already does, and rolling
+  back on a returned `Failure` was `transactionResult`'s whole reason to exist. Outside one, `asResult()` was
+  `dbResult` around a single call. A `Failure` a transaction's block returns no longer rolls it back; a block that
+  must roll back on one calls `getOrThrow()` on it.
+
+- **[BREAKING]** `OctaviusClient` is a class rather than an interface, built by `fromDataSource` and
+  `fromSessionProvider` as before. Code that only calls a client compiles as before, a class implementing
+  `OctaviusClient` no longer does, and code compiled against an earlier version has to be compiled again. Nothing
+  outside could implement it, since the builders it hands out have internal constructors, and a client finding its
+  sessions somewhere else is still a `SessionProvider` passed to `fromSessionProvider`.
+
+#### Fixed
+
+- `DYNAMIC_DTO_DDL` calls `pg_catalog.to_jsonb`, so `to_dynamic_dto` turns its value into JSON through PostgreSQL's
+  own function whatever the caller's `search_path` lists first. A `to_jsonb` taking the value's exact type, in a
+  schema on the path, ran instead, with the caller's privileges; `pg_catalog`'s takes `anyelement`, so for a `text`
+  value any such function was the better match. A database that has the functions gets the change when the DDL runs
+  again: `install()`, or a migration running `DYNAMIC_DTO_DDL` anew.
+
+### Migrations
+
+#### Added
+
+- `OctaviusMigrator.validate()` throws what `migrate()` would throw before applying a migration, applies nothing, and
+  otherwise returns the same list as `info()`. It creates nothing, so a role granted only `SELECT` on the history
+  table can run it: an application without DDL rights checking a schema someone else migrates, or a pipeline checking
+  a database before a deploy. A `PENDING` migration is not refused, and a caller that must have none filters the list
+  for them. It waits for the migration lock, because while a run is applying a migration outside a transaction, that
+  migration's row reads as half-applied.
+
+#### Changed
+
+- **[BREAKING]** A versioned migration the database has run, with no file for it and a version above every one the
+  application has, is `NEWER` rather than `MISSING`, and `migrate()` goes past it with a warning instead of
+  refusing. A release rolled back after its successor migrated, or the old half of a blue/green deployment
+  restarting, starts where it stopped on `VALIDATION_FAILED`. `MigrationStatus` gains `NEWER`, so a `when` over it
+  with no `else` needs a branch for it. A versioned row missing below the newest version the application has is
+  refused as before, and so is every one where the application finds no versioned migration at all.
+
+- **[BREAKING]** A repeatable migration whose file is gone no longer stops the run: its row stays in the history,
+  `info()` and `validate()` report it as `RETIRED`, and `migrate()` goes on. Deleting or renaming an `R__` file is how
+  a definition is retired or reordered, and each one took a history row deleted by hand in every database.
+  `MigrationStatus` gains `RETIRED`, so a `when` over it with no `else` needs a branch for it. A versioned migration
+  with no file is still `MISSING` and refused, and a repeatable one left `FAILED` or `RUNNING` still stops the run as
+  `INCOMPLETE`.
+
+- `migrate()` has the driver read its type catalog again after a run that applied anything, so a type the
+  migrations created maps on the next query, on any session in the process. The catalog is read when the first
+  connection opens, which is before the migrations run, so a column of an enum or composite they created failed with
+  `TypeException(TYPE_NOT_FOUND)` until a `reloadTypes()` the Quickstart told every caller to add after the run. One
+  left there still works and reads the catalog once more. A run with nothing to apply reads nothing again, and a run
+  in another process, from Gradle or a pipeline, reloads that process's catalog rather than the application's. A
+  logical replication stream in the same process reads with the new catalog from its next change on, so a migration
+  changing the shape of a type it publishes runs once the stream has read every row written before it, as
+  [Logical Replication](docs/driver/logical-replication.md#changing-a-type-while-a-stream-runs) describes.
+
 ## Version 2.15.0 (v2.15.0) (2026-12-06)
 
 ### Project
@@ -1108,7 +1257,7 @@
   registered both ways went out as one into composite attributes and array elements too, which the server
   refuses as `42804`. A known destination type decides now — which also makes `value.withPgType("honour")`
   the counterpart of `toDynamicDto`. See
-  [Writing](docs/client/dynamic-dto.md#what-the-modes-do-not-reach).
+  [Writing](docs/client/dynamic-dto.md#writing).
 
 ### Migrations
 

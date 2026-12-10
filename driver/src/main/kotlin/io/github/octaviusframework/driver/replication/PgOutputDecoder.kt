@@ -10,6 +10,7 @@ import io.github.octaviusframework.driver.io.getShortBE
 import io.github.octaviusframework.driver.message.backend.FieldDescription
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.row.RowMetadata
+import io.github.octaviusframework.driver.type.PgLsn
 import kotlin.time.Instant
 
 /** The binary format code, the only one the driver reads values in. */

@@ -165,12 +165,20 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
      * a row. A row the server already rejected, or a session it ended, is raised instead of sending, and the
      * operation is finished.
      *
-     * @throws InvalidOperationException `RESOURCE_CLOSED` if the operation has already finished.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if [offset] and [length] reach outside [data], and nothing
+     *   is sent; `RESOURCE_CLOSED` if the operation has already finished.
      * @throws DataException if the server rejected a row it could not parse.
      * @throws ConstraintViolationException if the server rejected a row that breaks a constraint.
      * @throws SessionTerminatedException if the server ended the session.
      */
-    fun writeToCopy(data: ByteArray, offset: Int = 0, length: Int = data.size) = stream.lock.withLock {
+    fun writeToCopy(data: ByteArray, offset: Int = 0, length: Int = data.size - offset) = stream.lock.withLock {
+        if (offset < 0 || length < 0 || length > data.size - offset) {
+            throw InvalidOperationException(
+                InvalidOperationExceptionReason.INVALID_ARGUMENT,
+                "writeToCopy was asked for $length bytes from offset $offset of a ${data.size}-byte array, which " +
+                    "reaches outside it. Nothing was sent, and the copy goes on."
+            )
+        }
         checkActive()
         raiseIfServerEnded()
         stream.writeMessage(FrontendCopyDataMessage(data, offset, length))

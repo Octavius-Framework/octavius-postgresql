@@ -1,6 +1,6 @@
 # Performance
 
-*A scriba was paid, and the sum stands in the accounts beside what the case itself cost — the couriers, the
+*A scriba was paid, and the sum stands in the accounts beside what the case itself cost: the couriers, the
 witnesses' journeys, the days the court sat. Nobody proposed doing without him on that evidence. These figures
 are the same accounting: what the client adds, set beside what the statement it carried was going to cost
 anyway.*
@@ -27,13 +27,13 @@ Run them with `./gradlew :benchmarks:jmh`, or one class with `-Pjmh="ClientOverh
 Five paths, each adding one thing to the one above. The second has no client either and borrows a session per call, so
 it is the control for the pool borrow. Microseconds per primary-key lookup, and bytes allocated:
 
-| Path                              | Time         | Allocated | What it adds                     |
-|:----------------------------------|:-------------|:----------|:---------------------------------|
-| Driver, session and query held    | 39.14 ± 1.33 | 1 511 B   | the floor                        |
-| Driver, session borrowed per call | 40.79 ± 1.96 | 1 835 B   | +324 B — the pool borrow         |
-| Client, `rawQuery`                | 40.83 ± 4.25 | 1 893 B   | +58 B — finding the session      |
-| Client, builder held              | 44.12 ± 3.71 | 2 237 B   | +344 B — rendering the SQL again |
-| Client, builder built per call    | 44.70 ± 5.10 | 2 496 B   | +259 B — the builder itself      |
+| Path                              | Time         | Allocated | What it adds                       |
+|:----------------------------------|:-------------|:----------|:-----------------------------------|
+| Driver, session and query held    | 39.14 ± 1.33 | 1 511 B   | the floor                          |
+| Driver, session borrowed per call | 40.79 ± 1.96 | 1 835 B   | +324 B for the pool borrow         |
+| Client, `rawQuery`                | 40.83 ± 4.25 | 1 893 B   | +58 B for finding the session      |
+| Client, builder held              | 44.12 ± 3.71 | 2 237 B   | +344 B for rendering the SQL again |
+| Client, builder built per call    | 44.70 ± 5.10 | 2 496 B   | +259 B for the builder itself      |
 
 **On the clock there is nothing to see.** The ladder spans 5.6 µs on a 40 µs statement, and every interval overlaps
 every other. This is the cheapest statement PostgreSQL runs, where a fixed per-call cost would show most, so the
@@ -93,7 +93,7 @@ Milliseconds per 10 000 rows, lower is better, the fastest in each column in bol
 
 | Encoding                           | Write (nested)   | Write (flat)     | Read (nested)   | Read (flat)     | Filter (nested) | Filter (flat)   |
 |:-----------------------------------|:-----------------|:-----------------|:----------------|:----------------|:----------------|:----------------|
-| Composite, hand-written converter  | **12.54 ± 0.56** | **10.29 ± 0.37** | **4.33 ± 0.17** | **3.34 ± 0.08** | —               | —               |
+| Composite, hand-written converter  | **12.54 ± 0.56** | **10.29 ± 0.37** | **4.33 ± 0.17** | **3.34 ± 0.08** | n/a             | n/a             |
 | Composite, `registerAutoComposite` | 16.15 ± 0.45     | 14.13 ± 0.97     | 5.16 ± 0.16     | 3.79 ± 0.23     | **0.86 ± 0.01** | **0.71 ± 0.02** |
 | Plain `jsonb`                      | 32.30 ± 4.42     | 30.64 ± 4.08     | 5.29 ± 0.10     | 4.76 ± 0.16     | 1.41 ± 0.01     | 1.25 ± 0.02     |
 | `dynamic_dto`                      | 39.24 ± 3.01     | 37.03 ± 3.52     | 7.02 ± 0.27     | 6.57 ± 0.16     | 1.59 ± 0.02     | 1.42 ± 0.02     |

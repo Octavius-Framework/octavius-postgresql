@@ -11,6 +11,7 @@ import io.github.octaviusframework.driver.message.backend.ReadyForQueryMessage
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyDataMessage
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyDoneMessage
 import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
+import io.github.octaviusframework.driver.type.PgLsn
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.LockSupport

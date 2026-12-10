@@ -1,6 +1,6 @@
 # Session Initialization and Configuration
 
-*A governor leaving for his province carried one sealed set of instructions — the mandata. He might sail from Ostia,
+*A governor leaving for his province carried one sealed set of instructions, the mandata. He might sail from Ostia,
 ride the Via Appia, or take ship at Brundisium; the document was the same whichever road he took, and nothing he did out
 there went beyond what it said. `OctaviusProperties` is that document, and everything below is only a different road to
 the same province.*
@@ -18,7 +18,7 @@ case-insensitively, and a key the driver does not know is
 | `getOctaviusSession(properties)`          | Native, typed, no pool. The simplest path in Kotlin code.             |
 | `getOctaviusSession(url, user, password)` | You already have a URL and just need credentials alongside it.        |
 | `getOctaviusSession(url, properties)`     | A URL supplies the address, typed properties supply the rest.         |
-| `dataSource.getOctaviusSession()`         | Anything behind a `DataSource` — including a HikariCP pool.           |
+| `dataSource.getOctaviusSession()`         | Anything behind a `DataSource`, including a HikariCP pool.            |
 | `connection.getOctaviusSession()`         | You are handed a `java.sql.Connection` and want the native API on it. |
 
 ### 1. Typed properties
@@ -195,13 +195,13 @@ borrowed session inside a transaction that is rolled back if the session closes 
 A pooled connection outlives the session borrowed through it, so whatever is left set on it becomes the next borrower's
 starting state. Some of that is cleaned up for you:
 
-| Connection state                                                               | Undone when the session closes?                                              |
-|:-------------------------------------------------------------------------------|:-----------------------------------------------------------------------------|
-| `autoCommit`, `readOnly`, `transactionIsolationLevel`                          | Yes — HikariCP tracks these through its own proxy and restores its defaults. |
-| A `COPY` the caller never finished                                             | Yes — by evicting the connection instead of handing it back.                 |
-| `LISTEN` registrations made via `notifications.listen`                         | Yes — the session issues `UNLISTEN *` if it subscribed to anything.          |
-| A transaction left open — never committed, or opened by a hand-written `BEGIN` | Yes — rolled back, since the driver cannot know what that work was for.      |
-| **Anything else you set by running the SQL yourself**                          | **No.**                                                                      |
+| Connection state                                                               | Undone when the session closes?                                             |
+|:-------------------------------------------------------------------------------|:----------------------------------------------------------------------------|
+| `autoCommit`, `readOnly`, `transactionIsolationLevel`                          | Yes: HikariCP tracks these through its own proxy and restores its defaults. |
+| A `COPY` the caller never finished                                             | Yes, by evicting the connection instead of handing it back.                 |
+| `LISTEN` registrations made via `notifications.listen`                         | Yes: the session issues `UNLISTEN *` if it subscribed to anything.          |
+| A transaction left open (never committed, or opened by a hand-written `BEGIN`) | Yes, rolled back, since the driver cannot know what that work was for.      |
+| **Anything else you set by running the SQL yourself**                          | **No.**                                                                     |
 
 Neither the pool nor the driver parses the statements you send, so a `SET search_path`, a `SET statement_timeout`, a
 `SET SESSION CHARACTERISTICS AS TRANSACTION ...`, a hand-written `LISTEN` or a temporary table stays on the connection
@@ -213,11 +213,11 @@ which every connection starts with. Ordinary queries leave nothing behind on the
 
 Three members on the session that are about the connection rather than about queries:
 
-| Member             | Does                                                                                                                                        |
-|:-------------------|:--------------------------------------------------------------------------------------------------------------------------------------------|
-| `isValid(timeout)` | Round-trips an empty query to prove the connection is alive. `timeout` is in seconds and only ever *tightens* the existing network timeout. |
-| `networkTimeout`   | Read timeout in milliseconds for this connection, readable and writable at any point. `socketTimeout` sets its initial value.               |
-| `abort()`          | Kills the connection outright, so a pool evicts it instead of reusing it.                                                                   |
+| Member             | Does                                                                                                                                                                     |
+|:-------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `isValid(timeout)` | Round-trips a protocol `Sync`, which runs no statement, to prove the connection is alive. `timeout` is in seconds and only ever *tightens* the existing network timeout. |
+| `networkTimeout`   | Read timeout in milliseconds for this connection, readable and writable at any point. `socketTimeout` sets its initial value.                                            |
+| `abort()`          | Kills the connection outright, so a pool evicts it instead of reusing it.                                                                                                |
 
 `isValid` is what HikariCP calls to validate a borrowed connection, and it waits behind a query running on another
 thread; see [Concurrency](concurrency.md#one-session-runs-one-statement-at-a-time). It answers `false` for a dead
@@ -225,8 +225,7 @@ connection rather than throwing, and throws only for misuse, such as being calle
 own connection.
 
 `abort()` does the work of `Connection.abort(executor)` without the exception that method throws to make a pool notice.
-Use it when a connection is in a state you would rather not pass on; the interruptible listener loop uses it on
-shutdown.
+Use it when a connection is in a state you would rather not pass on.
 
 ## What happens when a session opens
 
@@ -247,7 +246,7 @@ The first connection to a database also loads its type catalog; see
 | SCRAM-SHA-256-PLUS, its certificate signed with Ed25519 or Ed448 | `InitializationException(UNSUPPORTED_MECHANISM)`; see [Channel binding](#channel-binding). |
 | SCRAM-SHA-256                                                    | Connected.                                                                                 |
 | SCRAM over more iterations than `scramMaxIterations`             | `InitializationException(WITHHELD_CREDENTIALS)`; nothing is computed or sent.              |
-| Nothing — `trust`, `cert`                                        | Connected.                                                                                 |
+| Nothing (`trust`, `cert`)                                        | Connected.                                                                                 |
 | A cleartext password, over TLS                                   | Connected; the password goes out as it is, inside TLS.                                     |
 | A cleartext password, in plaintext                               | `InitializationException(WITHHELD_CREDENTIALS)`                                            |
 | An OAuth bearer token, over TLS                                  | Connected, with the token a provider gives; see [OAuth](#oauth).                           |
@@ -399,13 +398,13 @@ accepts.
 
 ### What moves the search on
 
-| At a server                                                                                                  | The search                     |
-|:-------------------------------------------------------------------------------------------------------------|:-------------------------------|
-| Nothing answers at the address, or the login does not finish within `loginTimeout`                           | Goes on to the next address    |
-| It takes no connections now — starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
-| It is not the kind `target_session_attrs` asks for                                                           | Goes on to the next server     |
-| It belongs to another cluster than the catalog — [below](#one-catalog-for-the-list)                          | Goes on to the next server     |
-| Anything else — a rejected password, a TLS failure, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
+| At a server                                                                                                 | The search                     |
+|:------------------------------------------------------------------------------------------------------------|:-------------------------------|
+| Nothing answers at the address, or the login does not finish within `loginTimeout`                          | Goes on to the next address    |
+| It takes no connections now: starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
+| It is not the kind `target_session_attrs` asks for                                                          | Goes on to the next server     |
+| It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                         | Goes on to the next server     |
+| Anything else: a rejected password, a TLS failure, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
 
 What the last row covers would fail the same way on every server. `loginTimeout` is spent per address, so three servers
 that do not answer can take three times as long.
@@ -535,7 +534,7 @@ does not know is not refused, since that is what a [startup parameter](#startup-
 | `user`                                           | `postgres`        | Database username.                                                                                     |
 | `password`                                       | none              | Password for that user.                                                                                |
 | `serverName` (or `host`)                         | `localhost`       | Address of the database server, or [several](#several-servers) separated by commas.                    |
-| `portNumber` (or `port`)                         | `5432`            | Port the server listens on — with several, of every one not stating its own.                           |
+| `portNumber` (or `port`)                         | `5432`            | Port the server listens on; with several, of every one not stating its own.                            |
 | `databaseName` (or `database`)                   | `postgres`        | Database to connect to.                                                                                |
 | `targetSessionAttrs` (or `target_session_attrs`) | `ANY`             | Which kind of server to settle for among several; see [the table](#which-server-target_session_attrs). |
 | `loadBalanceHosts` (or `load_balance_hosts`)     | `DISABLE`         | `RANDOM` tries the servers, and each one's addresses, in random order.                                 |
@@ -551,18 +550,18 @@ how many iterations a SCRAM login may cost, and, for OAuth, where the token come
 
 ### Network and limits
 
-| Property                         | Default                                                     | Meaning                                                                                                                                                                                                                      |
-|:---------------------------------|:------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds the socket connect and the login together may take, at each address tried.                                                                                                                                           |
-| `socketTimeout`                  | `0` — wait forever                                          | Seconds to wait on a socket read before failing.                                                                                                                                                                             |
-| `cancelSignalTimeout`            | `10`                                                        | Seconds allowed for a [cancel request](queries.md#cancelling-a-query-in-flight), covering both its connect and its reads.                                                                                                    |
-| `maxCachedRowSize`               | `65536`                                                     | Largest row, in bytes, kept in the reusable row buffer.                                                                                                                                                                      |
-| `notificationBufferCapacity`     | `256`                                                       | Capacity of the `LISTEN`/`NOTIFY` buffer; see [Listen & Notify](listen-notify.md).                                                                                                                                           |
-| `noticeHandlerClassName`         | none                                                        | Fully-qualified class name of a `NoticeHandler` for server notices; see [Handling them yourself](#handling-them-yourself).                                                                                                   |
-| `noticeHandler`                  | none                                                        | A `NoticeHandler` already built, used in place of `noticeHandlerClassName`. Only code can set it.                                                                                                                            |
-| `initialParameterWriterCapacity` | `1024`                                                      | Starting size, in bytes, of the per-connection parameter buffer.                                                                                                                                                             |
-| `maxParameterWriterCapacity`     | `65536`                                                     | Cap for that buffer; it shrinks back to the initial size after a query that exceeded it.                                                                                                                                     |
-| `logParameterValues`             | `false`                                                     | Whether a traced statement carries the values bound to it rather than only their count. Effective only at `trace`, and never applies to credentials — see [Logging](logging.md#parameter-values-are-a-property-not-a-level). |
+| Property                         | Default                                                     | Meaning                                                                                                                                                                                                                     |
+|:---------------------------------|:------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `loginTimeout`                   | `DriverManager.getLoginTimeout()`, or 10 s when that is `0` | Seconds the socket connect and the login together may take, at each address tried.                                                                                                                                          |
+| `socketTimeout`                  | `0` (wait forever)                                          | Seconds to wait on a socket read before failing.                                                                                                                                                                            |
+| `cancelSignalTimeout`            | `10`                                                        | Seconds allowed for a [cancel request](queries.md#cancelling-a-query-in-flight), covering both its connect and its reads.                                                                                                   |
+| `maxCachedRowSize`               | `65536`                                                     | Largest row, in bytes, kept in the reusable row buffer.                                                                                                                                                                     |
+| `notificationBufferCapacity`     | `256`                                                       | Capacity of the `LISTEN`/`NOTIFY` buffer; see [Listen & Notify](listen-notify.md).                                                                                                                                          |
+| `noticeHandlerClassName`         | none                                                        | Fully-qualified class name of a `NoticeHandler` for server notices; see [Handling them yourself](#handling-them-yourself).                                                                                                  |
+| `noticeHandler`                  | none                                                        | A `NoticeHandler` already built, used in place of `noticeHandlerClassName`. Only code can set it.                                                                                                                           |
+| `initialParameterWriterCapacity` | `1024`                                                      | Starting size, in bytes, of the per-connection parameter buffer.                                                                                                                                                            |
+| `maxParameterWriterCapacity`     | `65536`                                                     | Cap for that buffer; it shrinks back to the initial size after a query that exceeded it.                                                                                                                                    |
+| `logParameterValues`             | `false`                                                     | Whether a traced statement carries the values bound to it rather than only their count. Effective only at `trace`, and never applies to credentials; see [Logging](logging.md#parameter-values-are-a-property-not-a-level). |
 
 ### SSL
 
@@ -571,7 +570,7 @@ how many iterations a SCRAM login may cost, and, for OAuth, where the token come
 | `sslMode` (or `sslmode`)               | `PREFER`, or `REQUIRE` if `ssl = true` | Negotiation mode; see the table below.                                                       |
 | `ssl`                                  | unset                                  | Shorthand: `true` raises the default to `REQUIRE`. Ignored when `sslMode` is set explicitly. |
 | `sslNegotiation` (or `sslnegotiation`) | `POSTGRES`                             | `DIRECT` starts the TLS handshake without asking first; see [Direct TLS](#direct-tls).       |
-| `sslRootCert` (or `sslrootcert`)       | JVM default trust store                | Path to the root CA certificate. Optional — see the mode table below.                        |
+| `sslRootCert` (or `sslrootcert`)       | JVM default trust store                | Path to the root CA certificate. Optional; see the mode table below.                         |
 | `sslCert` (or `sslcert`)               | none                                   | Path to the client certificate. Needs `sslKey` too, or neither is used.                      |
 | `sslKey` (or `sslkey`)                 | none                                   | Path to the client private key. PKCS#8 in PEM form, encrypted or not; RSA or EC.             |
 | `sslPassword` (or `sslpassword`)       | none                                   | Decrypts `sslKey` when that key is encrypted; ignored when it is not.                        |
@@ -580,13 +579,13 @@ how many iterations a SCRAM login may cost, and, for OAuth, where the token come
 The accessor is camelCase and libpq's all-lowercase spelling is accepted beside it, so a URL pasted from PostgreSQL's
 documentation, `?sslmode=verify-full&sslrootcert=/etc/ca.pem`, is read as written.
 
-| `SslMode`     | Behaviour                                                                                                                  |
-|:--------------|:---------------------------------------------------------------------------------------------------------------------------|
-| `DISABLE`     | No TLS request is sent at all.                                                                                             |
-| `PREFER`      | Ask for TLS; fall back to a plaintext connection if the server declines. Default.                                          |
-| `REQUIRE`     | Encrypt or fail — but no certificate verification.                                                                         |
-| `VERIFY_CA`   | Require TLS and verify the server certificate — against `sslrootcert` when given, otherwise the JVM's default trust store. |
-| `VERIFY_FULL` | Also verify that the certificate matches the hostname.                                                                     |
+| `SslMode`     | Behaviour                                                                                                                |
+|:--------------|:-------------------------------------------------------------------------------------------------------------------------|
+| `DISABLE`     | No TLS request is sent at all.                                                                                           |
+| `PREFER`      | Ask for TLS; fall back to a plaintext connection if the server declines. Default.                                        |
+| `REQUIRE`     | Encrypt or fail, but without certificate verification.                                                                   |
+| `VERIFY_CA`   | Require TLS and verify the server certificate against `sslrootcert` when given, otherwise the JVM's default trust store. |
+| `VERIFY_FULL` | Also verify that the certificate matches the hostname.                                                                   |
 
 The handshake is restricted to TLS 1.2 and 1.3. A server that refuses TLS under `REQUIRE`, `VERIFY_CA` or `VERIFY_FULL`,
 or a certificate the two verifying modes refuse, produces an `InitializationException(SSL_ERROR)` naming the mode. The

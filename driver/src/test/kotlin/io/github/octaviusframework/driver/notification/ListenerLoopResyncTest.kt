@@ -9,21 +9,21 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 
 /**
- * A polling listener loop times out on the socket on every idle tick. That must leave the read
+ * A listener loop times out on the socket on every idle tick. That must leave the read
  * buffer exactly as it was, so the connection is still in sync afterwards - a buffer rewound by
  * a failed fill would replay bytes already consumed and answer later queries with earlier results.
  */
-class PollingLoopResyncTest : AbstractIntegrationTest() {
+class ListenerLoopResyncTest : AbstractIntegrationTest() {
 
     @Test
-    fun `connection stays in sync after an idle polling loop`() = runBlocking {
+    fun `connection stays in sync after an idle listener loop`() = runBlocking {
         val session = openSession()
         session.notifications.listen("watchtower")
 
         // A query before the loop, so there is a previous response available to be replayed
         assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
 
-        val loop = launch { session.notifications.startPollingListenerLoop(100) }
+        val loop = launch { session.notifications.runListenerLoop(100) }
         delay(600) // several idle ticks, each one a socket timeout
         loop.cancelAndJoin()
 
@@ -41,7 +41,7 @@ class PollingLoopResyncTest : AbstractIntegrationTest() {
         session.notifications.listen("signal_fire")
 
         repeat(3) { i ->
-            val loop = launch { session.notifications.startPollingListenerLoop(100) }
+            val loop = launch { session.notifications.runListenerLoop(100) }
             delay(300)
             loop.cancelAndJoin()
             assertEquals(i, session.createNativeQuery("SELECT $i").fetchFieldStrict<Int>())

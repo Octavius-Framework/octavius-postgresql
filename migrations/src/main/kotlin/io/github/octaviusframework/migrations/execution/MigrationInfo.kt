@@ -25,8 +25,20 @@ enum class MigrationStatus {
     /** Applied and changed since, which the run refuses. */
     CHANGED,
 
-    /** The database has run it and there is no file or class for it any more, which the run refuses. */
+    /** A versioned migration the database has run, with no file or class for it any more, which the run refuses. */
     MISSING,
+
+    /**
+     * A repeatable migration the database has run, with no file or class for it any more: deleted or renamed. The run
+     * goes past it, and its row stays in the history.
+     */
+    RETIRED,
+
+    /**
+     * The database has run it, there is no file or class for it, and its version is above every one this application
+     * has: a newer release ran it. The run goes past it.
+     */
+    NEWER,
 
     /** A previous run died part-way through it, and the run refuses until somebody has looked. */
     INCOMPLETE,

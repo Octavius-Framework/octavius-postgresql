@@ -3,6 +3,8 @@ package io.github.octaviusframework.driver.codec.standard
 import io.github.octaviusframework.driver.io.PgByteWriter
 import io.github.octaviusframework.driver.codec.TypeCodec
 import io.github.octaviusframework.driver.io.getIntBE
+import io.github.octaviusframework.driver.io.getLongBE
+import io.github.octaviusframework.driver.type.PgLsn
 
 internal object OidCodec : TypeCodec<Int> {
     override val pgTypeName = "oid"
@@ -31,4 +33,16 @@ internal object CharCodec : TypeCodec<String> {
     override val kotlinClass = String::class
     override val fromBinary = TextCodec.fromBinary
     override val toBinary = TextCodec.toBinary
+}
+
+internal object PgLsnCodec : TypeCodec<PgLsn> {
+    override val pgTypeName = "pg_lsn"
+    override val pgSchema: String = "pg_catalog"
+    override val oid: Int = 3220
+    override val kotlinClass = PgLsn::class
+    override val isDefaultForKotlinType = true
+    override val fromBinary: (ByteArray, Int, Int) -> PgLsn = { data, offset, _ -> PgLsn(data.getLongBE(offset)) }
+    override val toBinary: (PgLsn, PgByteWriter) -> Unit = { value, writer ->
+        writer.writeLong(value.value)
+    }
 }

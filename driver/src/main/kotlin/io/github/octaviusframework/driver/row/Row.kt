@@ -21,7 +21,7 @@ class Row internal constructor(
     columnOffsets: IntArray,
     columnLengths: IntArray,
     val metadata: RowMetadata,
-    private val catalog: TypeCatalog,
+    catalog: TypeCatalog,
     private val resultMapper: ResultMapper
 ) {
 

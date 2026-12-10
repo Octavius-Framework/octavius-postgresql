@@ -49,6 +49,13 @@ internal class QueryExecutor(
         return System.nanoTime()
     }
 
+    /** Logs a `Sync` at `trace`, as [traceStart] does a statement. */
+    private fun traceSync(): Long {
+        if (!logger.isTraceEnabled()) return 0L
+        logger.trace { "$pid > (sync)" }
+        return System.nanoTime()
+    }
+
     /** The parameters of a traced statement: their count, or with [logParameterValues] each `$n` truncated. */
     private fun describeParameters(params: Array<out Any?>): String {
         if (params.isEmpty()) return ""
@@ -155,9 +162,24 @@ internal class QueryExecutor(
 
     /**
      * [execute] without a waiting `BEGIN` first, for what ends a transaction, needs one running, or is about the
-     * session: `COMMIT`, `ROLLBACK`, savepoints, session settings, the validation probe.
+     * session: `COMMIT`, `ROLLBACK`, savepoints, session settings.
      */
     fun control(sql: String) = exchange { simpleQuery(sql, ignoreRows = false, beginFirst = false) }
+
+    /**
+     * Round-trips a `Sync`, which an idle server answers with `ReadyForQuery` alone, to see that the connection still
+     * answers: `isValid` and a listener's keepalive. Runs no statement and opens no transaction, a waiting `BEGIN`
+     * included, so the statement log records none.
+     */
+    fun sync() = exchange {
+        val startedAt = traceSync()
+        stream.writeMessage(SyncMessage())
+        stream.flush()
+        while (stream.receiveMessage() !is ReadyForQueryMessage) {
+            // Nothing else answers a Sync; a notification on the way is taken by the read.
+        }
+        traceDone(startedAt) { "done" }
+    }
 
     /** The body of [execute] and [control], inside their exchange. */
     private fun simpleQuery(sql: String, ignoreRows: Boolean, beginFirst: Boolean) {

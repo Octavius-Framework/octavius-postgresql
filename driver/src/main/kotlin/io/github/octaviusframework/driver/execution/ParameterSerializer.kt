@@ -18,6 +18,9 @@ import io.github.octaviusframework.driver.type.isKnownOid
 /** The longest a parameter may serialize to: the server's `MaxAllocSize` less a value's four-byte header. */
 private const val MAX_PARAMETER_LENGTH = 1073741819
 
+/** The most parameters one statement carries: `Parse` and `Bind` count them in 16 bits. */
+private const val MAX_PARAMETERS = 65535
+
 /**
  * Turns bound values, once converted, into the bytes of a `Bind` and reports the OID each went out as: the one a
  * [PgTyped] declares, else a [PgContainer]'s own, else its codec's. One per execution, over its pinned catalog.
@@ -28,8 +31,15 @@ internal class ParameterSerializer(
 ) {
 
     internal fun serializeAll(parameters: Array<out Any?>, writer: PgByteWriter): IntArray {
-        writer.clear()
         val size = parameters.size
+        if (size > MAX_PARAMETERS) {
+            throw InvalidOperationException(
+                InvalidOperationExceptionReason.INVALID_ARGUMENT,
+                "A statement carries at most $MAX_PARAMETERS parameters, and this one has $size. Nothing was sent; " +
+                    "pass a long list as one array parameter, as in = ANY(\$1) or unnest(\$1)."
+            )
+        }
+        writer.clear()
         val oids = IntArray(size)
 
         for (i in 0 until size) {

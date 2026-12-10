@@ -1,4 +1,4 @@
-package io.github.octaviusframework.driver.replication
+package io.github.octaviusframework.driver.type
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -15,7 +15,7 @@ class PgLsn(val value: Long) : Comparable<PgLsn> {
 
     override fun hashCode(): Int = value.hashCode()
 
-    /** `X/Y`, as the server writes it. */
+    /** `X/Y`, both halves in uppercase hexadecimal without leading zeros. */
     override fun toString(): String =
         "${(value ushr 32).toString(16).uppercase()}/${(value and 0xFFFFFFFFL).toString(16).uppercase()}"
 
