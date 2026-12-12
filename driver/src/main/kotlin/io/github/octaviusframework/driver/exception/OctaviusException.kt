@@ -31,17 +31,16 @@ abstract class OctaviusException(
 
     override fun toString(): String = buildString {
         appendLine()
-        appendLine(line)
+        appendLine(BLOCK_LINE)
         appendLine("MESSAGE: $message")
 
         if (sqlState != null) {
             appendLine("SQLSTATE: $sqlState")
         }
 
-
         val detailedMsg = getDetailedMessage()
         if (detailedMsg != null) {
-            appendLine("EXCEPTION DETAILS: \n$detailedMsg")
+            appendLine("EXCEPTION DETAILS:\n${detailedMsg.trimEnd()}")
         }
 
         if (path.isNotEmpty()) {
@@ -49,22 +48,16 @@ abstract class OctaviusException(
         }
 
         if (queryContext != null) {
+            appendLine(BLOCK_LINE)
             appendLine(queryContext.toString())
         }
-        
-        append(line)
-        
-        if (cause != null) {
-            appendLine()
-            appendLine("CAUSE:")
-            appendLine(line)
-            appendLine(cause.toString())
-            append(line)
-        }
+
+        append(BLOCK_LINE)
     }
 }
 
-private const val line = "--------------------------------------------------------------------------------"
+/** The rule between the sections of the block an exception renders as. */
+internal const val BLOCK_LINE = "--------------------------------------------------------------------------------"
 
 /** How far down a cause chain [findOctaviusCause] looks, so a looping chain ends. */
 private const val MAX_CAUSE_DEPTH = 16

@@ -95,7 +95,7 @@ PERMISSION_DENIED_EXCEPTION
 
 An exception with no reason enum is its name alone. `CodecException` puts its `CodecAction` (`ENCODING` / `DECODING`) in that slot instead.
 
-The human-readable part lives in `toString()`, which renders a structured block: error type, SQL state, the subclass's detailed message, the `path`, the query context, and the cause if there is one. Loggers call `toString()` when you pass the exception as a throwable, so **log the exception, not `e.message`**:
+The human-readable part lives in `toString()`, which renders a structured block: error type, SQL state, the subclass's detailed message, the `path` and the query context. Loggers call `toString()` (Logback since 1.5.22) when you pass the exception as a throwable, so **log the exception, not `e.message`**:
 
 ```kotlin
 logger.error(e) { "Failed to enrol senator" }   // full block
@@ -120,24 +120,14 @@ Details: Key (cognomen)=(Scipio) already exists.
 Schema: roma
 Table: senators
 Constraint: senators_cognomen_key
-================================================================================
-DATABASE EXECUTION CONTEXT
-================================================================================
-HIGH-LEVEL SQL:
+--------------------------------------------------------------------------------
+SQL:
 INSERT INTO senators (cognomen) VALUES (@cognomen)
 --------------------------------------------------------------------------------
 PARAMETERS:
-cognomen - Scipio
---------------------------------------------------------------------------------
-DATABASE-LEVEL SQL (SENT TO DB):
-INSERT INTO senators (cognomen) VALUES ($1)
---------------------------------------------------------------------------------
-DATABASE-LEVEL PARAMETERS:
-1 - Scipio
-================================================================================
+$1 @cognomen = Scipio
 --------------------------------------------------------------------------------
 ```
-
 
 ### Example: a syntax error, with the caret
 
@@ -161,6 +151,9 @@ them, next to the statement actually sent (`dbSql`, the `$n` form of a named que
 failure decided before the SQL was rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no database-level
 form, and one raised outside a query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as
 nullable.
+
+The block prints the statement as you wrote it and each value beside its `$n`, the only name PostgreSQL has for it, as
+in `could not determine data type of parameter $1`. A value the statement does not use is marked `not bound`.
 
 Its rendering is bounded, [as in the log](logging.md#parameter-values-are-a-property-not-a-level), but bounded is not
 redacted: `logParameterValues=false` governs the driver's own log lines and nothing else, and an exception carries the

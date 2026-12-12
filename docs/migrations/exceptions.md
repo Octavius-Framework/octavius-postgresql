@@ -62,17 +62,17 @@ EXCEPTION DETAILS:
 Reason: A migration failed. See the cause for what the database or the migration itself said.
 Details: 7 add tribute column (classpath:db/migration/V7__add_tribute_column.sql) failed.
 --------------------------------------------------------------------------------
-CAUSE:
+	at …
+Caused by:
 --------------------------------------------------------------------------------
-MESSAGE: STATEMENT_EXCEPTION:UNDEFINED_COLUMN
+MESSAGE: STATEMENT_EXCEPTION:UNDEFINED_OBJECT
 SQLSTATE: 42703
 …
 ```
 
 Which is the ordinary Octavius rendering, so the ordinary Octavius advice holds:
 [**log the exception, not `e.message`**](../driver/exceptions.md#message-format-and-logging). The `message` is
-the identifier `MIGRATION_EXCEPTION:MIGRATION_FAILED` and nothing else; the block above is `toString()`, and
-the cause only appears there.
+the identifier `MIGRATION_EXCEPTION:MIGRATION_FAILED` and nothing else.
 
 A migration that ran **outside a transaction** says one thing more, because there the failure left work behind:
 
