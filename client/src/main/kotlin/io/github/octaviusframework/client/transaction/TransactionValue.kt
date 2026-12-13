@@ -82,8 +82,9 @@ class SpreadParameters internal constructor(internal val source: TransactionValu
  *     .asStep().executeUpdate("anything" to original.value().spread())
  * ```
  *
- * `@title`, `@tribute` and `@province` are bound; `@anything` is not. To drop or overwrite an entry, [map] before
- * the spread: `map { it - "id" + ("archived_at" to now) }`. A nullable map, from `fetchObject`, has to be made non-null
+ * `@title`, `@tribute` and `@province` are bound; `@anything` is not. Of two parameters under one name the later wins,
+ * as in `map + map`: one written after the spread overwrites its entry, one written before is overwritten. To drop an
+ * entry, [map] before the spread: `map { it - "id" }`. A nullable map, from `fetchObject`, has to be made non-null
  * first: `map { it ?: emptyMap() }`.
  */
 fun TransactionValue<Map<String, Any?>>.spread(): SpreadParameters = SpreadParameters(this)

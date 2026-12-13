@@ -365,6 +365,17 @@ insertInto("edict_archive").values(listOf("title", "tribute", "province"))
 placeholder (a map of parameters needs a key), and it is the one parameter name in a step that means nothing.
 This is what makes copying a row with a change or two a single step rather than one parameter per column.
 
+**Where an entry and another parameter share a name, the later one wins**, as in `map + map`. The spread stands where it
+is written, so a parameter after it overwrites an entry and one before it is overwritten:
+
+```kotlin
+.executeUpdate("row" to original.value().spread(), "tribute" to 0)  // @tribute is 0
+.executeUpdate("tribute" to 0, "row" to original.value().spread())  // @tribute is the original's
+```
+
+Two spreads in one step go by the same rule, and take two placeholder names: filed under one, only the later spread is
+left.
+
 **The map comes from a `fetchObject*` terminal**, which treats a row as a record like any other. That is
 where the columns' type is chosen: `Map<String, Any?>` asks the result converters what each column is, and
 anything narrower asks them for that instead. `fetchObject` returns `Map<String, Any?>?`, which does not

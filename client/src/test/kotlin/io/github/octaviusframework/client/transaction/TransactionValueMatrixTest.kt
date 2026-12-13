@@ -286,6 +286,26 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `an entry and another parameter under one name go to the one written later`() {
+        val plan = TransactionPlan()
+        val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
+        val dearer = source.value().map { row -> row + ("amount" to 900) }
+        with(plan) {
+            fun sink() = insertInto("tv_sink").values(listOf("name", "amount")).asStep()
+            sink().executeUpdate("row" to source.value().spread(), "amount" to 7)
+            sink().executeUpdate("amount" to 7, "row" to source.value().spread())
+            sink().executeUpdate("row" to source.value().spread(), "other" to dearer.spread())
+            sink().executeUpdate("other" to dearer.spread(), "row" to source.value().spread())
+        }
+        db.executeTransactionPlan(plan)
+
+        assertEquals(
+            listOf(7, 300, 900, 300),
+            db.select("amount").from("tv_sink").orderBy("id").fetchFields<Int>()
+        )
+    }
+
+    @Test
     fun `spread comes after map, which is also how a row other than the first is spread`() {
         val plan = TransactionPlan()
         val source = probeAll(plan).fetchObjects<Map<String, Any?>>()
