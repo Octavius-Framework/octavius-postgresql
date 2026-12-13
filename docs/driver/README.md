@@ -16,7 +16,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Session Initialization](initialization.md)         | Entry points, `OctaviusProperties`, HikariCP pooling, startup parameters, notices, property reference     |
 | [Executing Queries](queries.md)                     | Parameters, the `fetch*` family, streaming, functions and procedures, cancellation, per-query converters  |
 | [Transaction Management](transactions.md)           | Block API, manual control, savepoints, transaction state, isolation levels and read-only mode             |
-| [Type System & Mapping](type-system.md)             | Catalog loading, the 2-layer architecture, codecs and converters, registering enums, composites and more  |
+| [Type System & Mapping](type-system.md)             | What each type reads as, what a parameter goes out as, registering enums, classes, converters and codecs  |
 | [Arrays, Ranges and JSON](arrays-ranges-json.md)    | Nullable elements, multiple dimensions, inclusive and exclusive bounds, multiranges, JSON DTOs            |
 | [Composites & Reflection](composites-reflection.md) | Rows and composites onto data classes, what reflection reads, hand-written converters, `PgComposite`      |
 | [Bulk Writes](bulk-writes.md)                       | `UNNEST` inserts, updates and deletes, upserts, `RETURNING`, batch sizing, when to reach for COPY instead |
@@ -80,13 +80,13 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 ### Type System
 - [Where Types Come From](type-system.md#where-types-come-from): The catalog is read from your database, not hardcoded
 - [Keeping the Catalog Fresh](type-system.md#keeping-the-catalog-fresh-reloadtypes): `reloadTypes()` after DDL at runtime
-- [2-Layer Architecture](type-system.md#2-layer-architecture): Codecs on the wire, converters on the objects
-- [How a Value Actually Travels](type-system.md#how-a-value-actually-travels): Both directions, end to end
-- [`TypeManager`](type-system.md#typemanager-the-entry-point): The entry point, and what it exposes
 - [Scope: a Session Handle over Global State](type-system.md#scope-a-session-handle-over-global-state): Per-database, JVM-wide registry
 - [Basic Codecs](type-system.md#basic-codecs): The full PostgreSQL ↔ Kotlin table
-- [How a Converter Gets Chosen](type-system.md#how-a-converter-gets-chosen): Indexed by the decoded class, newest registration first
+- [One Default per Kotlin Class](type-system.md#one-default-per-kotlin-class): What a parameter goes out as, and `withPgType`
+- [Dates, Numbers and Intervals](type-system.md#dates-numbers-and-intervals): Infinity, the limits of `numeric`, `PgInterval`
+- [Base Types the Driver Does Not Implement](type-system.md#base-types-the-driver-does-not-implement): Which ones, and the two ways on
 - [Registering Your Own Mappings](type-system.md#registering-your-own-mappings): Enums, composites, custom converters and codecs
+- [How a Converter Gets Chosen](type-system.md#how-a-converter-gets-chosen): Newest registration first, and how to replace a built-in
 
 ### Arrays, Ranges and JSON
 - [Arrays](arrays-ranges-json.md#arrays): Nulls, multiple dimensions, empty collections, `PgArray`

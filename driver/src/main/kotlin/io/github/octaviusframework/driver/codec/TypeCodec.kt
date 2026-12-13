@@ -14,10 +14,16 @@ interface TypeCodec<T : Any> {
     val oid: Int? get() = null
     /** The Kotlin class this codec handles. */
     val kotlinClass: KClass<T>
-    /** Whether this codec is the default for its Kotlin type. */
+    /**
+     * Whether a [kotlinClass] value goes out as this type where nothing names one. Covers every class below a sealed
+     * one.
+     */
     val isDefaultForKotlinType: Boolean get() = false
 
-    /** Reads a value from the bytes, at an offset and for a length. */
+    /**
+     * Reads a value from the bytes, at an offset and for a length. The array holds the whole row and may be reused for
+     * the next, so copy what you keep.
+     */
     val fromBinary: (ByteArray, Int, Int) -> T
     /** Writes a value. */
     val toBinary: (T, PgByteWriter) -> Unit

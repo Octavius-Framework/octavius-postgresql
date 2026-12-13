@@ -98,7 +98,8 @@ val senators: List<Senator> = session.createNativeQuery("SELECT * FROM senators"
 val total: Long = session.createNativeQuery("SELECT count(*) FROM legions").fetchFieldStrict()
 ```
 
-How columns find their way onto constructor parameters is in [Type System](type-system.md), and a query can carry
+How columns find their way onto constructor parameters is in
+[Composites and Reflective Mapping](composites-reflection.md#rows-onto-data-classes), and a query can carry
 [converters of its own](#per-query-converters).
 
 ## Reading a `Row`
@@ -201,7 +202,7 @@ it, so it fails the same way every time.
 > **A domain column is described by the type underneath it.** PostgreSQL resolves a domain to its base type before
 > describing a column, so `type` is never a `PgType.Domain`: a column declared over a domain of `numeric` arrives as
 > `numeric`, and only `origin` still says which column it was. Inside an array or a composite, converters see a domain
-> [the same way](type-system.md#how-a-converter-gets-chosen).
+> [the same way](type-system.md#custom-converters).
 
 ## Nullability and the Strict variants
 
@@ -438,4 +439,4 @@ session.createNativeQuery("SELECT * FROM tabulae WHERE id = $1")
 ```
 
 A converter registered here is checked before the session's and is invisible to every other query.
-[Type System](type-system.md) covers registering converters for the whole session instead.
+[Type System](type-system.md#custom-converters) covers registering converters for the whole database instead.
