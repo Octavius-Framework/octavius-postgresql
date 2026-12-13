@@ -112,6 +112,28 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `a savepoint set without a name answers the one it has on the server`() {
+        session.autoCommit = false
+        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
+        val savepoint = session.setSavepoint()
+        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
+
+        session.createNativeQuery("ROLLBACK TO SAVEPOINT ${savepoint.name}").execute()
+
+        assertEquals(1L, countRows())
+    }
+
+    @Test
+    fun `a named savepoint answers its name as given, not quoted`() {
+        session.autoCommit = false
+
+        val savepoint = session.setSavepoint("alea \"iacta\" est")
+
+        assertEquals("alea \"iacta\" est", savepoint.name)
+        session.rollback(savepoint)
+    }
+
+    @Test
     fun `the transaction state goes from idle to in transaction, to failed, and back on rollback`() {
         assertEquals(TransactionState.IDLE, session.transactionState)
 

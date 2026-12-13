@@ -14,6 +14,14 @@
   refused with `TypeException(TYPE_NOT_FOUND)` naming them all, instead of going out as the one with the highest OID.
   A single custom range type over such a subtype is still found without being named.
 
+- **[BREAKING]** `OctaviusSavepoint` has a `name` in place of `getSavepointId()` and `getSavepointName()`, one of which
+  always threw. It answers for every savepoint, with `octavius_savepoint_1` and so on for one set without a name. A
+  `java.sql.Savepoint` from the JDBC connection answers `getSavepointName()` the same way, and its `getSavepointId()`
+  always raises `InvalidOperationException(FEATURE_NOT_SUPPORTED)`, since PostgreSQL does not number savepoints.
+
+- **[BREAKING]** `InvalidOperationExceptionReason.INVALID_SAVEPOINT` is gone. A `null` name or a savepoint of another
+  driver, given to the JDBC connection, is `INVALID_ARGUMENT`, like any other argument a call does not accept.
+
 #### Fixed
 
 - A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took

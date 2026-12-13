@@ -10,6 +10,7 @@ import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.Savepoint
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -91,6 +92,39 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
             val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.abort(null) }
             assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
             assertEquals(false, connection.isClosed)
+        }
+    }
+
+    @Test
+    fun `a JDBC savepoint answers its name, given or generated, and refuses its id unwrapped`() {
+        withConnection { connection ->
+            connection.autoCommit = false
+            val unnamed = connection.setSavepoint()
+            val named = connection.setSavepoint("rubicon")
+
+            assertEquals("octavius_savepoint_1", unnamed.savepointName)
+            assertEquals("rubicon", named.savepointName)
+            for (savepoint in listOf(unnamed, named)) {
+                val exception = assertFailsWith<InvalidOperationException> { savepoint.savepointId }
+                assertEquals(InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED, exception.reason)
+            }
+            connection.rollback()
+        }
+    }
+
+    @Test
+    fun `a null savepoint name and a savepoint of another driver arrive as a SQLExceptionWrapper`() {
+        val foreign = object : Savepoint {
+            override fun getSavepointId(): Int = 1
+            override fun getSavepointName(): String = "rubicon"
+        }
+        withConnection { connection ->
+            connection.autoCommit = false
+            for (refused in listOf<() -> Any>({ connection.setSavepoint(null) }, { connection.rollback(foreign) }, { connection.releaseSavepoint(foreign) })) {
+                val wrapper = assertFailsWith<SQLExceptionWrapper> { refused() }
+                assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+            }
+            connection.rollback()
         }
     }
 

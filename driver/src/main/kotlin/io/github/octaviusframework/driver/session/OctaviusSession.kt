@@ -225,7 +225,7 @@ class OctaviusSession internal constructor(
     /** Rolls back the current transaction; the next statement begins another. */
     fun rollback() = unwrapSqlException { rawConnection.rollback() }
 
-    /** Sets an unnamed savepoint in the current transaction. */
+    /** Sets a savepoint in the current transaction, under a name the driver generates. */
     fun setSavepoint(): OctaviusSavepoint {
         return unwrapSqlException { rawConnection.setSavepoint() as OctaviusSavepoint }
     }

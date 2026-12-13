@@ -116,8 +116,8 @@ Calling `commit()` or `rollback()` while auto-commit is on throws `InvalidOperat
 
 Savepoints undo part of a transaction without abandoning all of it. `nested { }` is the ergonomic wrapper; these are the primitives underneath, and they all require auto-commit to be off:
 
-- `session.setSavepoint()`: an unnamed savepoint, `octavius_savepoint_1`, `_2`, … on the server.
-- `session.setSavepoint(name)`: a named one. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
+- `session.setSavepoint()`: a savepoint the driver names: `octavius_savepoint_1`, `_2`, …
+- `session.setSavepoint(name)`: one you name. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
 - `session.rollback(savepoint)`: undoes everything since that savepoint, leaving the transaction alive.
 - `session.releaseSavepoint(savepoint)`: drops the savepoint; it can no longer be rolled back to.
 
@@ -141,7 +141,7 @@ try {
 }
 ```
 
-An unnamed savepoint answers `getSavepointId()` and throws on `getSavepointName()`; a named one does the reverse, both with `InvalidOperationException(INVALID_SAVEPOINT)`.
+`savepoint.name` is what the savepoint is called, by you or by the driver. It comes back unquoted, so SQL of your own that refers to it takes [`savepoint.name.quoteAsPgIdentifier()`](queries.md#quoting-a-name-that-comes-from-outside).
 
 A savepoint the server no longer has (released, or set after one that was released or rolled back to) is refused by the server instead, as `TransactionStateException(MISPLACED_STATEMENT)`, and like any server error it leaves the transaction [aborted](#transaction-state).
 
