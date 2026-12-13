@@ -33,7 +33,7 @@ Every failure the driver reports is an `OctaviusException`, and every one carrie
 | `message`              | `String`              | The machine-readable identifier, `EXCEPTION_NAME[:REASON_ENUM]`, never prose.                               |
 | `sqlState`             | `String?`             | The five-character SQLSTATE. `null` for purely client-side failures that never reached the server.          |
 | `serverErrorMessage`   | `ServerErrorMessage?` | The complete parsed `ErrorResponse` from PostgreSQL. `null` when the error originated in the driver.        |
-| `queryContext`         | `QueryContext?`       | What *your application* executed: SQL, parameters, and their database-level forms. Attached on the way out. |
+| `queryContext`         | `QueryContext?`       | What *your application* executed: the SQL, its parameters, and the statement sent. Attached on the way out. |
 | `path`                 | `MutableList<String>` | Where the failure happened, innermost first; see [16](#16-mappingexception). Appended to on the way out.    |
 | `cause`                | `Throwable?`          | The underlying exception, where one exists (an `IOException` under a `NetworkException`, for example).      |
 | `getDetailedMessage()` | `String?`             | The human-readable explanation, assembled per subclass. The log block shows it under `EXCEPTION DETAILS`.   |
@@ -146,14 +146,15 @@ PostgreSQL counted in.
 
 ## Query context
 
-`QueryContext` is what makes a failure reproducible: the SQL your application wrote and the parameters as you passed
-them, next to the statement actually sent (`dbSql`, the `$n` form of a named query) and the values actually bound. A
-failure decided before the SQL was rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no database-level
-form, and one raised outside a query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as
-nullable.
+`QueryContext` is what makes a failure reproducible: the SQL your application wrote (`sql`), the statement actually sent
+(`dbSql`, the `$n` form of a named query) and the `parameters`. Each parameter has its `value`, the `position` of the
+`$n` it was bound as, and its `name`, which is `null` in a positional query. A failure decided before the SQL was
+rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no `dbSql` and no positions, and one raised outside a
+query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as nullable.
 
 The block prints the statement as you wrote it and each value beside its `$n`, the only name PostgreSQL has for it, as
-in `could not determine data type of parameter $1`. A value the statement does not use is marked `not bound`.
+in `could not determine data type of parameter $1`. A value the statement does not use has no `position`, and is marked
+`not bound`.
 
 Its rendering is bounded, [as in the log](logging.md#parameter-values-are-a-property-not-a-level), but bounded is not
 redacted: `logParameterValues=false` governs the driver's own log lines and nothing else, and an exception carries the
@@ -162,12 +163,13 @@ logger renders it. `QueryContext` is a data class, so that is one call:
 
 ```kotlin
 catch(e: OctaviusException) {
-    e.queryContext = e.queryContext?.copy(parameters = emptyMap(), dbParameters = null)
+    e.queryContext = e.queryContext?.copy(parameters = emptyList())
     logger.error(e) { "Census update failed" }
 }
 ```
 
-The statement survives, which is usually what makes the entry worth keeping; only the values go.
+The statement survives, which is usually what makes the entry worth keeping; only the values go. To hide one of them,
+filter it out of `parameters`: the others keep their positions.
 
 ## SQLSTATE routing
 

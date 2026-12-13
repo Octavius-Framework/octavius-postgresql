@@ -67,16 +67,15 @@ abstract class Query<T : Query<T>> internal constructor(
 
     internal inline fun <R> withQueryContext(
         sql: String,
-        crossinline paramsProvider: () -> Map<String, Any?>,
-        crossinline dbSqlProvider: () -> String? = { null },
-        crossinline dbParamsProvider: () -> List<Any?>? = { null },
+        crossinline paramsProvider: () -> List<QueryContext.Parameter>,
+        crossinline dbSqlProvider: () -> String?,
         block: () -> R
     ): R {
         try {
             return block()
         } catch (e: OctaviusException) {
             if (e.queryContext == null) {
-                e.queryContext = QueryContext(sql, paramsProvider(), dbSqlProvider(), dbParamsProvider())
+                e.queryContext = QueryContext(sql, paramsProvider(), dbSqlProvider())
             }
             throw e
         }
@@ -93,7 +92,7 @@ abstract class Query<T : Query<T>> internal constructor(
      * statement returned rows and [ignoreRows] is `false`, or started a `COPY`.
      */
     fun execute(ignoreRows: Boolean = false) {
-        withQueryContext(sql, { emptyMap() }) {
+        withQueryContext(sql, { emptyList() }, { sql }) {
             queryExecutor.execute(sql, ignoreRows)
         }
     }

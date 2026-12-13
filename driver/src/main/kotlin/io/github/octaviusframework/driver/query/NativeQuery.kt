@@ -18,13 +18,12 @@ class NativeQuery internal constructor(
     typeManager: TypeManager
 ) : Query<NativeQuery>(sql, queryExecutor, typeManager) {
 
-    /** Runs [block] with a [QueryContext] keying the values by their `$n`. */
+    /** Runs [block] with a [QueryContext] whose values have a position and no name. */
     internal inline fun <R> withPositionalContext(params: Array<out Any?>, block: () -> R): R =
         withQueryContext(
             sql,
-            { params.mapIndexed { i, p -> (i + 1).toString() to p }.toMap() },
+            { params.mapIndexed { i, value -> QueryContext.Parameter(name = null, position = i + 1, value) } },
             { sql },
-            { params.toList() },
             block
         )
 

@@ -22,7 +22,16 @@
 - **[BREAKING]** `InvalidOperationExceptionReason.INVALID_SAVEPOINT` is gone. A `null` name or a savepoint of another
   driver, given to the JDBC connection, is `INVALID_ARGUMENT`, like any other argument a call does not accept.
 
+- **[BREAKING]** `QueryContext.parameters` is a list of `QueryContext.Parameter`, each with its `name`, the `position`
+  of the `$n` it was bound as and its `value`, and `dbParameters`, which repeated the values, is gone. A positional
+  query's parameters have a `null` name where they were keyed `"1"`, `"2"`, and a value the statement does not use has a
+  `null` position. Hiding the values before logging takes `copy(parameters = emptyList())`, and taking one out leaves
+  the others under the `$n` they had, where the block numbered whatever was left from `$1`.
+
 #### Fixed
+
+- `QueryContext.dbSql` holds the statement after a failed `execute()`. It was `null`, which means the failure came
+  before anything was sent.
 
 - A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took
   the last, so `SELECT s.*, p.*` gave one `id` in a class and another in a map.

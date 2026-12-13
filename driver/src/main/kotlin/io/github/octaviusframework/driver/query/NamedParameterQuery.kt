@@ -46,20 +46,21 @@ class NamedParameterQuery internal constructor(
         block: (String, Array<out Any?>) -> R
     ): R {
         var prepared: ParsedSql? = null
-        var listParams: Array<out Any?>? = null
         return withQueryContext(
             sql,
-            // The values that were bound come first, in the order of their `$n`.
-            { prepared?.paramNames?.associateWith { params[it] }.orEmpty() + params },
-            { prepared?.transformedSql },
-            { listParams?.toList() }
+            { contextParameters(params, prepared?.paramNames.orEmpty()) },
+            { prepared?.transformedSql }
         ) {
-            val (parsed, lParams) = prepareNamedQuery(params)
+            val (parsed, listParams) = prepareNamedQuery(params)
             prepared = parsed
-            listParams = lParams
-            block(parsed.transformedSql, lParams)
+            block(parsed.transformedSql, listParams)
         }
     }
+
+    /** [params] for the [QueryContext]: those in [boundNames] under their `$n`, then the rest without one. */
+    internal fun contextParameters(params: Map<String, Any?>, boundNames: List<String>): List<QueryContext.Parameter> =
+        boundNames.mapIndexed { i, name -> QueryContext.Parameter(name, position = i + 1, params[name]) } +
+            (params - boundNames.toSet()).map { (name, value) -> QueryContext.Parameter(name, position = null, value) }
 
     //--------------------------------------------Row-based Methods-----------------------------------------------------
 

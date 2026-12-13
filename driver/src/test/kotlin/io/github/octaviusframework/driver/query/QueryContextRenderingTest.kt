@@ -99,6 +99,34 @@ class QueryContextRenderingTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `the values left after one is taken out keep their positions, and an unused one stays not bound`() {
+        val failure = failureOf {
+            it.createNamedQuery("SELECT nullif(@province::text, @excluded::text) || @province::text")
+                .fetchFieldStrict<String>("unused" to 5, "excluded" to "Gallia", "province" to "Gallia")
+        }
+        val context = failure.queryContext!!
+
+        assertEquals(
+            """
+            SQL:
+            SELECT nullif(@province::text, @excluded::text) || @province::text
+            $rule
+            PARAMETERS:
+            $2 @excluded = Gallia
+            not bound: @unused = 5
+            """.trimIndent(),
+            context.copy(parameters = context.parameters.filter { it.name != "province" }).toString()
+        )
+    }
+
+    @Test
+    fun `a script the server refuses leaves the statement it was sent`() {
+        val failure = failureOf { it.createNativeQuery("SELEC 1").execute() }
+
+        assertEquals("SELEC 1", failure.queryContext?.dbSql)
+    }
+
+    @Test
     fun `a stack trace holds the statement of a cause once`() {
         val cause = failureOf { it.createNativeQuery("SELECT NULL::int AS tribute").fetchFieldStrict<Int>() }
         val outer = MappingException(MappingExceptionReason.CONVERSION_ERROR, "the census is closed", cause)
