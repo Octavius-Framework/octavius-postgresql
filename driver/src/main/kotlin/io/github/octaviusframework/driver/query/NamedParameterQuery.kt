@@ -5,6 +5,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationExceptionRea
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.execution.QueryExecutor
+import io.github.octaviusframework.driver.parser.ParsedSql
 import io.github.octaviusframework.driver.parser.SqlParameterParser
 
 import io.github.octaviusframework.driver.row.Row
@@ -27,7 +28,7 @@ class NamedParameterQuery internal constructor(
     typeManager: TypeManager
 ) : Query<NamedParameterQuery>(sql, queryExecutor, typeManager) {
 
-    internal fun prepareNamedQuery(params: Map<String, Any?>): Pair<String, Array<out Any?>> {
+    internal fun prepareNamedQuery(params: Map<String, Any?>): Pair<ParsedSql, Array<out Any?>> {
         val parsed = SqlParameterParser.parse(sql)
         val paramNames = parsed.paramNames
         val arrayParams = Array(paramNames.size) { i ->
@@ -37,20 +38,26 @@ class NamedParameterQuery internal constructor(
             }
             params[name]
         }
-        return Pair(parsed.transformedSql, arrayParams)
+        return Pair(parsed, arrayParams)
     }
 
     internal inline fun <R> withPreparedQuery(
         params: Map<String, Any?>,
         block: (String, Array<out Any?>) -> R
     ): R {
-        var transformedSql: String? = null
+        var prepared: ParsedSql? = null
         var listParams: Array<out Any?>? = null
-        return withQueryContext(sql, { params }, { transformedSql }, { listParams?.toList() }) {
-            val (tSql, lParams) = prepareNamedQuery(params)
-            transformedSql = tSql
+        return withQueryContext(
+            sql,
+            // The values that were bound come first, in the order of their `$n`.
+            { prepared?.paramNames?.associateWith { params[it] }.orEmpty() + params },
+            { prepared?.transformedSql },
+            { listParams?.toList() }
+        ) {
+            val (parsed, lParams) = prepareNamedQuery(params)
+            prepared = parsed
             listParams = lParams
-            block(tSql, lParams)
+            block(parsed.transformedSql, lParams)
         }
     }
 

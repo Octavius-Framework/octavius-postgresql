@@ -27,9 +27,9 @@ class MappingExceptionTest {
             1 to PgType.Base(1, "dummy", "public"),
             2 to PgType.Array(2, "dummy_array", "public", 1)
         )) }
-        update { it.withComposite(Address::class, QualifiedName("", "address")) }
-        update { it.withComposite(Person::class, QualifiedName("", "person")) }
-        update { it.withComposite(Company::class, QualifiedName("", "company")) }
+        update { it.withComposite(Castra::class, QualifiedName("", "castra")) }
+        update { it.withComposite(Legionary::class, QualifiedName("", "legionary")) }
+        update { it.withComposite(Legion::class, QualifiedName("", "legion")) }
     }
 
     private fun createComposite(attributes: Map<String, Any?>): PgComposite {
@@ -47,9 +47,9 @@ class MappingExceptionTest {
         )
     }
 
-    data class Address(val street: String, val city: String)
-    data class Person(val name: String, val age: Int, val address: Address)
-    data class Company(val name: String, val employees: List<Person>)
+    data class Castra(val river: String, val province: String)
+    data class Legionary(val name: String, val age: Int, val castra: Castra)
+    data class Legion(val name: String, val legionaries: List<Legionary>)
 
     @Test
     fun `a missing attribute deep inside a composite is named by its whole path`() {
@@ -59,28 +59,28 @@ class MappingExceptionTest {
             TypeManager(dummyRegistry).lookup
         )
 
-        // create valid person
-        val p1 = createComposite(
+        // create valid legionary
+        val titus = createComposite(
             mapOf(
-                "name" to "A",
+                "name" to "Titus Flaminius",
                 "age" to 20,
-                "address" to createComposite(mapOf("street" to "S1", "city" to "C1"))
+                "castra" to createComposite(mapOf("river" to "Rhenus", "province" to "Germania Superior"))
             )
         )
-        // create invalid person (address is missing city)
-        val p2 = createComposite(
+        // create invalid legionary (castra is missing province)
+        val marcus = createComposite(
             mapOf(
-                "name" to "B",
+                "name" to "Marcus Petronius",
                 "age" to 25,
-                "address" to createComposite(mapOf("street" to "S2")) // missing 'city'
+                "castra" to createComposite(mapOf("river" to "Danuvius")) // missing 'province'
             )
         )
 
-        val array = createArray(listOf(p1, p2))
-        val companyComposite = createComposite(mapOf("name" to "Corp", "employees" to array))
+        val array = createArray(listOf(titus, marcus))
+        val legionComposite = createComposite(mapOf("name" to "Legio XIV Gemina", "legionaries" to array))
 
         val ex = assertFailsWith<MappingException> {
-            deserializer.deserialize<Company>(companyComposite, typeOf<Company>(), companyComposite.type)
+            deserializer.deserialize<Legion>(legionComposite, typeOf<Legion>(), legionComposite.type)
         }
         logger.error(ex) {}
 
@@ -88,8 +88,8 @@ class MappingExceptionTest {
         // The path is rendered by OctaviusException, alongside the query context and for the same reason:
         // every layer writes to it, not only the mapper that raised this.
         val rendered = ex.toString()
-        assertTrue(rendered.contains("PATH: employees -> [1] -> address -> city"), "Expected path missing, got: $rendered")
-        assertTrue(details.contains("Missing attribute 'city'"), "Expected missing attribute message, got: $details")
+        assertTrue(rendered.contains("PATH: legionaries -> [1] -> castra -> province"), "Expected path missing, got: $rendered")
+        assertTrue(details.contains("Missing attribute 'province'"), "Expected missing attribute message, got: $details")
     }
 
     @Test
@@ -100,24 +100,24 @@ class MappingExceptionTest {
             TypeManager(dummyRegistry).lookup
         )
 
-        // create invalid person (name is null but expected String)
-        val p1 = createComposite(
+        // create invalid legionary (name is null but expected String)
+        val nameless = createComposite(
             mapOf(
                 "name" to null,
                 "age" to 20,
-                "address" to createComposite(mapOf("street" to "S1", "city" to "C1"))
+                "castra" to createComposite(mapOf("river" to "Rhenus", "province" to "Germania Superior"))
             )
         )
 
-        val array = createArray(listOf(p1))
-        val companyComposite = createComposite(mapOf("name" to "Corp", "employees" to array))
+        val array = createArray(listOf(nameless))
+        val legionComposite = createComposite(mapOf("name" to "Legio XIV Gemina", "legionaries" to array))
 
         val ex = assertFailsWith<MappingException> {
-            deserializer.deserialize<Company>(companyComposite, typeOf<Company>(), companyComposite.type)
+            deserializer.deserialize<Legion>(legionComposite, typeOf<Legion>(), legionComposite.type)
         }
         logger.error(ex) {}
         assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, ex.reason)
-        assertEquals(listOf("employees", "[0]", "name"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
+        assertEquals(listOf("legionaries", "[0]", "name"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
     }
 
     @Test
@@ -128,17 +128,17 @@ class MappingExceptionTest {
             TypeManager(dummyRegistry).lookup
         )
 
-        // employees is List<Person> (non-nullable elements)
+        // legionaries is List<Legionary> (non-nullable elements)
         // we put null as one of the elements
         val array = createArray(listOf(null))
-        val companyComposite = createComposite(mapOf("name" to "Corp", "employees" to array))
+        val legionComposite = createComposite(mapOf("name" to "Legio XIV Gemina", "legionaries" to array))
 
         val ex = assertFailsWith<MappingException> {
-            deserializer.deserialize<Company>(companyComposite, typeOf<Company>(), companyComposite.type)
+            deserializer.deserialize<Legion>(legionComposite, typeOf<Legion>(), legionComposite.type)
         }
         logger.error(ex) {}
         val details = ex.getDetailedMessage()
-        assertEquals(listOf("employees", "[0]"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
+        assertEquals(listOf("legionaries", "[0]"), ex.path.asReversed(), "Expected path missing, got: ${ex.path}")
         assertTrue(details.contains("Null array element for non-nullable type"), "Expected null element message, got: $details")
     }
 
