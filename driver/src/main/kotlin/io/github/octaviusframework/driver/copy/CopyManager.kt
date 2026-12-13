@@ -162,8 +162,8 @@ class CopyIn internal constructor(private val stream: PgStream) : CopyOperation 
 
     /**
      * Sends [length] bytes of [data] from [offset] as one message and one flush, so chunks should be larger than
-     * a row. A row the server already rejected, or a session it ended, is raised instead of sending, and the
-     * operation is finished.
+     * a row; [data] can be reused once this returns. A row the server already rejected, or a session it ended, is
+     * raised instead of sending, and the operation is finished.
      *
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [offset] and [length] reach outside [data], and nothing
      *   is sent; `RESOURCE_CLOSED` if the operation has already finished.

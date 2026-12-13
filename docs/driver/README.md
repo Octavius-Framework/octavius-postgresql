@@ -24,7 +24,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Logging](logging.md)                               | Logger names, what each level says, what never reaches the log, and what tracing costs                    |
 | [Spring Integration](spring-integration.md)         | `OctaviusTemplate`, autoconfiguration, `application.yml`, transaction manager, the driver's exceptions    |
 | [Concurrency and Virtual Threads](concurrency.md)   | What one session serializes, pinning, `OctaviusDispatchers`, the shared catalog, where the real limit is  |
-| [COPY Protocol](copy.md)                            | COPY IN and COPY OUT, data formats, operation lifecycle, cancelling, transactions                         |
+| [COPY Protocol](copy.md)                            | COPY IN and COPY OUT, data formats, cancelling, transactions, what a rejected row raises                  |
 | [Listen & Notify](listen-notify.md)                 | Subscribing and emitting, when delivery actually happens, receiving as a flow, the listener loop          |
 | [Logical Replication](logical-replication.md)       | Slots, committed transactions as rows, unsent TOAST values, messages, acknowledging, a copy to start from |
 | [Large Objects](large-objects.md)                   | Creating, reading, seeking, resizing and deleting data beyond what `bytea` can hold                       |
@@ -155,14 +155,12 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 - [What Can Cross a Thread Boundary](concurrency.md#what-can-cross-a-thread-boundary): Values, rows, sessions, query objects
 
 ### COPY Protocol
-- [Two Levels of API](copy.md#two-levels-of-api): Stream-based, or chunks you control
 - [COPY IN (Import)](copy.md#copy-in-import): From a stream, or writing chunks yourself
 - [COPY OUT (Export)](copy.md#copy-out-export): Into a stream, or reading chunks yourself
 - [Data Formats](copy.md#data-formats): Text, CSV and binary
-- [Operation Lifecycle](copy.md#operation-lifecycle): What holds the connection, and until when
 - [Cancelling](copy.md#cancelling): Aborting an operation in progress
 - [Transactions](copy.md#transactions): How COPY interacts with a surrounding transaction
-- [Performance Notes](copy.md#performance-notes): Where COPY wins against `UNNEST`
+- [Error Handling](copy.md#error-handling): When a rejected row is reported, and a `COPY` run by the wrong call
 
 ### Listen & Notify
 - [Subscribing and Emitting](listen-notify.md#subscribing-and-emitting): `listen()` and `pg_notify`
