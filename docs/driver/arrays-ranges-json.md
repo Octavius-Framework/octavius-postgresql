@@ -224,26 +224,23 @@ side infinite. An infinite side is never inclusive, in any range type: the lower
 it has a bound, and the server drops the flag from an infinite side that asks for it. `Range<T>` carries the element class (that is what `rangeOf`'s `reified` parameter captures), and the
 driver resolves the range type from it: `Int` → `int4range`.
 
-> [!WARNING]
-> **A custom range type over a built-in subtype takes over every unqualified range of that element type.** Resolution
-> goes by subtype, and a subtype maps to exactly one range type, so `CREATE TYPE tenure_range AS RANGE (subtype = int4)`
-> leaves two candidates for `Int`, and the one that wins is whichever the catalog loaded last, which is the higher OID,
-> which is always yours rather than the built-in.
->
-> Once such a type exists, `rangeOf(lowerBound = 5, upperBound = 15)` goes out as `tenure_range` rather than
-> `int4range`, in every session on that database, since the registry is shared. Nothing warns you, and it is the
-> *other* ranges that break rather than the new one.
->
-> Reading is unaffected: a column's own OID picks its codec, so `int4range` columns still come back as `Range<Int>`.
-> Only outbound parameters are ambiguous. Pin them where it matters:
+> [!NOTE]
+> **A custom range type over a subtype that has a built-in one goes out only where you name it.** With
+> `CREATE TYPE tenure_range AS RANGE (subtype = int4)` in the database, `rangeOf(lowerBound = 5, upperBound = 15)` is
+> still an `int4range`, and a `tenure_range` column needs the type stated:
 >
 > ```kotlin
-> session.createNativeQuery("INSERT INTO censuses (period) VALUES ($1)")
->     .executeUpdate(censusPeriod.withPgType("int4range"))
+> session.createNativeQuery("INSERT INTO magistracies (tenure) VALUES ($1)")
+>     .executeUpdate(rangeOf(lowerBound = 5, upperBound = 15).withPgType("tenure_range"))
 > ```
 >
-> The same applies to a second custom range over the same subtype: the highest OID wins, which means the most recently
-> created one.
+> A range type over a subtype with no built-in one, such as `text`, `time` or a composite, is found without being
+> named as long as it is the only one. Where there are two, an unnamed range is refused with
+> `TypeException(TYPE_NOT_FOUND)`, whose details list both. A multirange goes by the same rule and is named by its own
+> type, `withPgType("tenure_multirange")`.
+>
+> Reading is unaffected: a column's own OID picks its codec, so both an `int4range` and a `tenure_range` column come
+> back as `Range<Int>`.
 
 > [!IMPORTANT]
 > **PostgreSQL normalizes ranges over discrete types, and what you read back will not always match what you wrote.** For
@@ -392,8 +389,8 @@ converter is the shape.
   is a `MappingException`, the useful one under it is a `TypeException`.
 * **Discrete ranges come back normalized.** `[1,5]` is stored as `[1,6)`. Compare ranges by what they contain, not field
   by field.
-* **A custom range type over a built-in subtype hijacks unqualified parameters** of that element type, database-wide.
-  Pin those with `withPgType`.
+* **A custom range type over a subtype with a built-in one is sent only where `withPgType` names it.** An unnamed
+  `Range<Int>` is always an `int4range`.
 * **A JSON `String` needs its type stated; a `JsonElement` does not.** The converter declares `jsonb` on its own.
 * **`= ANY($1)` is how a list reaches an `IN` clause**: one parameter, one plan, any length.
   See [Bulk Writes](bulk-writes.md#deleting-and-the-in-clause).

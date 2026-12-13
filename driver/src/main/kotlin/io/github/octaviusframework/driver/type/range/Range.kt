@@ -38,8 +38,8 @@ data class Range<T : Any>(
 }
 
 /**
- * A range over [T]. Where a custom range type shares its subtype with a built-in one, the custom one wins; pin
- * the type with [withPgType][io.github.octaviusframework.driver.type.withPgType] where that matters.
+ * A range over [T]. It goes out as the built-in range type over [T], or as the only custom one where none is built in;
+ * any other is named with [withPgType][io.github.octaviusframework.driver.type.withPgType].
  */
 inline fun <reified T : Any> rangeOf(
     lowerBound: T? = null,

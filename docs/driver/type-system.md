@@ -434,8 +434,8 @@ works out one the server will not take:
   `text` ([One default per Kotlin class](#one-default-per-kotlin-class));
 * a `null` passed to an overloaded routine, so that PostgreSQL can pick the variant
   ([Functions and procedures](queries.md#functions-and-procedures));
-* a range its element class does not settle: one over a subtype that also has a custom range type
-  ([Ranges](arrays-ranges-json.md#ranges-and-multiranges)), or one over a composite
+* a range of a custom type its element class does not settle: one over a subtype that has a built-in range type or
+  another custom one ([Ranges](arrays-ranges-json.md#ranges-and-multiranges)), or one over a composite
   ([`Range<Tribute>`](composites-reflection.md#getdefaulttypename-is-not-for-the-composite)).
 
 Wrap any value with the `.withPgType(...)` extension functions:

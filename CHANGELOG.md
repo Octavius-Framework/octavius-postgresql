@@ -1,3 +1,19 @@
+## Version 2.17.0 (v2.17.0)
+
+### Driver
+
+#### Changed
+
+- **[BREAKING]** A `Range<T>` or `MultiRange<T>` sent without a type goes out as the built-in range type over its
+  element class, whatever custom range types share the subtype. The type with the highest OID won before, so
+  `CREATE TYPE tenure_range AS RANGE (subtype = int4)` turned every `Range<Int>` on that database into a `tenure_range`,
+  and a restored dump could pick another of two custom types than the original database did. Sending such a custom type
+  now takes `withPgType("tenure_range")`.
+
+- **[BREAKING]** Where a subtype has several custom range types and no built-in one, a range sent without a type is
+  refused with `TypeException(TYPE_NOT_FOUND)` naming them all, instead of going out as the one with the highest OID.
+  A single custom range type over such a subtype is still found without being named.
+
 ## Version 2.16.1 (v2.16.1) (2026-12-13)
 
 ### Driver

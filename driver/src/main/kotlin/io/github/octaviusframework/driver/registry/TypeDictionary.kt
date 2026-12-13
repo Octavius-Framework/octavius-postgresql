@@ -10,7 +10,7 @@ class TypeDictionary private constructor(
     private val types: IntObjectMap<PgType>,
     private val typesByName: Map<String, Map<String, Int>>,
     private val arrayTypesByElementOid: IntObjectMap<PgType.Array>,
-    private val rangeTypesByElementOid: IntObjectMap<PgType.Range>,
+    private val rangeTypesByElementOid: IntObjectMap<List<PgType.Range>>,
     private val multirangeTypesByRangeOid: IntObjectMap<PgType.Multirange>,
     private val compositeTypesByRelationOid: IntObjectMap<PgType.Composite>
 ) {
@@ -32,7 +32,7 @@ class TypeDictionary private constructor(
             val intMap = IntObjectMap<PgType>((newTypes.size / 0.75).toInt() + 1)
             val newTypesByName = mutableMapOf<String, MutableMap<String, Int>>()
             val newArrayTypesByElementOid = IntObjectMap<PgType.Array>()
-            val newRangeTypesByElementOid = IntObjectMap<PgType.Range>()
+            val newRangeTypesByElementOid = IntObjectMap<List<PgType.Range>>()
             val newMultirangeTypesByRangeOid = IntObjectMap<PgType.Multirange>()
             val newCompositeTypesByRelationOid = IntObjectMap<PgType.Composite>()
 
@@ -41,7 +41,10 @@ class TypeDictionary private constructor(
                 newTypesByName.getOrPut(type.name) { mutableMapOf() }[type.schema] = oid
                 when (type) {
                     is PgType.Array -> newArrayTypesByElementOid[type.elementOid] = type
-                    is PgType.Range -> newRangeTypesByElementOid[type.subtypeOid] = type
+                    is PgType.Range -> {
+                        val sameSubtype = newRangeTypesByElementOid[type.subtypeOid] ?: emptyList()
+                        newRangeTypesByElementOid[type.subtypeOid] = sameSubtype + type
+                    }
                     is PgType.Multirange -> newMultirangeTypesByRangeOid[type.rangeOid] = type
                     is PgType.Composite -> if (type.relationOid != 0) newCompositeTypesByRelationOid[type.relationOid] = type
                     else -> {}
@@ -155,12 +158,23 @@ class TypeDictionary private constructor(
         ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, oid = elementOid, details = "Array type for element OID $elementOid not found")
 
     /**
-     * The range type over [elementOid].
+     * The range type over [elementOid]: the built-in one, or the only one where none is built in.
      *
-     * @throws TypeException `TYPE_NOT_FOUND` if there is none.
+     * @throws TypeException `TYPE_NOT_FOUND` if there is none, or several and none of them built in.
      */
-    fun getRangeType(elementOid: Int): PgType.Range = rangeTypesByElementOid[elementOid]
-        ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, oid = elementOid, details = "Range type for element OID $elementOid not found")
+    fun getRangeType(elementOid: Int): PgType.Range {
+        val ranges = rangeTypesByElementOid[elementOid]
+            ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, oid = elementOid, details = "Range type for element OID $elementOid not found")
+
+        return ranges.singleOrNull()
+            ?: ranges.find { it.schema == "pg_catalog" }
+            ?: throw TypeException(
+                TypeExceptionReason.TYPE_NOT_FOUND,
+                oid = elementOid,
+                details = "Several range types are over '${getPgType(elementOid).name}' and none is built in: " +
+                    "${ranges.joinToString { "'${it.schema}.${it.name}'" }}. Name the one meant, or its multirange, with withPgType."
+            )
+    }
 
     /**
      * The multirange type over [rangeOid].
