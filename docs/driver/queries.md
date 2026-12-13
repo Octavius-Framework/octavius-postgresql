@@ -156,7 +156,8 @@ val asClass: Senator = row.get(0)     // same bytes, not decoded again
 > [!NOTE]
 > **A duplicated column name resolves to the first one.** `SELECT s.id, p.id FROM senators s JOIN provinces p …`
 > produces two columns called `id`, and `row.get<Int>("id")` returns the first without complaining, as JDBC's
-> `findColumn` does. Alias the columns in the SQL (`p.id AS province_id`) when you need both, or read them by index.
+> `findColumn` does. A data class and a `Map` take the first as well, a `NULL` in it included. Alias the columns in the
+> SQL (`p.id AS province_id`) when you need both, or read them by index.
 
 ### What a column says about itself
 

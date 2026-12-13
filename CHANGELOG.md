@@ -14,6 +14,11 @@
   refused with `TypeException(TYPE_NOT_FOUND)` naming them all, instead of going out as the one with the highest OID.
   A single custom range type over such a subtype is still found without being named.
 
+#### Fixed
+
+- A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took
+  the last, so `SELECT s.*, p.*` gave one `id` in a class and another in a map.
+
 ## Version 2.16.1 (v2.16.1) (2026-12-13)
 
 ### Driver

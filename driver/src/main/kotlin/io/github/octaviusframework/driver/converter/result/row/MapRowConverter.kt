@@ -26,6 +26,8 @@ internal object MapRowConverter : ResultConverter<Row, Map<String, Any?>> {
         val result = LinkedHashMap.newLinkedHashMap<String, Any?>(columns.size)
         for (index in columns.indices) {
             val column = columns[index]
+            // The first column of a name is the one read by it. Not putIfAbsent, which takes a NULL for absent.
+            if (column.name in result) continue
             result[column.name] = context.convert<Any?>(source.getRaw(index), valueType, column.type, column.name)
         }
         return result

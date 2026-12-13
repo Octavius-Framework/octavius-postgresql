@@ -30,6 +30,21 @@ class BasicQueryTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `of two columns with one name the first is read, by name, into a class and into a map`() {
+        openSession().use { session ->
+            val row = session.createNativeQuery("SELECT 7 AS id, 'Cicero' AS cognomen, 12 AS id").fetchRowStrict()
+            assertEquals(7, row.get<Int>("id"))
+            assertEquals(FetchedSenator(7, "Cicero"), row.toObject<FetchedSenator>())
+            assertEquals(mapOf("id" to 7, "cognomen" to "Cicero"), row.toObject<Map<String, Any?>>())
+
+            // A NULL in the first is its value, not a gap for the second to fill
+            val absent = session.createNativeQuery("SELECT NULL::int4 AS id, 12 AS id").fetchRowStrict()
+            assertEquals(null, absent.get<Int?>("id"))
+            assertEquals(mapOf<String, Any?>("id" to null), absent.toObject<Map<String, Any?>>())
+        }
+    }
+
+    @Test
     fun `a row is a map only under a key a column name fits`() {
         openSession().use { session ->
             val row = session.createNativeQuery("SELECT 7 AS id, 'Cicero' AS cognomen").fetchRowStrict()
