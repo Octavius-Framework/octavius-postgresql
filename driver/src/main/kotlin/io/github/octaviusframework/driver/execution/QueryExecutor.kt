@@ -100,6 +100,19 @@ internal class QueryExecutor(
         if (executionError != null) throw executionError
     }
 
+    /**
+     * Refuses [sql] holding a NUL, which would end it on the wire and leave the rest to be read as other fields. Called
+     * before anything is written, a waiting `BEGIN` included.
+     */
+    fun refuseNul(sql: String) {
+        val index = sql.indexOf('\u0000')
+        if (index >= 0) throw StatementException(
+            StatementExceptionReason.SYNTAX_ERROR,
+            details = "SQL cannot contain the NUL (\\0) character. Nothing was sent.",
+            position = index + 1
+        )
+    }
+
     //--------------------------------------------------WAITING BEGIN---------------------------------------------------
     /** Whether a statement that finds the server idle sends `BEGIN` first; on while auto-commit is off. */
     var beginsTransactions: Boolean = false
@@ -183,6 +196,7 @@ internal class QueryExecutor(
 
     /** The body of [execute] and [control], inside their exchange. */
     private fun simpleQuery(sql: String, ignoreRows: Boolean, beginFirst: Boolean) {
+        refuseNul(sql)
         val startedAt = traceStart(sql, emptyArray())
 
         val beginMessages = if (beginFirst) sendWaitingBegin() else 0
@@ -229,7 +243,7 @@ internal class QueryExecutor(
 
     /**
      * Serializes the parameters, then writes a waiting `BEGIN`, `Parse`, `Bind` and `Describe`; the caller writes
-     * the `Execute`s. A parameter that cannot be encoded leaves nothing written.
+     * the `Execute`s. A parameter that cannot be encoded, or a NUL in [sql], leaves nothing written.
      *
      * @return What [sendWaitingBegin] returned, for [receiveBegin] once the caller has flushed.
      */
@@ -238,6 +252,7 @@ internal class QueryExecutor(
         params: Array<out Any?>,
         parameterSerializer: ParameterSerializer?
     ): Int {
+        refuseNul(sql)
         val paramTypes = parameterSerializer?.serializeAll(params, parameterWriter) ?: IntArray(0)
         val paramValues = if (parameterSerializer != null) parameterWriter.data else ByteArray(0)
         val paramValuesLength = if (parameterSerializer != null) parameterWriter.position else 0

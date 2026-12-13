@@ -58,6 +58,7 @@ class CopyManager internal constructor(
         stream.lock.lock()
         try {
             stream.checkAvailable()
+            queryExecutor.refuseNul(sql)
             queryExecutor.beginWaitingTransactionNow()
             stream.writeMessage(SimpleQueryMessage(sql))
             stream.flush()

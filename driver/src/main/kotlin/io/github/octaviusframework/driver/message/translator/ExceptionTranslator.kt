@@ -10,18 +10,30 @@ import io.github.octaviusframework.driver.message.backend.ErrorOrNoticeMessage
  */
 internal object ExceptionTranslator {
 
-    /** The exception for [errorMsg], an `ERROR`, by its SQLSTATE. */
+    /**
+     * The exception for [errorMsg], an `ERROR`, by its SQLSTATE. The connection is at `ReadyForQuery` by then, so none
+     * of them is a [NetworkException], class `08` included.
+     */
     fun translate(errorMsg: ErrorOrNoticeMessage): OctaviusException {
         val serverErrorMessage = ServerErrorMessage.from(errorMsg)
         val state = errorMsg.code
 
         return when {
-            // Class 08 - Connection Exception
-            state.startsWith("08") -> NetworkException(
-                NetworkExceptionReason.CONNECTION_ERROR,
+            // Class 08 - Connection Exception, though never this connection's. A $n given no value is 08P01 as well, and
+            // only the routine tells it apart, since the message comes in the server's language.
+            state == "08P01" && errorMsg.routine == "exec_bind_message" -> StatementException(
+                StatementExceptionReason.UNDEFINED_OBJECT,
                 details = serverErrorMessage.message,
                 sqlState = state,
-                serverErrorMessage = serverErrorMessage,
+                serverErrorMessage = serverErrorMessage
+            )
+
+            // A value of too few bytes; one of too many is 22P03.
+            state == "08P01" -> DataException(DataExceptionReason.INVALID_FORMAT, state, serverErrorMessage)
+
+            // The rest are about a connection the server makes itself, as dblink and postgres_fdw do.
+            state.startsWith("08") -> DatabaseSystemException(
+                "Database system error ($state): ${serverErrorMessage.message}", sqlState = state, serverErrorMessage = serverErrorMessage
             )
 
             // Class 22 - Data Exception (Invalid data provided by the user)

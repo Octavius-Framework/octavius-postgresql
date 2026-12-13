@@ -1,5 +1,7 @@
 package io.github.octaviusframework.driver.exception
 
+import io.github.octaviusframework.driver.codec.TypeCodec
+import io.github.octaviusframework.driver.io.PgByteWriter
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.junit.jupiter.api.Test
@@ -88,6 +90,34 @@ class DataExceptionTest : AbstractIntegrationTest() {
             }
             logger.error(exception) { "" }
             assertEquals(DataExceptionReason.REGEX_ERROR, exception.reason)
+        }
+    }
+
+    /** A `circle` is 24 bytes: a centre and a radius. This writes [bytes] of them. */
+    private class ClipeusCodec(bytes: Int) : TypeCodec<Clipeus> {
+        override val pgTypeName = "circle"
+        override val kotlinClass = Clipeus::class
+        override val isDefaultForKotlinType = true
+        override val fromBinary: (ByteArray, Int, Int) -> Clipeus = { _, _, _ -> Clipeus }
+        override val toBinary: (Clipeus, PgByteWriter) -> Unit = { _, writer -> repeat(bytes) { writer.writeByte(0) } }
+    }
+
+    private object Clipeus
+
+    @Test
+    fun `a codec writing too few bytes is INVALID_FORMAT like one writing too many, and the session goes on`() {
+        openSession().use { session ->
+            for ((bytes, sqlState) in mapOf(16 to "08P01", 32 to "22P03")) {
+                session.typeManager.registerCodec(ClipeusCodec(bytes))
+                val exception = assertFailsWith<DataException>("$bytes bytes") {
+                    session.createNativeQuery("SELECT $1::text").fetchRows(Clipeus)
+                }
+                logger.error(exception) { "" }
+                assertEquals(DataExceptionReason.INVALID_FORMAT, exception.reason)
+                assertEquals(sqlState, exception.sqlState)
+
+                assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>(), "after $bytes bytes")
+            }
         }
     }
 }

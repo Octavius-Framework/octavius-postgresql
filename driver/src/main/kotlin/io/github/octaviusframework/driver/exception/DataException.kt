@@ -10,7 +10,7 @@ enum class DataExceptionReason {
     NUMERIC_OUT_OF_RANGE,
     /** Division by zero (22012). */
     DIVISION_BY_ZERO,
-    /** Invalid data format or representation (22007, 22P02, 22P03, 22018). */
+    /** Invalid data format or representation (22007, 22P02, 22P03, 22018, 08P01). */
     INVALID_FORMAT,
     /** Array subscript out of bounds (2202E). */
     ARRAY_SUBSCRIPT_ERROR,

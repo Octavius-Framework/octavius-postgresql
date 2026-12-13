@@ -173,29 +173,31 @@ filter it out of `parameters`: the others keep their positions.
 
 ## SQLSTATE routing
 
-`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`40002`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
+`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`08P01`, `40002`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
 
 **Severity comes first.** A `FATAL` or `PANIC` in an open session never reaches the table: whatever its code, the server has [ended the session](#a-fatal-the-server-ending-the-session), so it is `SessionTerminatedException`, with the reason taken from the code where it names one and `UNKNOWN` where it does not. A `FATAL 57P01` is an administrator ending the session, not a server in trouble, and a `FATAL 40001`, a standby ending a session over a recovery conflict, is not a serialization failure to retry on a session that no longer exists. The table is for every `ERROR`. A `FATAL` at login is the server refusing the connection, and is [`InitializationException`](#4-initializationexception) whatever its code.
 
-| #  | SQLSTATE                   | Becomes                                                               |
-|:---|:---------------------------|:----------------------------------------------------------------------|
-| 1  | `08*`                      | `NetworkException(CONNECTION_ERROR)`                                  |
-| 2  | `22*`                      | `DataException`, reason per code, see [2](#2-dataexception)           |
-| 3  | `21*`, `0A*`, `3D*`, `3F*` | `StatementException(INVALID_DEFINITION)`                              |
-| 4  | `23*`                      | `ConstraintViolationException`, reason per code                       |
-| 5  | `25*`, `3B*`               | `TransactionStateException`, reason per code                          |
-| 6  | `40002`                    | `ConstraintViolationException(UNKNOWN)`                               |
-| 7  | `40*` (everything else)    | `ConcurrencyException`: `40001`, `40P01`, else `UNKNOWN`              |
-| 8  | `42501`                    | `PermissionDeniedException`                                           |
-| 9  | `42*` (everything else)    | `StatementException`, reason per code, see [3](#3-statementexception) |
-| 10 | `54*`                      | `StatementException(SYNTAX_ERROR)`                                    |
-| 11 | `55P03`                    | `ConcurrencyException(LOCK_NOT_AVAILABLE)`                            |
-| 12 | `55*` (everything else)    | `DatabaseSystemException`                                             |
-| 13 | `57014`                    | `ExecutionAbortedException`                                           |
-| 14 | `57*`, `53*`, `58*`, `XX*` | `DatabaseSystemException`                                             |
-| 15 | `P0002`, `P0003`, `P0004`  | `RoutineAssertionException`, reason per code                          |
-| 16 | `P0*` (everything else)    | `RoutineRaiseException`                                               |
-| 17 | anything else              | `UncategorizedDatabaseException`                                      |
+| #  | SQLSTATE                         | Becomes                                                               |
+|:---|:---------------------------------|:----------------------------------------------------------------------|
+| 1  | `08P01` from `exec_bind_message` | `StatementException(UNDEFINED_OBJECT)`, a `$n` given no value         |
+| 2  | `08P01` (any other)              | `DataException(INVALID_FORMAT)`                                       |
+| 3  | `08*` (everything else)          | `DatabaseSystemException`                                             |
+| 4  | `22*`                            | `DataException`, reason per code, see [2](#2-dataexception)           |
+| 5  | `21*`, `0A*`, `3D*`, `3F*`       | `StatementException(INVALID_DEFINITION)`                              |
+| 6  | `23*`                            | `ConstraintViolationException`, reason per code                       |
+| 7  | `25*`, `3B*`                     | `TransactionStateException`, reason per code                          |
+| 8  | `40002`                          | `ConstraintViolationException(UNKNOWN)`                               |
+| 9  | `40*` (everything else)          | `ConcurrencyException`: `40001`, `40P01`, else `UNKNOWN`              |
+| 10 | `42501`                          | `PermissionDeniedException`                                           |
+| 11 | `42*` (everything else)          | `StatementException`, reason per code, see [3](#3-statementexception) |
+| 12 | `54*`                            | `StatementException(SYNTAX_ERROR)`                                    |
+| 13 | `55P03`                          | `ConcurrencyException(LOCK_NOT_AVAILABLE)`                            |
+| 14 | `55*` (everything else)          | `DatabaseSystemException`                                             |
+| 15 | `57014`                          | `ExecutionAbortedException`                                           |
+| 16 | `57*`, `53*`, `58*`, `XX*`       | `DatabaseSystemException`                                             |
+| 17 | `P0002`, `P0003`, `P0004`        | `RoutineAssertionException`, reason per code                          |
+| 18 | `P0*` (everything else)          | `RoutineRaiseException`                                               |
+| 19 | anything else                    | `UncategorizedDatabaseException`                                      |
 
 ## Exception reference
 
@@ -218,30 +220,31 @@ check the whole row. Match on `constraint` rather than parsing `dbMessage`.
 
 The SQL is fine and a value is not, usually a parameter the server could not take.
 
-| Reason (`DataExceptionReason`) | SQLSTATE                                             | Note                                                     |
-|:-------------------------------|:-----------------------------------------------------|:---------------------------------------------------------|
-| `DATA_TRUNCATION`              | `22001`, `22008`, `22015`                            |                                                          |
-| `NUMERIC_OUT_OF_RANGE`         | `22003`, `22022`                                     |                                                          |
-| `DIVISION_BY_ZERO`             | `22012`                                              |                                                          |
-| `INVALID_FORMAT`               | `22007`, `22P02`, `22P03`, `22018`                   |                                                          |
-| `ARRAY_SUBSCRIPT_ERROR`        | `2202E`                                              |                                                          |
-| `NULL_VALUE_NOT_ALLOWED`       | `22004`, `22002`                                     | Not a `NOT NULL` column, which is a constraint violation |
-| `JSON_ERROR`                   | `2203*`                                              |                                                          |
-| `XML_ERROR`                    | `2200L`, `2200M`, `2200N`, `2200S`, `2200T`          |                                                          |
-| `ESCAPE_CHARACTER_ERROR`       | `22019`, `2200D`, `22025`, `22P06`, `2200C`, `2200B` |                                                          |
-| `REGEX_ERROR`                  | `2201B`                                              |                                                          |
-| `UNKNOWN`                      | any other `22*`                                      |                                                          |
+| Reason (`DataExceptionReason`) | SQLSTATE                                             | Note                                                                                                       |
+|:-------------------------------|:-----------------------------------------------------|:-----------------------------------------------------------------------------------------------------------|
+| `DATA_TRUNCATION`              | `22001`, `22008`, `22015`                            |                                                                                                            |
+| `NUMERIC_OUT_OF_RANGE`         | `22003`, `22022`                                     |                                                                                                            |
+| `DIVISION_BY_ZERO`             | `22012`                                              |                                                                                                            |
+| `INVALID_FORMAT`               | `22007`, `22P02`, `22P03`, `22018`, `08P01`          | `22P03`, `08P01`: a binary value of too many or too few bytes, from a codec of your own or a binary `COPY` |
+| `ARRAY_SUBSCRIPT_ERROR`        | `2202E`                                              |                                                                                                            |
+| `NULL_VALUE_NOT_ALLOWED`       | `22004`, `22002`                                     | Not a `NOT NULL` column, which is a constraint violation                                                   |
+| `JSON_ERROR`                   | `2203*`                                              |                                                                                                            |
+| `XML_ERROR`                    | `2200L`, `2200M`, `2200N`, `2200S`, `2200T`          |                                                                                                            |
+| `ESCAPE_CHARACTER_ERROR`       | `22019`, `2200D`, `22025`, `22P06`, `2200C`, `2200B` |                                                                                                            |
+| `REGEX_ERROR`                  | `2201B`                                              |                                                                                                            |
+| `UNKNOWN`                      | any other `22*`                                      |                                                                                                            |
 
 ### 3. `StatementException`
 
-Every reason here points at the SQL, and `position` says where. A call that asked for something the statement cannot
-give (a parameter missing from the map, a row count the terminal forbids) is `InvalidOperationException` instead.
+The SQL is wrong, or names something that is not there. `position` is the character PostgreSQL points at, which it does
+for most errors in a query and for few in DDL; it is `null` otherwise. A call that asked for something the statement
+cannot give (a `@name` missing from the map, a row count the terminal forbids) is `InvalidOperationException` instead.
 
 | Reason (`StatementExceptionReason`) | SQLSTATE                                                                        | Note                                                                                                        |
 |:------------------------------------|:--------------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------|
-| `SYNTAX_ERROR`                      | `42601`, `42602`, `42622`, `42939`, `42000`, `54*`                              | `54*`: a program limit exceeded                                                                             |
+| `SYNTAX_ERROR`                      | `42601`, `42602`, `42622`, `42939`, `42000`, `54*`                              | `54*`: a program limit exceeded. No SQLSTATE: a NUL character in the SQL, refused before it is sent         |
 | `UNCLOSED_TOKEN`                    | none                                                                            | From the driver's own `@name` scan: a quote, dollar-quoted body or comment left open; `details` names which |
-| `UNDEFINED_OBJECT`                  | `42703`, `42883`, `42P01`, `42P02`, `42704`                                     |                                                                                                             |
+| `UNDEFINED_OBJECT`                  | `42703`, `42883`, `42P01`, `42P02`, `42704`, `08P01`                            | `08P01`: a `$n` given no value, with no `position`                                                          |
 | `DUPLICATE_OBJECT`                  | `42701`, `42723`, `42P03`, `42P04`, `42P05`, `42P06`, `42P07`, `42712`, `42710` |                                                                                                             |
 | `AMBIGUOUS_OBJECT`                  | `42702`, `42725`, `42P08`, `42P09`                                              |                                                                                                             |
 | `DATA_TYPE_ERROR`                   | `42804`, `42P18`, `42846`, `42P21`, `42P22`                                     |                                                                                                             |
@@ -277,8 +280,8 @@ opened, whatever its code), or a `DataSource` would not hand one over.
 
 Once this is thrown the connection is finished: every later call on it fails, on a broken one with `CONNECTION_ERROR`
 and how it broke in `details`, and it counts as closed, which is what makes a pool evict it rather than hand it on.
-The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error from the server arrives as
-`CONNECTION_ERROR` with the server's code.
+The SQLSTATE below is the driver's own, for a pool to read. A class-`08` `ERROR` from the server is never this: the
+session goes on after it, and the [routing table](#sqlstate-routing) says what it becomes.
 
 | Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
 |:----------------------------------|:---------|:----------------------------------------------------------------------------------|
@@ -409,9 +412,10 @@ nothing not being a location; the name asked for is in the message.
 
 ### 17. `DatabaseSystemException`
 
-The engine in trouble rather than the query wrong: out of memory, disk full, a configuration limit, an internal error:
-`53*`, `55*` but `55P03`, `57*` but `57014`, `58*` and `XX*`, as an `ERROR`. `details` holds the SQLSTATE and the
-server's message, and there is no reason enum.
+The engine in trouble rather than the query wrong: out of memory, disk full, a configuration limit, an internal error,
+or another server it could not reach, through `dblink`, `postgres_fdw` or a subscription: `08*` but `08P01`, `53*`,
+`55*` but `55P03`, `57*` but `57014`, `58*` and `XX*`, as an `ERROR`. `details` holds the SQLSTATE and the server's
+message, and there is no reason enum.
 
 ### 18. `UncategorizedDatabaseException`
 

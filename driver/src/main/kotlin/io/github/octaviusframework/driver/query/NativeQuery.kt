@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.query
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.OctaviusException
+import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.execution.QueryExecutor
 
 import io.github.octaviusframework.driver.row.Row
@@ -11,7 +12,11 @@ import io.github.octaviusframework.driver.registry.TypeManager
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-/** A query with positional parameters, `$1`, `$2`, bound in the order the values are given. The SQL goes as written. */
+/**
+ * A query with positional parameters, `$1`, `$2`, bound in the order the values are given. The SQL goes as written.
+ *
+ * A `$n` the statement uses but the values do not reach raises [StatementException] `UNDEFINED_OBJECT`.
+ */
 class NativeQuery internal constructor(
     sql: String,
     queryExecutor: QueryExecutor,

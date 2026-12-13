@@ -28,6 +28,21 @@
   `null` position. Hiding the values before logging takes `copy(parameters = emptyList())`, and taking one out leaves
   the others under the `$n` they had, where the block numbered whatever was left from `$1`.
 
+- **[BREAKING]** An `ERROR` of SQLSTATE class `08` is no longer a `NetworkException`: the session goes on after it.
+  A `$n` given no value is `StatementException(UNDEFINED_OBJECT)`, where `SELECT $1 + $2` run with one value said that
+  the connection to the database broke; `dbResult` throws it, as it does any bug in the calling code. A binary value of
+  too few bytes, from a codec or a binary `COPY`, is `DataException(INVALID_FORMAT)`, as one of too many was. The rest,
+  such as a server `dblink` or `postgres_fdw` could not reach, are `DatabaseSystemException`. A `catch` that gives up
+  the session on `NetworkException` no longer gives up a working one, and one that meant any of these has to name the
+  new type. The `NetworkException` constructor no longer takes a `serverErrorMessage`.
+
+- **[BREAKING]** SQL holding a NUL character is refused before anything is sent, with `StatementException(SYNTAX_ERROR)`
+  and the `position` of the character. The server cut the statement there and answered `invalid message format`, which
+  arrived as a `NetworkException` and failed the transaction.
+
+- A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
+  `dblink` could not reach is `could not establish connection`, without the host or the reason.
+
 #### Fixed
 
 - `QueryContext.dbSql` holds the statement after a failed `execute()`. It was `null`, which means the failure came
