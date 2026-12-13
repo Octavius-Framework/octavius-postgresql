@@ -1,15 +1,14 @@
-## Version 2.16.1 (v2.16.1)
+## Version 2.16.1 (v2.16.1) (2026-12-13)
 
 ### Driver
 
 #### Changed
 
 - An exception prints its statement once, as written, where it printed the form sent to the server as well. Each
-  value is listed beside the `$n` it was bound as, `$1 @cognomen = Scipio`, one the statement does not use is marked
-  `not bound`, and a query without parameters has no section for them.
+  value stands beside its `$n`, as in `$1 @cognomen = Scipio`.
 
-- `OctaviusException.toString()` no longer includes the cause, which a logger printed a second time under
-  `Caused by:`. Where only the exception's text is written, as with `"$e"`, log the exception itself to keep it.
+- `OctaviusException.toString()` no longer includes the cause, which a logger printed again under `Caused by:`. Code
+  that logs `"$e"` loses the cause until it passes the exception itself.
 
 ## Version 2.16.0 (v2.16.0) (2026-12-10)
 
