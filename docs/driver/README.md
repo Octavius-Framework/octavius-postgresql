@@ -18,7 +18,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Transaction Management](transactions.md)           | Block API, manual control, savepoints, transaction state, isolation levels and read-only mode             |
 | [Type System & Mapping](type-system.md)             | What each type reads as, what a parameter goes out as, registering enums, classes, converters and codecs  |
 | [Arrays, Ranges and JSON](arrays-ranges-json.md)    | Nullable elements, multiple dimensions, inclusive and exclusive bounds, multiranges, JSON DTOs            |
-| [Composites & Reflection](composites-reflection.md) | Rows and composites onto data classes, what reflection reads, hand-written converters, `PgComposite`      |
+| [Composites & Reflection](composites-reflection.md) | Rows and composites onto data classes, what reflection reads, `ROW(...)`, converters written by hand      |
 | [Bulk Writes](bulk-writes.md)                       | `UNNEST` inserts, updates and deletes, upserts, `RETURNING`, batch sizing, when to reach for COPY instead |
 | [Error Handling & Exceptions](exceptions.md)        | The SQLSTATE-keyed hierarchy, message format, query context, catching at the right altitude               |
 | [Logging](logging.md)                               | Logger names, what each level says, what never reaches the log, and what tracing costs                    |
@@ -90,20 +90,19 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 
 ### Arrays, Ranges and JSON
 - [Arrays](arrays-ranges-json.md#arrays): Nulls, multiple dimensions, empty collections, `PgArray`
-- [Ranges and Multiranges](arrays-ranges-json.md#ranges-and-multiranges): Bounds `ClosedRange` cannot express
+- [Ranges and Multiranges](arrays-ranges-json.md#ranges-and-multiranges): `Range<T>`, what PostgreSQL rewrites, and naming a type of your own
 - [JSON and JSONB](arrays-ranges-json.md#json-and-jsonb): `JsonElement`, your own DTOs, `json` against `jsonb`
-- [Practical Rules and Gotchas](arrays-ranges-json.md#practical-rules-and-gotchas): The corners collected in one place
 
 ### Composites and Reflection
 - [Reading Needs a Class, Writing Needs a Type](composites-reflection.md#reading-needs-a-class-writing-needs-a-type): A row, a composite and a `ROW(...)` read into a class with nothing registered
-- [Rows onto Data Classes](composites-reflection.md#rows-onto-data-classes): Columns found by property name, with nothing registered
-- [Composites onto Data Classes](composites-reflection.md#composites-onto-data-classes): `registerAutoComposite`, what a composite reads as without it, and a table's row with its children
-- [Writing a Whole Object as One Parameter](composites-reflection.md#writing-a-whole-object-as-one-parameter): Entity in and out via `SELECT (@row).*` and `RETURNING *`, and why a nested `emptyList()` needs no `withPgType`
+- [Rows onto Data Classes](composites-reflection.md#rows-onto-data-classes): Columns found by property name
+- [Composites onto Data Classes](composites-reflection.md#composites-onto-data-classes): `registerAutoComposite`, what it changes about reading, and a table's row with its children
+- [Writing a Whole Object as One Parameter](composites-reflection.md#writing-a-whole-object-as-one-parameter): An object in and out via `(@row).*` and `RETURNING *`, and what happens to its key
 - [What Reflection Reads](composites-reflection.md#what-reflection-reads-and-what-it-ignores): The primary constructor, and everything it ignores
 - [When a Value Is Missing](composites-reflection.md#when-a-value-is-missing): The whole matrix of absent, `NULL`, nullable and defaulted
-- [Reading Them All as Maps](composites-reflection.md#reading-them-all-as-maps): `compositesAsMaps()` for one query, subtree and all, without touching a registration
-- [Writing the Converters by Hand](composites-reflection.md#writing-the-converters-by-hand): Replacing reflection, and what `getDefaultTypeName` is really for
-- [`PgComposite` and `PgRecord`](composites-reflection.md#the-raw-forms-pgcomposite-and-pgrecord): The raw forms, and why `ROW(...)` is not a row but a structure of keys
+- [`PgRecord`: Anonymous `ROW(...)`](composites-reflection.md#pgrecord-anonymous-row): Keys and values in turn, as a map or a class, with no type in the database
+- [Reading Them All as Maps](composites-reflection.md#reading-them-all-as-maps): `compositesAsMaps()` for one query
+- [Writing the Converters by Hand](composites-reflection.md#writing-the-converters-by-hand): A pair in place of reflection
 - [`toDataMap`](composites-reflection.md#a-class-as-named-parameters-todatamap): An object's properties as named parameters, one by one
 
 ### Bulk Writes
