@@ -70,16 +70,13 @@ See [What a Scan Logs](scanner.md#what-a-scan-logs).
 - [`SessionProvider`](transactions-failures.md#sessionprovider): The seam, and Spring in under thirty lines
 
 ### Transaction Plans
-- [A Block and a Plan](plans.md#a-block-and-a-plan): What each has that the other has not
 - [Writing a Graph](plans.md#writing-a-graph): A handle for a key that does not exist yet
-- [Creating or Editing](plans.md#creating-or-editing): The same save as a block and as a plan
+- [Creating or Editing](plans.md#creating-or-editing): One plan for a record that is there and one that is not
 - [Returning a Fragment](plans.md#returning-a-fragment): `addPlan`, handles across plans, and merge order
 - [Inside a Block](plans.md#inside-a-block): Propagation, and where a joined plan's failure goes
-- [Handles and What They Reach](plans.md#handles-and-what-they-reach): `value()`, and reaching into it
-- [What Binds and What Does Not](plans.md#what-binds-and-what-does-not): The matrix, and the way across when
-  a value cannot be sent
-- [`map` and the Spread](plans.md#map-and-the-spread): Transforming a value, and the one thing that takes away
+- [Using What a Step Produced](plans.md#using-what-a-step-produced): `value()`, `map { }`, and a map spread into parameters
 - [Checked Before It Runs](plans.md#checked-before-it-runs): Every step rendered, every handle in order
+- [Reading One That Went Wrong](plans.md#reading-one-that-went-wrong): `describe()`, and the number of a step
 - [Running One Twice](plans.md#running-one-twice): Retrying a serialization failure as a plain loop
 
 ### `dynamic_dto`
@@ -93,7 +90,6 @@ See [What a Scan Logs](scanner.md#what-a-scan-logs).
 - [A Different `Json` for One Query](dynamic-dto.md#a-different-json-for-one-query): Payloads named the way SQL names things
 
 ### Annotation Scanning
-- [Why It Is a Module of Its Own](scanner.md#why-it-is-a-module-of-its-own): One dependency, kept off everyone else
 - [The Annotations](scanner.md#the-annotations): What each one registers, and where they live
 - [What a Scan Reports](scanner.md#what-a-scan-reports): `ScanReport`, and why `unresolved` is not a refusal
 - [What a Scan Logs](scanner.md#what-a-scan-logs): The four lines, and the one part of the client that writes any

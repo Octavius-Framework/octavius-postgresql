@@ -125,7 +125,7 @@ class OctaviusClient internal constructor(
      * Runs every step of [plan] in one transaction of this client, in order, and returns what each produced,
      * whichever client the steps' queries were built on. A step's
      * [TransactionValue][io.github.octaviusframework.client.transaction.TransactionValue]s are resolved just
-     * before it runs.
+     * before it runs. An empty plan opens no transaction.
      *
      * Whatever a step raises is the driver's own exception with `step N` on its
      * [path][io.github.octaviusframework.driver.exception.OctaviusException.path], `N` being the step's place in
