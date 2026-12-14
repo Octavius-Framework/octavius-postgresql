@@ -26,18 +26,8 @@ it again.
 
 ## Logging
 
-The client writes **no log lines of its own**, at any level. Everything that appears while a query built here
-runs is the driver's, under the driver's logger names, meaning what it means there, so [the driver's Logging
-page](../driver/logging.md) is the whole of it, and there is nothing on this side to turn up.
-
-That is the claim at the top of this page, in the place it is easiest to doubt. A builder that logged the SQL
-it assembled would be reporting a second time on a statement the driver already traces in the form the server
-actually received. That is the form worth having, [`toSql()`](queries.md#a-query-is-a-value) being there for
-the other question. A transaction block that logged its own propagation would be describing a `BEGIN` or a
-`SAVEPOINT` that the driver names as it issues it.
-
-The exception is the separate `client-scanner` artifact, which has something to say that happens nowhere else.
-See [What a Scan Logs](scanner.md#what-a-scan-logs).
+The client logs nothing of its own. What you see while one of its queries runs comes from
+[the driver](../driver/logging.md), and only [`client-scanner`](scanner.md#what-a-scan-logs) has something to add.
 
 ## API Reference
 

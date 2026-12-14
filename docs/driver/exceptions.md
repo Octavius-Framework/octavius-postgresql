@@ -22,7 +22,7 @@ Contents:
 * [Exception reference](#exception-reference)
 * [Catching at the right altitude](#catching-at-the-right-altitude)
 * [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring)
-* [Practical rules and gotchas](#practical-rules-and-gotchas)
+* [A timeout is two different failures](#a-timeout-is-two-different-failures)
 
 ## The base class
 
@@ -501,10 +501,9 @@ gone, and HikariCP evicts it at once rather than at its next validation.
 and a bare `SQLException` from a pool's proxy, over a connection it already evicted, as
 `NetworkException(CONNECTION_ERROR)` with it as the `cause`.
 
-## Practical rules and gotchas
+## A timeout is two different failures
 
-* **A timeout is two different failures.** `statement_timeout` cancels a statement:
-  `ExecutionAbortedException`, and the session goes on. `transaction_timeout`,
-  `idle_in_transaction_session_timeout` and `idle_session_timeout` end the session:
-  `SessionTerminatedException`, and the connection is gone. Code that retries a timed-out statement on the session it
-  holds is right for the first and wrong for the rest.
+`statement_timeout` cancels a statement: `ExecutionAbortedException`, and the session goes on. `transaction_timeout`,
+`idle_in_transaction_session_timeout` and `idle_session_timeout` end the session: `SessionTerminatedException`, and the
+connection is gone. Code that retries a timed-out statement on the session it holds is right for the first and wrong for
+the rest.

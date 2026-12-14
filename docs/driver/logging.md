@@ -235,7 +235,7 @@ nothing else reports while another server in the list answers.
 
 ## What never reaches the log
 
-Three things are absent at every level, including `trace`:
+These are absent at every level, `trace` included:
 
 * **Passwords**, and every SCRAM intermediate: the client proof, the salted password, the server signature.
 * **OAuth tokens**, sent or refused.

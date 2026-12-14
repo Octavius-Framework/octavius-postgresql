@@ -13,7 +13,6 @@ Contents:
 * [Running on virtual threads](#running-on-virtual-threads)
 * [What is shared beyond the connection](#what-is-shared-beyond-the-connection)
 * [What can cross a thread boundary](#what-can-cross-a-thread-boundary)
-* [Practical rules and gotchas](#practical-rules-and-gotchas)
 
 ## One session runs one statement at a time
 
@@ -67,10 +66,12 @@ Each coroutine borrows its own session and closes it at the end, so the eight qu
 Eight coroutines sharing one session would get the same results one after another.
 
 The connections are the limit: as many statements run at once as the pool hands out connections, and a thousand
-virtual threads against a pool of ten are a thousand tasks waiting for ten connections. `Dispatchers.IO` works too, but
-it runs on a bounded set of platform threads, so its size is a limit of its own. `Dispatchers.Default` is sized for CPU
-work, and blocking it starves everything else in the process. The listener loop takes an optional dispatcher and uses
-`Virtual` when none is given.
+virtual threads against a pool of ten are a thousand tasks waiting for ten connections. So do slow work after a
+`forEach*` loop and not in it: a web call per row keeps its connection out of the pool until the last row.
+
+`Dispatchers.IO` works too, but it runs on a bounded set of platform threads, so its size is a limit of its own.
+`Dispatchers.Default` is sized for CPU work, and blocking it starves everything else in the process. The listener loop
+takes an optional dispatcher and uses `Virtual` when none is given.
 
 ## What is shared beyond the connection
 
@@ -93,21 +94,3 @@ last one do not.
 | `Row`, `List<Row>`                      | Yes. A row is decoded when it is built, and `get<T>()` converts against the catalog its run pinned. |
 | `OctaviusSession`                       | Yes, one statement at a time; see [above](#one-session-runs-one-statement-at-a-time).               |
 | A query object (`createNativeQuery(…)`) | Yes, with its converters registered before it is handed over. It runs on its session.               |
-
-## Practical rules and gotchas
-
-* **One session per unit of work.** Sharing one across threads is safe and buys nothing; a session per task is what
-  runs the work at once.
-* **Give listeners and `COPY` transfers their own session.** A listener holds the session until it is cancelled, and a
-  `COPY` refuses everything else until it ends.
-* **Do not query a session while its rows are being read.** From a `forEach*` block or a converter that is refused
-  with `CONNECTION_BUSY`; use a second session.
-* **Do slow work after a `forEach*` loop, not in it.** The block runs while the connection is held, so a web call per
-  row keeps one of the pool's connections for the whole loop.
-* **The pool size is your concurrency.** Virtual threads remove the thread limit, not the connection limit.
-* **`Virtual` for driver work, `IO` if you prefer, never `Default`.**
-* **Register types once, at startup.** A registration or reload is safe under load, but reaches only the terminals
-  that start after it.
-* **For a deadline, prefer `statement_timeout` to `cancelQuery()`.** A cancel names the connection, not the statement,
-  so from another thread it can land on whatever the session runs next; see
-  [Queries](queries.md#cancelling-a-query-in-flight).

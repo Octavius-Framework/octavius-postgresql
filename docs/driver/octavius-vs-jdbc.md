@@ -130,7 +130,7 @@ One row in that map has no counterpart at all, and it is worth a paragraph of it
 
 What you give up is plan reuse. Parsing and planning happen on every execution, which is real work for a trivial statement in a tight loop. Where that loop is the problem, fewer round trips through [`UNNEST`](bulk-writes.md) or [`COPY`](copy.md) buy more than a cached plan would.
 
-How much work is [measured rather than argued](performance.md#what-not-preparing-costs): **14.4 µs a statement**, taken with pgjdbc against itself, its own server-side prepare switched on and then off, on a primary-key lookup chosen so that planning would take a large share of the query. Octavius lands on pgjdbc's unprepared figure, inside its interval, so the 15 µs it is behind the prepared one are the feature.
+[Performance](performance.md#what-not-preparing-costs) measures what that costs on a primary-key lookup, where it shows the most. It is a cost per statement and not per row, so a query doing real work hardly notices it.
 
 What a cache brings with it is the other half of the trade:
 
@@ -139,7 +139,7 @@ What a cache brings with it is the other half of the trade:
 * **No stale cached plans.** `cached plan must not change result type`, the error that follows a migration on a long-lived pooled connection, has no cache to come from.
 * **Nothing to deallocate.** A connection returned to the pool carries no statements forward, and there is no leak to chase when a pool is large and the query set is larger.
 
-None of which makes the absence something to prefer. It is one side of a trade: ~20 µs a statement, against a plan fitted to its arguments and a good deal of machinery kept out of the driver. Where plan reuse is worth more than that on your workload, pgjdbc's model is the one that has it.
+None of which makes the absence something to prefer. It is one side of a trade: that cost, against a plan fitted to its arguments and a good deal of machinery kept out of the driver. Where plan reuse is worth more than that on your workload, pgjdbc's model is the one that has it.
 
 ## Summary
 

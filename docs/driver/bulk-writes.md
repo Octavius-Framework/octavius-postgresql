@@ -20,7 +20,6 @@ Contents:
 * [Composites, enums and your own classes](#composites-enums-and-your-own-classes)
 * [Choosing a batch size](#choosing-a-batch-size)
 * [When to reach for COPY instead](#when-to-reach-for-copy-instead)
-* [Practical rules and gotchas](#practical-rules-and-gotchas)
 
 ## Inserting
 
@@ -199,12 +198,3 @@ session.transaction.required {
 | A full table reload                                    | `COPY` inside a transaction with the `TRUNCATE`, for `WITH (FREEZE)` |
 
 `UNNEST` builds the whole batch in memory; [`COPY`](copy.md) streams it.
-
-## Practical rules and gotchas
-
-* **Build the parallel lists in one pass.** Arrays of unequal length pad with `NULL` instead of failing.
-* **Guard or type empty batches.** An `emptyList()` has no element type to send.
-* **Do not pair `RETURNING` rows with your input by position.** Use `WITH ORDINALITY` or return a key you sent.
-* **`= ANY($1)` is the `IN` clause.** A list is one parameter, never a placeholder per element.
-* **Scalar arrays are the cheapest form.** A `composite[]` allocates more for the same rows.
-* **Chunk.** 10 000-50 000 rows per statement.
