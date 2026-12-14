@@ -40,6 +40,11 @@
   and the `position` of the character. The server cut the statement there and answered `invalid message format`, which
   arrived as a `NetworkException` and failed the transaction.
 
+- **[BREAKING]** `clear()`, `updatePosition()` and `data` of `PgByteWriter` are internal. The writer a codec gets in
+  `toBinary` already holds the parameters before its own, and each of the three let it wipe or overwrite them. A length
+  that has to precede its bytes takes `reserveLengthInt()` and `fillLengthInt()`, and a test of a codec reads what it
+  wrote with `toByteArray()`.
+
 - A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
   `dblink` could not reach is `could not establish connection`, without the host or the reason.
 

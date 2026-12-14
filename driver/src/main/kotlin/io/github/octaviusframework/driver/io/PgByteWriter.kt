@@ -14,7 +14,7 @@ class PgByteWriter(
     private val initialCapacity: Int = 1024,
     private val maxCapacity: Int = 65536
 ) {
-    var data = ByteArray(initialCapacity)
+    internal var data = ByteArray(initialCapacity)
         private set
     var position = 0
         private set
@@ -103,18 +103,18 @@ class PgByteWriter(
         data[markerIndex + 3] = length.toByte()
     }
 
-    /** A copy of the bytes written so far; [data] is longer and reused. */
+    /** A copy of the bytes written so far. */
     fun toByteArray(): ByteArray {
         return data.copyOfRange(0, position)
     }
 
     /** Moves the write cursor to [newPosition], clearing nothing. */
-    fun updatePosition(newPosition: Int) {
+    internal fun updatePosition(newPosition: Int) {
         position = newPosition
     }
 
     /** Empties the buffer, releasing a backing array that grew past `maxCapacity`. */
-    fun clear() {
+    internal fun clear() {
         position = 0
         if (data.size > maxCapacity) {
             data = ByteArray(initialCapacity)
