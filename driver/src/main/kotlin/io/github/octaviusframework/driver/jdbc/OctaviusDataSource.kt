@@ -5,7 +5,6 @@ import io.github.octaviusframework.driver.auth.ScramSha256Authenticator
 import io.github.octaviusframework.driver.auth.OAuthTokenProvider
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
-import io.github.octaviusframework.driver.exception.wrapSqlException
 import io.github.octaviusframework.driver.initialization.OctaviusConnectionFactory
 import io.github.octaviusframework.driver.notice.NoticeHandler
 import io.github.octaviusframework.driver.properties.LoadBalanceHosts
@@ -211,8 +210,8 @@ class OctaviusDataSource : DataSource {
     override fun getParentLogger(): Logger = throw InvalidOperationException(InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED)
 
     @Suppress("UNCHECKED_CAST")
-    override fun <T> unwrap(iface: Class<T>): T = wrapSqlException {
-        if (iface.isInstance(this)) return@wrapSqlException this as T
+    override fun <T> unwrap(iface: Class<T>): T = throwingSqlException {
+        if (iface.isInstance(this)) return@throwingSqlException this as T
         throw InvalidOperationException(InvalidOperationExceptionReason.UNWRAP_ERROR, "Cannot unwrap to ${iface.name}")
     }
 

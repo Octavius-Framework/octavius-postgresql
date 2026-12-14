@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.exception
 
+import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
 import io.github.octaviusframework.driver.message.ServerErrorMessage
 import io.github.octaviusframework.driver.query.QueryContext
 
@@ -63,15 +64,15 @@ internal const val BLOCK_LINE = "-----------------------------------------------
 private const val MAX_CAUSE_DEPTH = 16
 
 /**
- * The driver's exception behind this throwable - itself, or one down its cause chain, unwrapped from a
- * [SQLExceptionWrapper] - or `null`. For a failure a pool or a framework has restated as its own.
+ * The driver's exception behind this throwable - itself, or one down its cause chain, or the one a `SQLException`
+ * of the JDBC connection stands for - or `null`. For a failure a pool or a framework has restated as its own.
  */
 fun Throwable.findOctaviusCause(): OctaviusException? {
     var current: Throwable? = this
     var depth = 0
     while (current != null && depth < MAX_CAUSE_DEPTH) {
         when (current) {
-            is SQLExceptionWrapper -> return current.wrappedException
+            is OctaviusSQLException -> return current.wrappedException
             is OctaviusException -> return current
         }
         current = current.cause

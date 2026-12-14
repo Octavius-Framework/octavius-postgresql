@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.transaction
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
@@ -9,7 +10,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import io.github.octaviusframework.driver.exception.OctaviusException
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
@@ -497,10 +497,10 @@ class TransactionTest : AbstractIntegrationTest() {
 
     @Test
     fun `TRANSACTION_NONE is refused through the JDBC facade as INVALID_ARGUMENT`() {
-        val wrapper = assertThrows<SQLExceptionWrapper> {
+        val failure = assertThrows<OctaviusSQLException> {
             session.octaviusConnection.transactionIsolation = java.sql.Connection.TRANSACTION_NONE
         }
-        val innerEx = wrapper.wrappedException as InvalidOperationException
+        val innerEx = failure.wrappedException as InvalidOperationException
         assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, innerEx.reason)
     }
 

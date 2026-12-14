@@ -2,7 +2,6 @@ package io.github.octaviusframework.driver.jdbc
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
@@ -16,8 +15,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 /**
- * How the JDBC surface fails: what it implements in a `SQLExceptionWrapper`, which a pool and a script runner read as
- * a `SQLException`, and what it does not implement as the driver's own exception.
+ * How the JDBC surface fails: what it implements in an `OctaviusSQLException`, which a pool and a script runner read
+ * as a `SQLException`, and what it does not implement as the driver's own exception.
  */
 class JdbcFacadeFailureTest : AbstractIntegrationTest() {
 
@@ -25,31 +24,31 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
         DriverManager.getConnection(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD).use(block)
 
     @Test
-    fun `a statement the server rejects arrives as a SQLExceptionWrapper over the driver's exception`() {
+    fun `a statement the server rejects arrives as an OctaviusSQLException over the driver's exception`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.createStatement().execute("SELEC 1") }
-            val cause = assertIs<StatementException>(wrapper.wrappedException)
+            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().execute("SELEC 1") }
+            val cause = assertIs<StatementException>(failure.wrappedException)
             assertEquals(StatementExceptionReason.SYNTAX_ERROR, cause.reason)
-            assertEquals("42601", wrapper.sqlState)
+            assertEquals("42601", failure.sqlState)
         }
     }
 
     @Test
     fun `executeUpdate fails the same way`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> {
+            val failure = assertFailsWith<OctaviusSQLException> {
                 connection.createStatement().executeUpdate("UPDATE no_such_table SET x = 1")
             }
-            assertIs<StatementException>(wrapper.wrappedException)
-            assertEquals("42P01", wrapper.sqlState)
+            assertIs<StatementException>(failure.wrappedException)
+            assertEquals("42P01", failure.sqlState)
         }
     }
 
     @Test
-    fun `a statement that returns rows is refused inside the wrapper`() {
+    fun `a statement that returns rows is refused in an OctaviusSQLException`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.createStatement().execute("SELECT 1") }
-            val cause = assertIs<InvalidOperationException>(wrapper.wrappedException)
+            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().execute("SELECT 1") }
+            val cause = assertIs<InvalidOperationException>(failure.wrappedException)
             assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, cause.reason)
         }
     }
@@ -58,27 +57,27 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
     fun `the connection stays usable after a failed statement`() {
         withConnection { connection ->
             val statement = connection.createStatement()
-            assertFailsWith<SQLExceptionWrapper> { statement.execute("SELEC 1") }
+            assertFailsWith<OctaviusSQLException> { statement.execute("SELEC 1") }
             assertEquals(false, statement.execute("SET application_name = 'curia'"))
         }
     }
 
     @Test
-    fun `unwrapping to a type it is not arrives as a SQLExceptionWrapper`() {
+    fun `unwrapping to a type it is not arrives as an OctaviusSQLException`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.unwrap(String::class.java) }
-            assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+            val failure = assertFailsWith<OctaviusSQLException> { connection.unwrap(String::class.java) }
+            assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(failure.wrappedException).reason)
         }
         val dataSource = OctaviusDataSource().apply { url = TestDatabase.URL }
-        val wrapper = assertFailsWith<SQLExceptionWrapper> { dataSource.unwrap(String::class.java) }
-        assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+        val failure = assertFailsWith<OctaviusSQLException> { dataSource.unwrap(String::class.java) }
+        assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(failure.wrappedException).reason)
     }
 
     @Test
-    fun `isValid with a negative timeout arrives as a SQLExceptionWrapper, and the session raises what it wraps`() {
+    fun `isValid with a negative timeout arrives as an OctaviusSQLException, and the session raises what it wraps`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.isValid(-1) }
-            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+            val failure = assertFailsWith<OctaviusSQLException> { connection.isValid(-1) }
+            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
         }
         openSession().use { session ->
             val exception = assertFailsWith<InvalidOperationException> { session.isValid(-1) }
@@ -87,10 +86,10 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `abort without an executor arrives as a SQLExceptionWrapper and leaves the connection open`() {
+    fun `abort without an executor arrives as an OctaviusSQLException and leaves the connection open`() {
         withConnection { connection ->
-            val wrapper = assertFailsWith<SQLExceptionWrapper> { connection.abort(null) }
-            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+            val failure = assertFailsWith<OctaviusSQLException> { connection.abort(null) }
+            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
             assertEquals(false, connection.isClosed)
         }
     }
@@ -113,7 +112,7 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a null savepoint name and a savepoint of another driver arrive as a SQLExceptionWrapper`() {
+    fun `a null savepoint name and a savepoint of another driver arrive as an OctaviusSQLException`() {
         val foreign = object : Savepoint {
             override fun getSavepointId(): Int = 1
             override fun getSavepointName(): String = "rubicon"
@@ -121,8 +120,8 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
         withConnection { connection ->
             connection.autoCommit = false
             for (refused in listOf<() -> Any>({ connection.setSavepoint(null) }, { connection.rollback(foreign) }, { connection.releaseSavepoint(foreign) })) {
-                val wrapper = assertFailsWith<SQLExceptionWrapper> { refused() }
-                assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(wrapper.wrappedException).reason)
+                val failure = assertFailsWith<OctaviusSQLException> { refused() }
+                assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
             }
             connection.rollback()
         }

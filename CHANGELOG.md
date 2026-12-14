@@ -50,6 +50,11 @@
   `UncategorizedDatabaseException`: the second means that nobody knows whether the statement went through. PostgreSQL
   sends neither on its own; a `RAISE` with that `ERRCODE` or an extension can.
 
+- **[BREAKING]** `SQLExceptionWrapper` is internal, and a log names it `OctaviusSQLException`. The JDBC connection and
+  its `Statement` still fail in a `SQLException` with the driver's message and SQLSTATE, so a pool and Spring see no
+  difference. A `catch (e: SQLExceptionWrapper)` becomes `catch (e: SQLException)`, and `e.findOctaviusCause()` takes the
+  place of `e.wrappedException`.
+
 - A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
   `dblink` could not reach is `could not establish connection`, without the host or the reason.
 

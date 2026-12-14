@@ -1,5 +1,7 @@
-package io.github.octaviusframework.driver.exception
+package io.github.octaviusframework.driver.jdbc
 
+import io.github.octaviusframework.driver.exception.OctaviusException
+import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import java.sql.SQLException
 import java.sql.SQLNonTransientConnectionException
 
@@ -8,7 +10,7 @@ import java.sql.SQLNonTransientConnectionException
  * trace is [wrappedException]'s. A [SessionTerminatedException] gets a next exception with SQLSTATE `08006`, so a
  * pool evicts the connection at once.
  */
-class SQLExceptionWrapper(val wrappedException: OctaviusException) :
+internal class OctaviusSQLException(val wrappedException: OctaviusException) :
     SQLException(wrappedException.message, wrappedException.sqlState) {
 
     init {
@@ -20,16 +22,16 @@ class SQLExceptionWrapper(val wrappedException: OctaviusException) :
     override fun fillInStackTrace(): Throwable = this
 }
 
-/** Runs [block], wrapping the driver's exceptions in a [SQLExceptionWrapper]. */
-internal inline fun <T> wrapSqlException(block: () -> T): T {
+/** Runs [block], raising the driver's exceptions as an [OctaviusSQLException]. */
+internal inline fun <T> throwingSqlException(block: () -> T): T {
     try {
         return block()
     } catch (e: OctaviusException) {
-        throw SQLExceptionWrapper(e)
+        throw OctaviusSQLException(e)
     }
 }
 
-/** The `08006` a pool evicts on, chained behind a terminated session's wrapper. No stack trace of its own. */
+/** The `08006` a pool evicts on, chained behind a terminated session's exception. No stack trace of its own. */
 private class ConnectionClosedByServer(terminated: SessionTerminatedException) : SQLNonTransientConnectionException(
     "The server ended the session (${terminated.sqlState}), and the connection is closed: ${terminated.dbMessage}",
     "08006"

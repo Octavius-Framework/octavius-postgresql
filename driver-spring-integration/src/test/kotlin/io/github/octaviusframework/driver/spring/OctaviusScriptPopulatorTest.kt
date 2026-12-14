@@ -1,7 +1,7 @@
 package io.github.octaviusframework.driver.spring
 
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.DataException
+import io.github.octaviusframework.driver.exception.findOctaviusCause
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Test
@@ -12,6 +12,7 @@ import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import javax.sql.DataSource
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -58,9 +59,8 @@ class OctaviusScriptPopulatorTest : AbstractIntegrationTest() {
             connection.createStatement().execute("DROP TABLE IF EXISTS legio")
             val failure = assertFailsWith<ScriptStatementFailedException> { populator(continueOnError = false).populate(connection) }
             assertContains(failure.message.orEmpty(), "statement #2")
-            val wrapper = assertIs<SQLExceptionWrapper>(failure.cause)
-            assertIs<DataException>(wrapper.wrappedException)
-            assertEquals("22P02", wrapper.sqlState)
+            assertEquals("22P02", assertIs<SQLException>(failure.cause).sqlState)
+            assertIs<DataException>(failure.findOctaviusCause())
         }
     }
 

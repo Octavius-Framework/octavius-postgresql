@@ -11,7 +11,7 @@ Three things are worth internalizing before the details:
 
 * **The reason enum is a convenience layer, not a lossy one.** Most exceptions carry an enum identifying the exact reason for the failure, so you don't hand-parse `SQLSTATE` codes yourself. But nothing the server said is thrown away: `serverErrorMessage` still holds the complete parsed `ErrorResponse`.
 * **A rejected statement does not desynchronize the connection.** When the *server* reports an error, the driver keeps reading the protocol stream until `ReadyForQuery`, *then* throws, so the session is still usable afterwards. The exceptions are the two ways a connection ends: a `NetworkException` means the socket itself is gone, and a `SessionTerminatedException` means the server ended the session with a `FATAL`, which nothing follows but the close. Either way that connection is finished.
-* **Which type you catch depends on the door you came in through.** The native session API and Spring's `OctaviusTemplate` throw `OctaviusException` subclasses, the raw JDBC surface throws `SQLExceptionWrapper`. See [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring).
+* **Which type you catch depends on the door you came in through.** The native session API and Spring's `OctaviusTemplate` throw `OctaviusException` subclasses, the raw JDBC surface throws a `SQLException`. See [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring).
 
 Contents:
 * [The base class](#the-base-class)
@@ -478,25 +478,25 @@ Wrapping a `required { }` that merely *joined* an outer transaction retries noth
 
 The exception you catch depends on which door you came in through.
 
-| Entry point                                                                        | You catch                                                                                                                                                                                  |
-|:-----------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                                                  |
-| A raw `java.sql.Connection` (`dataSource.connection`)                              | `SQLExceptionWrapper` (a `java.sql.SQLException`), or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-is-explicitly-unsupported) |
-| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                                                      |
-| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                                                         |
+| Entry point                                                                        | You catch                                                                                                                                                        |
+|:-----------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                        |
+| A raw `java.sql.Connection` (`dataSource.connection`)                              | `java.sql.SQLException`, or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-is-explicitly-unsupported) |
+| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                            |
+| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                               |
 
-### `SQLExceptionWrapper`
+### The `SQLException` of a raw connection
 
 The JDBC surface must throw `SQLException`, since a pool reads the SQLSTATE off it to decide what to evict, so the
-connection and the `Statement` it hands out wrap the driver's exception. The wrapper carries the `message` and the
-SQLSTATE and nothing else (`cause` is `null`, and it has no stack trace of its own), and the typed exception is
-`wrapper.wrappedException`.
+connection and the `Statement` it hands out throw one in place of the driver's exception. It carries the `message` and
+the SQLSTATE and nothing else (`cause` is `null`, and it has no stack trace of its own), and the typed exception behind
+it is `e.findOctaviusCause()`.
 
 A `SessionTerminatedException` keeps the server's SQLSTATE, and `25P04` or `57P05` is not one a pool reads as a lost
-connection, so that wrapper chains a next exception with `08006`: the first says why, the next that the connection is
-gone, and HikariCP evicts it at once rather than at its next validation.
+connection, so its `SQLException` chains a next exception with `08006`: the first says why, the next that the connection
+is gone, and HikariCP evicts it at once rather than at its next validation.
 
-**Session API users never see the wrapper.** The session's operations that go through the JDBC connection
+**Session API users never see that `SQLException`.** The session's operations that go through the JDBC connection
 (`autoCommit`, `commit()`, `rollback()`, `networkTimeout` and the rest) throw the driver's exception found in the chain,
 and a bare `SQLException` from a pool's proxy, over a connection it already evicted, as
 `NetworkException(CONNECTION_ERROR)` with it as the `cause`.

@@ -2,8 +2,6 @@ package io.github.octaviusframework.driver.jdbc
 
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
-import io.github.octaviusframework.driver.exception.wrapSqlException
 import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.SQLWarning
@@ -11,7 +9,7 @@ import java.sql.Statement
 
 /**
  * The `Statement` a pool runs `connectionInitSql` through, and Spring its `spring.sql.init` scripts: `execute`
- * and `executeUpdate`, failing in a [SQLExceptionWrapper]. What it does not implement raises the driver's exception.
+ * and `executeUpdate`, failing in an [OctaviusSQLException]. What it does not implement raises the driver's exception.
  */
 internal class OctaviusStatement(private val connection: OctaviusConnection) : Statement {
     
@@ -24,24 +22,24 @@ internal class OctaviusStatement(private val connection: OctaviusConnection) : S
         )
     }
 
-    override fun execute(sql: String?): Boolean = wrapSqlException {
+    override fun execute(sql: String?): Boolean = throwingSqlException {
         checkClosed()
         if (sql == null) throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
             details = "SQL string passed to execute() cannot be null"
         )
         connection.queryExecutor.execute(sql)
-        return@wrapSqlException false // Return true only if the first result is a ResultSet
+        return@throwingSqlException false // Return true only if the first result is a ResultSet
     }
 
-    override fun executeUpdate(sql: String?): Int = wrapSqlException {
+    override fun executeUpdate(sql: String?): Int = throwingSqlException {
         checkClosed()
         if (sql == null) throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
             details = "SQL string passed to executeUpdate() cannot be null"
         )
         val affected = connection.queryExecutor.executeUpdate(sql)
-        return@wrapSqlException affected.toInt()
+        return@throwingSqlException affected.toInt()
     }
 
     override fun close() {
@@ -67,7 +65,7 @@ internal class OctaviusStatement(private val connection: OctaviusConnection) : S
     override fun setEscapeProcessing(enable: Boolean) = unsupported()
     override fun getQueryTimeout(): Int = unsupported()
     override fun setQueryTimeout(seconds: Int) = unsupported()
-    override fun cancel() = wrapSqlException { connection.cancelQuery() }
+    override fun cancel() = throwingSqlException { connection.cancelQuery() }
     override fun getWarnings(): SQLWarning? = null
     override fun clearWarnings() {}
     override fun setCursorName(name: String?) = unsupported()
