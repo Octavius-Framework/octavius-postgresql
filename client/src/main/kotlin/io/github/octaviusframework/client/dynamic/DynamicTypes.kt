@@ -249,8 +249,8 @@ class DynamicTypes internal constructor(
 }
 
 /**
- * Writes a registered class, or a [DynamicDto], as the `dynamic_dto` composite. Builds the `PgComposite` directly
- * rather than through the driver's reflective path, which would allocate a map per parameter.
+ * Writes a registered class as the `dynamic_dto` composite. Builds the `PgComposite` directly rather than through
+ * the driver's reflective path, which would allocate a map per parameter.
  */
 private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConverter<Any> {
 
@@ -260,51 +260,44 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
     override val supportedClass: KClass<Any> = Any::class
 
     override fun canConvert(sourceClass: KClass<*>, expectedOid: Int, context: SerializationContext): Boolean {
+        // A composite is already what this would make, so one read earlier goes back as it came.
+        if (sourceClass == PgComposite::class) return false
+
         // A known destination type - a composite attribute, an array element, a PgTyped value - decides.
         if (expectedOid.isKnownOid) {
             val target = context.types.dictionary.getPgType(expectedOid)
             return target.name == DYNAMIC_DTO_NAME && target.schema == DYNAMIC_DTO_SCHEMA
         }
 
-        // With none declared, the raw form read earlier goes back as it came, and a registered class is claimed.
-        // One registered as a composite too is claimed as well, so convert refuses it naming both types, rather
-        // than the composite path taking it on a guess.
-        if (sourceClass == DynamicDto::class) return true
+        // With none declared, a registered class is claimed. One registered as a composite too is claimed as well,
+        // so convert refuses it naming both types, rather than the composite path taking it on a guess.
         return context.types.catalog.attachment(DynamicRegistry::class)?.forClass(sourceClass) != null
     }
 
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
-        val typeName: String
-        val payload: String
+        val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forClass(source::class)
+            ?: throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "${source::class.simpleName} is not a registered dynamic type; call " +
+                    "dynamicTypes.register<${source::class.simpleName}>(\"…\") at startup."
+            )
 
-        if (source is DynamicDto) {
-            typeName = source.typeName
-            payload = source.dataPayload
-        } else {
-            val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forClass(source::class)
-                ?: throw MappingException(
-                    MappingExceptionReason.CONVERSION_ERROR,
-                    details = "${source::class.simpleName} is not a registered dynamic type; call " +
-                        "dynamicTypes.register<${source::class.simpleName}>(\"…\") at startup."
-                )
-            val composite =
-                if (expectedOid.isKnownOid) null else context.types.catalog.registeredComposites[source::class]
-            if (composite != null) {
-                throw MappingException(
-                    MappingExceptionReason.CONVERSION_ERROR,
-                    details = "${source::class.simpleName} is registered both as the composite $composite and as " +
-                        "the dynamic type '${registration.name}', and nothing declares which this value goes in " +
-                        "as: name it with withPgType(\"${composite.name}\", \"${composite.schema}\") or " +
-                        "withPgType(\"$DYNAMIC_DTO_NAME\", \"$DYNAMIC_DTO_SCHEMA\")."
-                )
-            }
-            typeName = registration.name
-            payload = registration.encode(source, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
+        val alsoComposite =
+            if (expectedOid.isKnownOid) null else context.types.catalog.registeredComposites[source::class]
+        if (alsoComposite != null) {
+            throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "${source::class.simpleName} is registered both as the composite $alsoComposite and as " +
+                    "the dynamic type '${registration.name}', and nothing declares which this value goes in " +
+                    "as: name it with withPgType(\"${alsoComposite.name}\", \"${alsoComposite.schema}\") or " +
+                    "withPgType(\"$DYNAMIC_DTO_NAME\", \"$DYNAMIC_DTO_SCHEMA\")."
+            )
         }
 
         val composite = context.types.containers.createComposite(DYNAMIC_DTO_NAME, DYNAMIC_DTO_SCHEMA)
-        composite[TYPE_NAME_ATTRIBUTE] = typeName
-        composite[DATA_PAYLOAD_ATTRIBUTE] = payload
+        composite[TYPE_NAME_ATTRIBUTE] = registration.name
+        composite[DATA_PAYLOAD_ATTRIBUTE] =
+            registration.encode(source, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
         return composite
     }
 }
@@ -329,7 +322,7 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
     ): Boolean {
         if (sourceType.name != DYNAMIC_DTO_NAME || sourceType.schema != DYNAMIC_DTO_SCHEMA) return false
         val kClass = expectedType.classifier as? KClass<*> ?: return false
-        if (kClass == DynamicDto::class || kClass.isData) return true
+        if (kClass.isData) return true
         return context.types.catalog.attachment(DynamicRegistry::class)?.anyFits(kClass) ?: false
     }
 
@@ -353,9 +346,6 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
             )
 
-        val expectedClass = expectedType.classifier as? KClass<*>
-        if (expectedClass == DynamicDto::class) return DynamicDto(typeName, payload)
-
         val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forName(typeName)
             ?: throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
@@ -375,6 +365,7 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
             )
         }
 
+        val expectedClass = expectedType.classifier as? KClass<*>
         if (expectedClass != null && expectedClass != Any::class && !registration.kClass.isSubclassOf(expectedClass)) {
             throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,

@@ -51,6 +51,21 @@
 - A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took
   the last, so `SELECT s.*, p.*` gave one `id` in a class and another in a map.
 
+### Client
+
+#### Changed
+
+- **[BREAKING]** `DynamicDto` is gone. Since `toDynamicDto` went in 2.12.0 nothing but a read made one, and
+  `PgComposite` does the same: `fetchField<PgComposite>()` reads a `dynamic_dto` as stored, whether or not its name is
+  registered, with `get<String>("type_name")` in place of `typeName` and `get<String>("data_payload")` in place of
+  `dataPayload`, and goes back as it is. The `dynamic_dto` type and the registered classes are untouched.
+
+#### Fixed
+
+- A `dynamic_dto` read as a `PgComposite` is written back inside a list, or as an attribute of another composite, after
+  a class is registered too. It failed with `MappingException(CONVERSION_ERROR)`, calling `PgComposite` an unregistered
+  dynamic type, where a parameter of its own went through.
+
 ## Version 2.16.1 (v2.16.1) (2026-12-13)
 
 ### Driver

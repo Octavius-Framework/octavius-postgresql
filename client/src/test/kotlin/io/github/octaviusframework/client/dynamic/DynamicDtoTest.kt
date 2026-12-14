@@ -4,6 +4,7 @@ import io.github.octaviusframework.annotation.PgEnumType
 import io.github.octaviusframework.annotation.PgName
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
 import io.github.octaviusframework.client.OctaviusClient
+import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.type.withPgType
@@ -205,14 +206,14 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     fun `the raw form is still reachable for anyone who wants the payload`() {
         record("Marcus", LandGrant("Gallia Narbonensis", 120))
 
-        val raw = db.select("benefit").from("dyn_veterans").fetchFieldStrict<DynamicDto>()
+        val raw = db.select("benefit").from("dyn_veterans").fetchFieldStrict<PgComposite>()
 
-        assertEquals("land_grant", raw.typeName)
+        assertEquals("land_grant", raw.get<String>("type_name"))
         // The payload comes back as the text the column holds, so it is JSON and it parses - which is what
         // says the read handed over jsonb's own output rather than something's toString().
         assertEquals(
             "Gallia Narbonensis",
-            Json.parseToJsonElement(raw.dataPayload).jsonObject.getValue("province").jsonPrimitive.content
+            Json.parseToJsonElement(raw.get<String>("data_payload")).jsonObject.getValue("province").jsonPrimitive.content
         )
     }
 

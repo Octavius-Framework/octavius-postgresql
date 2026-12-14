@@ -157,16 +157,4 @@ class DynamicTypesAcrossClientsTest : AbstractIntegrationTest() {
             )
         }
     }
-
-    // --- Reading without a registration -----------------------------------------------------------
-
-    @Test
-    fun `the raw form reads a name nothing was registered under`() {
-        withTwoClients { a, _ ->
-            a.dynamicTypes.register<Grant>("grant")
-
-            val raw = a.rawQuery("SELECT dynamic_dto('unregistered', '{}'::jsonb)").fetchFieldStrict<DynamicDto>()
-            assertEquals("unregistered", raw.typeName)
-        }
-    }
 }

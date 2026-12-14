@@ -189,12 +189,12 @@ writes it, reads under `octaviusJson`, given to the client or [to one query](#a-
 | the registered class | that class                                              |
 | a supertype          | whichever registered class the row's `type_name` names  |
 | `Any`                | the same                                                |
-| `DynamicDto`         | the raw form: the discriminator and the payload as text |
+| `PgComposite`        | the raw form: the discriminator and the payload as text |
 | `Map<String, Any?>`  | the composite's own two attributes                      |
 
 A name nothing is registered under, and a payload that does not fit the class, are both `MappingException`s naming
-what they found rather than half-filling an object. `DynamicDto.dataPayload` is the JSON as text;
-`Json.parseToJsonElement` makes a tree of it.
+what they found rather than half-filling an object. The raw form needs no name registered: its
+`get<String>("type_name")` and `get<String>("data_payload")` are what the row holds.
 
 ## Writing
 
@@ -210,8 +210,7 @@ data class Decoration(val award: Honour, val citation: Triumph)   // public.deco
 
 A value that does not belong in the declared destination is a `MappingException(NO_CONVERTER_FOUND)` naming both.
 
-A `DynamicDto` read earlier goes back as it is, its name not checked against the registry. Nothing but a read
-makes one.
+A `PgComposite` read earlier goes back as it is, its name not checked against the registry.
 
 ### A class registered as a composite too
 
