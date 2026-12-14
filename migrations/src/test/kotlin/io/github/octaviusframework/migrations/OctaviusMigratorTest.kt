@@ -63,6 +63,8 @@ class OctaviusMigratorTest {
 
     private fun creates(table: String) = "CREATE TABLE $schema.$table (id int);"
 
+    private fun execute(sql: String) = onSession { it.createNativeQuery(sql).execute() }
+
     // ---------------------------------------------------------------- the ordinary run
 
     @Test
@@ -212,6 +214,36 @@ class OctaviusMigratorTest {
 
         assertEquals(MigrationExceptionReason.HISTORY_INCOMPLETE, e.reason)
         assertTrue(e.details!!.contains("statement 2"), "should say where it stopped: ${e.details}")
+    }
+
+    @Test
+    fun `a half-applied migration finished by hand is gone past once its row says SUCCESS`(@TempDir dir: Path) {
+        leaveHalfApplied(dir)
+
+        execute(creates("missing"))
+        execute("UPDATE $schema.history SET state = 'SUCCESS' WHERE version = '1'")
+
+        assertEquals(listOf("after it"), migrate(config(dir)).applied.map { it.description })
+    }
+
+    @Test
+    fun `a half-applied migration undone by hand starts over once its row is gone`(@TempDir dir: Path) {
+        leaveHalfApplied(dir)
+
+        execute("DROP TABLE $schema.made_it")
+        execute("DELETE FROM $schema.history WHERE version = '1'")
+        dir.resolve("V1__partly.sql").writeText("-- octavius:no-transaction\n${creates("made_it")}\n${creates("missing")}")
+
+        assertEquals(listOf("partly", "after it"), migrate(config(dir)).applied.map { it.description })
+    }
+
+    /** Version 1 makes its first table and fails on its second statement, with version 2 waiting behind it. */
+    private fun leaveHalfApplied(dir: Path) {
+        dir.resolve("V1__partly.sql").writeText(
+            "-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM $schema.missing;"
+        )
+        dir.resolve("V2__after_it.sql").writeText(creates("after_it"))
+        assertThrows<MigrationException> { migrate(config(dir)) }
     }
 
     // ---------------------------------------------------------------- validation

@@ -71,6 +71,14 @@
   a class is registered too. It failed with `MappingException(CONVERSION_ERROR)`, calling `PgComposite` an unregistered
   dynamic type, where a parameter of its own went through.
 
+### Migrations
+
+#### Fixed
+
+- `MigrationException(HISTORY_INCOMPLETE)` says how to go on from a migration left half-applied: undo it and delete its
+  row, or finish it and set the row's `state` to `SUCCESS`. It said to delete the row either way, and one finished by
+  hand then ran again and failed on what it had already made.
+
 ## Version 2.16.1 (v2.16.1) (2026-12-13)
 
 ### Driver

@@ -90,16 +90,22 @@ The next run refuses, and says where it stopped:
 ```
 MIGRATION_EXCEPTION:HISTORY_INCOMPLETE
 Details: 4 add index concurrently is recorded as FAILED at statement 2. That migration ran outside a
-transaction, so part of it is applied and part is not. Look at what it did, finish or undo it by hand,
-then delete its row from the history table so the run can go on.
+transaction, so part of it is applied and part is not. Look at what it did, then either undo it by hand
+and delete its row from the history table, and the next run starts it over, or finish it by hand and set
+that row's state to 'SUCCESS', and the next run goes on past it.
 ```
 
-That is the whole recovery: look, fix by hand, delete the row. There is no setting that carries on past it.
-The exception that says so is `MigrationException(HISTORY_INCOMPLETE)`; see [When a Run Is
-Refused](exceptions.md) for the rest of them.
+There are two ways on, and no setting that does it for you:
 
-A row still saying `RUNNING` means the process died in the middle rather than a statement failing: same
-refusal, same answer.
+* **Undo it, and delete its row.** The next run starts the migration over, so nothing it made can be left. This is the
+  one to take if the file had to be fixed.
+* **Finish it, and set the row's `state` to `SUCCESS`.** The next run goes on to the migrations after it. Leave the file
+  as it was, or it is refused as `CHANGED`.
+
+Finishing it and deleting the row does not work: the migration runs again, into what is already there.
+
+A row still saying `RUNNING` is refused in the same way, and has the same two ways on. How that migration ended was never
+written down, because the process died or lost its connection, so it has no `failed_statement`, and may even be whole.
 
 ## Adopting a database that already exists
 
