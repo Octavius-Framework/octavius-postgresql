@@ -9,8 +9,8 @@ import io.github.octaviusframework.driver.query.QueryContext
  * @param message `EXCEPTION_NAME[:REASON]`, for filtering.
  * @property sqlState The server's SQLSTATE, where the server reported the failure.
  * @property serverErrorMessage The server's error report, where there was one.
- * @property path Where in a nested value or a plan this happened, innermost first, each layer appending its
- * segment as the exception unwinds. Rendered outermost first: `PATH: step 1 -> parameter 'name' -> map #1`.
+ * @property path Where in a nested value, a plan or a migration run this happened, innermost first, each layer
+ * appending its segment as the exception unwinds. Rendered outermost first: `PATH: step 1 -> parameter 'name' -> map #1`.
  */
 abstract class OctaviusException(
     message: String,

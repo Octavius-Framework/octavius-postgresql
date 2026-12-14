@@ -1,7 +1,7 @@
 package io.github.octaviusframework.migrations.history
 
-import io.github.octaviusframework.migrations.MigrationException
-import io.github.octaviusframework.migrations.MigrationExceptionReason
+import io.github.octaviusframework.driver.exception.ConcurrencyException
+import io.github.octaviusframework.driver.exception.ConcurrencyExceptionReason
 import io.github.octaviusframework.migrations.MigrationTestDatabase
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -111,12 +111,13 @@ class MigrationLockTest {
         assertTrue(firstHasIt.await(10, TimeUnit.SECONDS))
 
         try {
-            val e = assertThrows<MigrationException> {
+            val e = assertThrows<ConcurrencyException> {
                 MigrationTestDatabase.session().use { session ->
                     lock(timeout = 200.milliseconds).withLock(session) { error("never reached") }
                 }
             }
-            assertEquals(MigrationExceptionReason.LOCK_NOT_ACQUIRED, e.reason)
+            assertEquals(ConcurrencyExceptionReason.LOCK_NOT_AVAILABLE, e.reason)
+            assertEquals(listOf("migration lock of ${MigrationTestDatabase.SCHEMA}.test_history"), e.path)
         } finally {
             releaseFirst.countDown()
             holder.join()

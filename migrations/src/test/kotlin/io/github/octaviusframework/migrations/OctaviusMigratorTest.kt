@@ -1,5 +1,9 @@
 package io.github.octaviusframework.migrations
 
+import io.github.octaviusframework.driver.exception.ConcurrencyException
+import io.github.octaviusframework.driver.exception.ConcurrencyExceptionReason
+import io.github.octaviusframework.driver.exception.StatementException
+import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import io.github.octaviusframework.driver.notice.NoticeHandler
 import io.github.octaviusframework.driver.notice.PgNotice
 import io.github.octaviusframework.driver.session.OctaviusSession
@@ -150,8 +154,10 @@ class OctaviusMigratorTest {
             creates("half_way") + "\nSELECT * FROM a_table_that_is_not_there;"
         )
 
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        val e = assertThrows<StatementException> { migrate(config(dir)) }
 
+        assertEquals(StatementExceptionReason.UNDEFINED_OBJECT, e.reason)
+        assertEquals(listOf("migration 2 broken (${dir.resolve("V2__broken.sql")})"), e.path)
         assertTrue(tableExists("first"), "the migration before the broken one stays applied")
         assertFalse(tableExists("half_way"), "the broken migration's own work must have rolled back")
 
@@ -168,7 +174,7 @@ class OctaviusMigratorTest {
     fun `a transactional failure can be fixed and re-run`(@TempDir dir: Path) {
         val broken = dir.resolve("V1__first.sql")
         broken.writeText("SELECT * FROM a_table_that_is_not_there;")
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        assertThrows<StatementException> { migrate(config(dir)) }
 
         // Nothing to repair, and no checksum complaint either: the first attempt left no record of itself.
         broken.writeText(creates("first"))
@@ -176,6 +182,26 @@ class OctaviusMigratorTest {
 
         assertEquals(1, report.applied.size)
         assertTrue(tableExists("first"))
+    }
+
+    @Test
+    fun `a migration that lost the wait for a table goes through on a retry`(@TempDir dir: Path) {
+        execute(creates("busy"))
+        dir.resolve("V1__widen.sql").writeText(
+            "SET LOCAL lock_timeout = '100ms';\nALTER TABLE $schema.busy ADD COLUMN tribute int;"
+        )
+
+        onSession { holder ->
+            holder.autoCommit = false
+            holder.createNativeQuery("LOCK TABLE $schema.busy IN ACCESS SHARE MODE").execute()
+
+            val e = assertThrows<ConcurrencyException> { migrate(config(dir)) }
+
+            assertEquals(ConcurrencyExceptionReason.LOCK_NOT_AVAILABLE, e.reason)
+            holder.rollback()
+        }
+
+        assertEquals(1, migrate(config(dir)).applied.size)
     }
 
     // ---------------------------------------------------------------- failure, outside a transaction
@@ -193,8 +219,15 @@ class OctaviusMigratorTest {
             """.trimIndent()
         )
 
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        val e = assertThrows<StatementException> { migrate(config(dir)) }
 
+        assertEquals(
+            listOf(
+                "statement 2 of 3, line 3",
+                "migration 1 partly (${dir.resolve("V1__partly.sql")}), outside a transaction"
+            ),
+            e.path
+        )
         assertTrue(tableExists("made_it"), "statements before the failure stay applied")
         assertFalse(tableExists("never_reached"), "statements after it never ran")
 
@@ -208,7 +241,7 @@ class OctaviusMigratorTest {
         dir.resolve("V1__partly.sql").writeText(
             "-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM nope;"
         )
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        assertThrows<StatementException> { migrate(config(dir)) }
 
         val e = assertThrows<MigrationException> { migrate(config(dir)) }
 
@@ -243,7 +276,7 @@ class OctaviusMigratorTest {
             "-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM $schema.missing;"
         )
         dir.resolve("V2__after_it.sql").writeText(creates("after_it"))
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        assertThrows<StatementException> { migrate(config(dir)) }
     }
 
     // ---------------------------------------------------------------- validation
@@ -436,7 +469,7 @@ class OctaviusMigratorTest {
     fun `a repeatable migration left half-applied still stops the run once its file is gone`(@TempDir dir: Path) {
         val file = dir.resolve("R__partly.sql")
         file.writeText("-- octavius:no-transaction\n${creates("made_it")}\nSELECT * FROM nope;")
-        assertThrows<MigrationException> { migrate(config(dir)) }
+        assertThrows<StatementException> { migrate(config(dir)) }
 
         java.nio.file.Files.delete(file)
 
@@ -625,8 +658,26 @@ class OctaviusMigratorTest {
         }
 
         assertEquals(MigrationExceptionReason.MIGRATION_FAILED, e.reason)
-        assertTrue(e.details!!.contains("V30"), "should name the migration: ${e.details}")
+        assertTrue(e.path.single().contains("V30"), "should name the migration: ${e.path}")
         assertEquals("the aqueduct is dry", e.cause?.message, "the original failure should still be the cause")
+    }
+
+    @Test
+    fun `a code migration that cannot be built fails in its turn, after the ones before it`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+
+        val e = assertThrows<MigrationException> {
+            migrate(
+                config(dir).copy(
+                    codePackages = listOf("io.github.octaviusframework.migrations.fixtures.unbuildable")
+                )
+            )
+        }
+
+        assertEquals(MigrationExceptionReason.MIGRATION_FAILED, e.reason)
+        assertTrue(e.path.single().contains("V41"), "should name the migration: ${e.path}")
+        assertEquals("the quarry is closed", e.cause?.message, "the constructor's own failure should be the cause")
+        assertTrue(tableExists("first"), "the migration before it stays applied")
     }
 
     // ---------------------------------------------------------------- the session it is given

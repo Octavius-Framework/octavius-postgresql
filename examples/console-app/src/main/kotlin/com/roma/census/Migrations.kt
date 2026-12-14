@@ -1,6 +1,6 @@
 package com.roma.census
 
-import io.github.octaviusframework.migrations.MigrationException
+import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.migrations.MigratorConfig
 import io.github.octaviusframework.migrations.OctaviusMigrator
 import kotlin.system.exitProcess
@@ -30,7 +30,7 @@ object Migrations {
                     }
                 }
                 0
-            } catch (e: MigrationException) {
+            } catch (e: OctaviusException) {
                 System.err.println(e)
                 1
             }

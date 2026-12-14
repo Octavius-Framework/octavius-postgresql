@@ -58,7 +58,7 @@ internal object MigrationNames {
                             "version. Use 'R__' for one that has none."
                     )
                 }
-                ParsedName(MigrationVersion.parse(versionText, origin), description)
+                ParsedName(MigrationVersion.parse(versionText) { throw invalidMigration(origin, it) }, description)
             }
 
             'R' -> {

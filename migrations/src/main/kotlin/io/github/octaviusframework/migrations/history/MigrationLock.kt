@@ -1,10 +1,8 @@
 package io.github.octaviusframework.migrations.history
 
 import io.github.octaviusframework.driver.exception.ConcurrencyException
-import io.github.octaviusframework.driver.exception.ConcurrencyExceptionReason
+import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
-import io.github.octaviusframework.migrations.MigrationException
-import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.zip.CRC32
 import kotlin.time.Duration
@@ -20,12 +18,13 @@ private val logger = KotlinLogging.logger {}
  */
 internal class MigrationLock(schema: String, table: String, private val timeout: Duration) {
 
-    private val key = crc32("$schema.$table")
+    private val historyName = "$schema.$table"
+    private val key = crc32(historyName)
 
     /**
      * Takes the lock, runs [block], and gives the lock back however that went.
      *
-     * @throws MigrationException `LOCK_NOT_ACQUIRED` if the wait ran out - which means another migrator is
+     * @throws ConcurrencyException `LOCK_NOT_AVAILABLE` if the wait ran out - which means another migrator is
      * still going, or a session somewhere is holding the lock and not moving.
      */
     fun <T> withLock(session: OctaviusSessionOperations, block: () -> T): T {
@@ -47,15 +46,9 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
         try {
             // Simple query, rows discarded: pg_advisory_lock answers `void`, which is a row all the same.
             session.createNativeQuery("SELECT pg_advisory_lock($NAMESPACE, $key)").execute(ignoreRows = true)
-        } catch (e: ConcurrencyException) {
-            if (e.reason != ConcurrencyExceptionReason.LOCK_NOT_AVAILABLE) throw e
-            throw MigrationException(
-                MigrationExceptionReason.LOCK_NOT_ACQUIRED,
-                "Waited $timeout for the migration lock and did not get it. Another migrator is still " +
-                    "running, or a session is holding the lock without finishing - pg_locks, filtered to " +
-                    "locktype = 'advisory' and objid = $key, says which backend has it.",
-                cause = e
-            )
+        } catch (e: OctaviusException) {
+            e.path.add("migration lock of $historyName")
+            throw e
         } finally {
             // Before the block, so the migrations wait for their own locks as the session would.
             restoreTimeout(session, previousTimeout)

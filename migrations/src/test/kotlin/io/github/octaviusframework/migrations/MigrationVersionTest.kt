@@ -121,4 +121,12 @@ class MigrationVersionTest {
     fun `a part too large for Long is refused`() {
         assertThrows<MigrationException> { version("99999999999999999999") }
     }
+
+    @Test
+    fun `a configured version that is not one is the configuration's fault, and says which property`() {
+        val e = assertThrows<MigrationException> { MigratorConfig(target = "1.x") }
+
+        assertEquals(MigrationExceptionReason.CONFIGURATION, e.reason)
+        assertTrue(e.details!!.startsWith("target: "), "should name the property: ${e.details}")
+    }
 }

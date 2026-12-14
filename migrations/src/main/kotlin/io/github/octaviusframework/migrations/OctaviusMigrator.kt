@@ -11,6 +11,7 @@
  */
 package io.github.octaviusframework.migrations
 
+import io.github.octaviusframework.driver.exception.ConcurrencyException
 import io.github.octaviusframework.driver.jdbc.getOctaviusSession
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
@@ -75,13 +76,17 @@ class OctaviusMigrator private constructor(
      *
      * Refuses before touching anything where the migrations and the history disagree - see
      * [MigrationStatus] for what each disagreement is called and [MigrationException] for what is raised.
+     * What the server or the connection reports, in a migration or in the wait for the lock, is thrown as the
+     * driver's own exception.
      *
      * A run that applied anything ends with `reloadTypes()`, so a type the migrations created maps from the next
      * query on, whichever session runs it.
      *
      * @return What was applied, read back from the history table. Empty where the database was already up
      * to date.
-     * @throws MigrationException for anything that stops the run.
+     * @throws MigrationException where the run is refused, or a migration's own code threw.
+     * @throws ConcurrencyException where the wait for the migration lock ran out, or a migration lost to another
+     * transaction. The same run again may well go through.
      */
     fun migrate(): MigrationReport = withSession { session ->
         val startedAt = System.nanoTime()
@@ -154,7 +159,8 @@ class OctaviusMigrator private constructor(
      *
      * @return The same list as [info]. A [MigrationStatus.PENDING] migration is not refused, being what the next
      * run is for; a caller that must have none looks for them here.
-     * @throws MigrationException for anything [migrate] would stop on before applying a migration.
+     * @throws MigrationException for anything [migrate] would refuse.
+     * @throws ConcurrencyException where the wait for the migration lock ran out.
      */
     fun validate(): List<MigrationInfo> = withSession { session ->
         val discovered = MigrationDiscovery.discover(config)

@@ -153,10 +153,17 @@ versioned migration at all has nothing to measure the history against, so every 
 ## Two instances starting together
 
 The run holds a PostgreSQL advisory lock for its whole length, and **waits** for it rather than failing: the
-instance that lost the race starts a moment later. `lockTimeout` (thirty seconds by default) bounds the wait,
-and running out of it raises `LOCK_NOT_ACQUIRED`, which is the one failure here worth retrying on. It bounds that
-wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
+instance that lost the race starts a moment later. `lockTimeout` (thirty seconds by default) bounds the wait. It bounds
+that wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
 no limit unless the connection or the migration sets one.
+
+Running out of it is `ConcurrencyException(LOCK_NOT_AVAILABLE)`: the other run is a long one, or a session is holding the
+lock and not finishing. The exception prints the `SELECT pg_advisory_lock(…)` that waited, and the second number in it
+finds the holder:
+
+```sql
+SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = -1505473738 AND granted;
+```
 
 The lock key comes from the history table's name, so two applications keeping separate histories in one
 database do not wait for each other.

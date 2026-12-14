@@ -73,7 +73,28 @@
 
 ### Migrations
 
+#### Changed
+
+- **[BREAKING]** What the database or the connection reports during a run is thrown as the driver's own exception, where
+  it was the `cause` of a `MigrationException(MIGRATION_FAILED)`. The migration is on its `path`, as in
+  `PATH: migration 7 add tribute column (classpath:db/migration/V7__add_tribute_column.sql)`, with the statement and
+  its line after it for one that ran outside a transaction. So a migration that lost a deadlock or the wait for a table
+  is a `ConcurrencyException`, which the retry loop you have for queries already catches. A
+  `catch (e: MigrationException)` that meant every failed run becomes `catch (e: OctaviusException)`.
+
+- **[BREAKING]** `MigrationExceptionReason.LOCK_NOT_ACQUIRED` is gone. Running out of `lockTimeout` is
+  `ConcurrencyException(LOCK_NOT_AVAILABLE)`, with `migration lock of public.octavius_migration_history` on its `path`.
+
+- `MIGRATION_FAILED` is left for a migration written in Kotlin that throws something other than an `OctaviusException`,
+  and its `details` say what it threw.
+
 #### Fixed
+
+- A Kotlin migration whose constructor or static initialiser throws is `MIGRATION_FAILED`. It came as
+  `INVALID_MIGRATION`, which says no migration has run, with the ones before it already applied.
+
+- `MigrationException(CONFIGURATION)` says the migrator cannot run the way it was set up. It said there was nowhere
+  usable to look for migrations, also for a session already in a transaction and for a `target` that is not a version.
 
 - `MigrationException(HISTORY_INCOMPLETE)` says how to go on from a migration left half-applied: undo it and delete its
   row, or finish it and set the row's `state` to `SUCCESS`. It said to delete the row either way, and one finished by

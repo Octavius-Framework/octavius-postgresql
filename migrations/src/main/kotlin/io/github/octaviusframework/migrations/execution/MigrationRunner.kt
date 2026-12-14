@@ -1,5 +1,6 @@
 package io.github.octaviusframework.migrations.execution
 
+import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.parser.SqlScript
 import io.github.octaviusframework.driver.parser.SqlStatement
 import io.github.octaviusframework.driver.session.OctaviusSession
@@ -13,6 +14,7 @@ import io.github.octaviusframework.migrations.discovery.lineOf
 import io.github.octaviusframework.migrations.history.MigrationHistory
 import io.github.octaviusframework.migrations.history.MigrationState
 import io.github.oshai.kotlinlogging.KotlinLogging
+import java.lang.reflect.InvocationTargetException
 
 private val logger = KotlinLogging.logger {}
 
@@ -23,6 +25,8 @@ private val logger = KotlinLogging.logger {}
  * row **inside** the transaction that did the work, so a failure takes both. One without a transaction writes
  * the row first as [MigrationState.RUNNING] and closes it off afterwards, because a failure there really does
  * leave the database part-way.
+ *
+ * A failure leaves here as [failureOf] makes it.
  */
 internal class MigrationRunner(private val history: MigrationHistory) {
 
@@ -62,7 +66,7 @@ internal class MigrationRunner(private val history: MigrationHistory) {
             }
         } catch (e: Throwable) {
             closeOff(session, id, MigrationState.FAILED, elapsedMs(startedAt), reached + 1)
-            throw failedAt(migration, statements.getOrNull(reached), reached + 1, statements.size, e)
+            throw failureOf(migration, e, transactional = false, statement = describe(migration, statements, reached))
         }
 
         history.complete(session, id, MigrationState.SUCCESS, elapsedMs(startedAt))
@@ -84,7 +88,7 @@ internal class MigrationRunner(private val history: MigrationHistory) {
                 instance.migrate(session)
             } catch (e: Throwable) {
                 closeOff(session, id, MigrationState.FAILED, elapsedMs(startedAt), null)
-                throw failed(migration, e)
+                throw failureOf(migration, e, transactional = false)
             }
             history.complete(session, id, MigrationState.SUCCESS, elapsedMs(startedAt))
         }
@@ -94,13 +98,10 @@ internal class MigrationRunner(private val history: MigrationHistory) {
     private fun instantiate(migration: DiscoveredMigration.Code): OctaviusMigration =
         try {
             migration.migrationClass.getDeclaredConstructor().newInstance() as OctaviusMigration
+        } catch (e: InvocationTargetException) {
+            throw failureOf(migration, e.targetException)
         } catch (e: Throwable) {
-            throw MigrationException(
-                MigrationExceptionReason.INVALID_MIGRATION,
-                "${migration.className} could not be constructed. The scan saw a constructor taking no " +
-                    "arguments, so what failed is the constructor itself or a static initialiser.",
-                cause = e
-            )
+            throw failureOf(migration, e)
         }
 
     // ------------------------------------------------------------------ the two shapes
@@ -120,10 +121,8 @@ internal class MigrationRunner(private val history: MigrationHistory) {
                 body(this)
                 history.record(this, migration, MigrationState.SUCCESS, elapsedMs(startedAt), checksum)
             }
-        } catch (e: MigrationException) {
-            throw e
         } catch (e: Throwable) {
-            throw failed(migration, e)
+            throw failureOf(migration, e)
         }
     }
 
@@ -148,28 +147,36 @@ internal class MigrationRunner(private val history: MigrationHistory) {
         }
     }
 
-    private fun failed(migration: DiscoveredMigration, cause: Throwable) = MigrationException(
-        MigrationExceptionReason.MIGRATION_FAILED,
-        "${migration.label} (${migration.origin}) failed.",
-        cause = cause
-    )
-
-    private fun failedAt(
-        migration: DiscoveredMigration.Sql,
-        statement: SqlStatement?,
-        number: Int,
-        outOf: Int,
-        cause: Throwable
-    ): MigrationException {
-        val where = statement?.let { " Statement $number of $outOf, starting at line ${lineOf(migration.content, it.offset)}." }
-            ?: ""
-        return MigrationException(
+    /**
+     * What [migration] failing with [thrown] leaves the run as, with the migration on its path: an
+     * [OctaviusException] as itself, so a retry still matches its type, and anything else as the cause of a
+     * `MIGRATION_FAILED`.
+     *
+     * @param transactional Whether the failure took the migration's work with it; the path says where it did not.
+     * @param statement Which statement of the file it was, where they were sent one by one.
+     */
+    private fun failureOf(
+        migration: DiscoveredMigration,
+        thrown: Throwable,
+        transactional: Boolean = true,
+        statement: String? = null
+    ): OctaviusException {
+        val failure = thrown as? OctaviusException ?: MigrationException(
             MigrationExceptionReason.MIGRATION_FAILED,
-            "${migration.label} (${migration.origin}) failed and was not in a transaction, so the statements " +
-                "before this one are applied and stay applied.$where",
-            cause = cause
+            "It threw ${thrown::class.simpleName}: ${thrown.message}",
+            cause = thrown
         )
+        if (statement != null) failure.path.add(statement)
+        val outside = if (transactional) "" else ", outside a transaction"
+        failure.path.add("migration ${migration.label} (${migration.origin})$outside")
+        return failure
     }
+
+    /** `statement 2 of 5, line 11`, or `null` for a file with no statement in it. */
+    private fun describe(migration: DiscoveredMigration.Sql, statements: List<SqlStatement>, index: Int): String? =
+        statements.getOrNull(index)?.let {
+            "statement ${index + 1} of ${statements.size}, line ${lineOf(migration.content, it.offset)}"
+        }
 
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
 }

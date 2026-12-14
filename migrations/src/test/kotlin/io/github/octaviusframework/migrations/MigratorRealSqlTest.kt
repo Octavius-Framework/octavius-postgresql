@@ -1,5 +1,8 @@
 package io.github.octaviusframework.migrations
 
+import io.github.octaviusframework.driver.exception.StatementException
+import io.github.octaviusframework.driver.exception.TransactionStateException
+import io.github.octaviusframework.driver.exception.TransactionStateExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.migrations.execution.MigrationReport
@@ -71,9 +74,9 @@ class MigratorRealSqlTest {
         dir.resolve("V1__table.sql").writeText("CREATE TABLE $schema.castra (id int);")
         dir.resolve("V2__index.sql").writeText("CREATE INDEX CONCURRENTLY idx_castra ON $schema.castra (id);")
 
-        val e = assertThrows<MigrationException> { migrate(dir) }
+        val e = assertThrows<TransactionStateException> { migrate(dir) }
 
-        assertEquals(MigrationExceptionReason.MIGRATION_FAILED, e.reason)
+        assertEquals(TransactionStateExceptionReason.MISPLACED_STATEMENT, e.reason)
         assertFalse(indexExists("idx_castra"))
     }
 
@@ -219,7 +222,7 @@ class MigratorRealSqlTest {
         dir.resolve("V1__broken.sql").writeText("SELECT * FROM a_table_that_is_not_there;")
 
         MigrationTestDatabase.session().use { session ->
-            assertThrows<MigrationException> { OctaviusMigrator.onSession(session, config(dir)).migrate() }
+            assertThrows<StatementException> { OctaviusMigrator.onSession(session, config(dir)).migrate() }
 
             assertEquals(
                 TransactionState.IDLE, session.transactionState,

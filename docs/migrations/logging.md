@@ -53,8 +53,8 @@ Waiting for the migration lock (1445965678, -1505473738), up to 30s
   most often because its connection had gone. The next run is refused over it; see
   [A migration left half-applied](history-and-validation.md#a-migration-left-half-applied).
 
-A refusal is not logged. It is thrown, as [a `MigrationException`](exceptions.md), and if you swallow that, nothing says
-the run failed.
+What stops a run is not logged. It is thrown, as [an `OctaviusException`](exceptions.md), and if you swallow that,
+nothing says the run failed.
 
 ## A check on a schedule
 
@@ -93,5 +93,5 @@ SELECT pg_advisory_lock(1445965678, -1505473738)
 ## Next
 
 - [History and Validation](history-and-validation.md): the table these lines are about, and what stops a run
-- [When a Run Is Refused](exceptions.md): what the migrator throws instead of logging it
+- [When a Run Stops](exceptions.md): what the migrator throws instead of logging it
 - [The driver's Logging](../driver/logging.md): the statements, the timings, and the backend id under all of it

@@ -2,10 +2,7 @@ package io.github.octaviusframework.migrations
 
 import io.github.octaviusframework.driver.exception.OctaviusException
 
-/**
- * Why a migration run stopped, by kind of problem, for a log line or a metric to be keyed on. What is
- * actually wrong is in `details` and in the cause.
- */
+/** What has to be put right before a run can go on. What is actually wrong is in `details` and in the cause. */
 enum class MigrationExceptionReason {
     /**
      * One migration cannot be used: its name carries no version, its script opens a transaction of its own,
@@ -16,14 +13,11 @@ enum class MigrationExceptionReason {
     /** Two migrations claim the same identity - the same version, or the same script in two places. */
     DUPLICATE_MIGRATION,
 
-    /** The migrator was set up in a way it cannot work with: nowhere to look, or somewhere that is not there. */
-    CONFIGURATION,
-
     /**
-     * The wait for the migration lock ran out. Another migrator is still going, or a session is holding the
-     * lock and not finishing - this is the one reason here that a caller might sensibly retry on.
+     * The migrator was set up in a way it cannot work with: nowhere to look, a directory that is not there, a
+     * version that is not one, or a session already in a transaction.
      */
-    LOCK_NOT_ACQUIRED,
+    CONFIGURATION,
 
     /**
      * The migrations on disk and the ones in the history disagree: one has changed since it ran, a versioned
@@ -37,20 +31,18 @@ enum class MigrationExceptionReason {
      */
     HISTORY_INCOMPLETE,
 
-    /** A migration ran and failed. What the server or the migration's own code said is the cause. */
+    /** A migration's own code threw something other than an [OctaviusException]; what it threw is the cause. */
     MIGRATION_FAILED
 }
 
 /**
- * Exception thrown when a migration run cannot go on.
+ * A run the migrator refuses until something is put right, or a migration whose own code threw.
  *
- * It carries no `sqlState`: where the server said something - a lock wait that ran out, a statement of a
- * migration it refused - its exception is the cause. Where the migrator has no opinion - the history table
- * failing to be read, a connection dying mid-run - the driver's own exception comes through instead.
+ * What the server or the connection reports is never this: it is thrown as the driver's own exception, with the
+ * migration it happened in on its [path].
  *
- * @property reason What kind of problem this is, for a log line to be keyed on.
  * @property details What is actually wrong, naming the file, class or version it is wrong about.
- * @param cause The failure underneath, where this one is standing in front of another.
+ * @param cause What a migration or the class loader threw.
  */
 class MigrationException(
     val reason: MigrationExceptionReason,
@@ -75,13 +67,11 @@ private fun generateDeveloperMessage(reason: MigrationExceptionReason): String =
         MigrationExceptionReason.DUPLICATE_MIGRATION ->
             "Two migrations claim the same identity, and there is no way to tell which one ran."
         MigrationExceptionReason.CONFIGURATION ->
-            "The migrator has nowhere usable to look for migrations."
-        MigrationExceptionReason.LOCK_NOT_ACQUIRED ->
-            "Another migrator holds the lock on this database's migration history."
+            "The migrator cannot run the way it was set up. See the details for what has to change."
         MigrationExceptionReason.VALIDATION_FAILED ->
             "The migrations on disk do not line up with what this database has already run."
         MigrationExceptionReason.HISTORY_INCOMPLETE ->
             "A previous run stopped part-way through a migration and left the database between two states."
         MigrationExceptionReason.MIGRATION_FAILED ->
-            "A migration failed. See the cause for what the database or the migration itself said."
+            "A migration's own code threw. See the path for which one, and the cause for what it threw."
     }

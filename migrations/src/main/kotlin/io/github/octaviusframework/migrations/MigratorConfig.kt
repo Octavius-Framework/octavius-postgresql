@@ -65,15 +65,9 @@ data class MigratorConfig(
  *
  * @throws MigrationException `CONFIGURATION` where [text] is not a version.
  */
-private fun parseConfigured(text: String?, property: String): MigrationVersion? {
-    if (text == null) return null
-    return try {
-        MigrationVersion.parse(text)
-    } catch (e: MigrationException) {
-        throw MigrationException(
-            MigrationExceptionReason.CONFIGURATION,
-            "$property is \"$text\", which is not a version.",
-            cause = e
-        )
+private fun parseConfigured(text: String?, property: String): MigrationVersion? =
+    text?.let {
+        MigrationVersion.parse(it) { problem ->
+            throw MigrationException(MigrationExceptionReason.CONFIGURATION, "$property: $problem")
+        }
     }
-}
