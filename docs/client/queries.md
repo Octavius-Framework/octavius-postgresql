@@ -12,6 +12,16 @@ The builders here do the assembling. What goes in each clause is SQL, and it is 
 > [Executing Queries](../driver/queries.md) for the whole family, nullability, the strict variants and
 > streaming.
 
+Contents:
+- [Every Clause Is SQL](#every-clause-is-sql)
+- [Clauses That Disappear](#clauses-that-disappear)
+- [`QueryFragment`](#queryfragment)
+- [A Value, or an Expression](#a-value-or-an-expression)
+- [Upserts](#upserts)
+- [A Query Is a Value](#a-query-is-a-value)
+- [Raw SQL](#raw-sql)
+- [Per-Query Converters](#per-query-converters)
+
 ## Every Clause Is SQL
 
 ```kotlin

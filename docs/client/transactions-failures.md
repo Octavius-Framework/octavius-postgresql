@@ -10,8 +10,18 @@ A failure is thrown or handed back as a value. What binds them is that **a failu
 being a throw**, and a transaction that only rolls back on a throw carries on past one as though nothing had
 happened.
 
-> Savepoints, manual `begin`/`commit`, transaction state and the isolation levels themselves are the driver's
+> Savepoints, `commit()` and `rollback()` by hand, transaction state and the isolation levels are the driver's,
 > and are unchanged here. See [Transaction Management](../driver/transactions.md).
+
+Contents:
+- [Which Session Am I On](#which-session-am-i-on)
+- [Querying From Inside a Result](#querying-from-inside-a-result)
+- [Propagation](#propagation)
+- [Isolation, Read-Only, Timeouts and a Snapshot](#isolation-read-only-timeouts-and-a-snapshot)
+- [Thrown or Returned](#thrown-or-returned)
+- [Where the Boundary Goes](#where-the-boundary-goes)
+- [The Combination That Misleads](#the-combination-that-misleads)
+- [`SessionProvider`](#sessionprovider)
 
 ## Which Session Am I On
 

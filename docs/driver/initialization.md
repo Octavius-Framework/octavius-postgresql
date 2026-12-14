@@ -11,6 +11,17 @@ to filling it in: factory functions take it directly, `OctaviusDataSource` expos
 case-insensitively, and a key the driver does not know is
 [sent to the server as a startup parameter](#startup-parameters).
 
+Contents:
+* [Getting a session](#getting-a-session)
+* [Adding HikariCP Connection Pooling](#adding-hikaricp-connection-pooling)
+* [What survives a return to the pool](#what-survives-a-return-to-the-pool)
+* [Session health and lifecycle](#session-health-and-lifecycle)
+* [What happens when a session opens](#what-happens-when-a-session-opens)
+* [Several servers](#several-servers)
+* [Startup parameters](#startup-parameters)
+* [Notices from the server](#notices-from-the-server)
+* [Configuration reference](#configuration-reference)
+
 ## Getting a session
 
 | Entry point                               | Reach for it when                                                     |

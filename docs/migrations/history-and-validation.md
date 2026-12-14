@@ -8,6 +8,16 @@ down as it already stood; nobody rebuilt it to match an empty page.*
 The migrator keeps one table. What it holds is the answer to "has this run", and everything that stops a run is
 a disagreement between that table and the migrations on disk.
 
+Contents:
+- [The table](#the-table)
+- [Checksums](#checksums)
+- [What each migration's situation is called](#what-each-migrations-situation-is-called)
+- [When a migration fails](#when-a-migration-fails)
+- [Adopting a database that already exists](#adopting-a-database-that-already-exists)
+- [`target` and `outOfOrder`](#target-and-outoforder)
+- [An older release on a newer database](#an-older-release-on-a-newer-database)
+- [Two instances starting together](#two-instances-starting-together)
+
 ## The table
 
 `public.octavius_migration_history` by default; `MigratorConfig` takes `historySchema` and `historyTable`. The

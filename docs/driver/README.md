@@ -30,173 +30,20 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Large Objects](large-objects.md)                   | Creating, reading, seeking, resizing and deleting data beyond what `bytea` can hold                       |
 | [Performance](performance.md)                       | JMH benchmarks against `pgjdbc`, every figure reported with its confidence interval                       |
 
-## Quick Links
+## Where to look
 
-### Getting Started
-- [Add the Dependency](quickstart.md#1-add-the-dependency): Gradle coordinates for the driver and Hikari
-- [Establish a Connection](quickstart.md#2-establish-a-connection): First session, with and without a pool
-- [Execute a Query](quickstart.md#3-execute-a-query): Rows, objects, and a first transaction
-- [The Restored Republic](octavius-vs-jdbc.md#the-restored-republic-connection-pools): Why `java.sql.Connection` is implemented at all
-- [What Is Explicitly Unsupported](octavius-vs-jdbc.md#what-is-explicitly-unsupported): `PreparedStatement`, `ResultSet`, batching, LOBs, metadata
-- [What Answers Quietly Instead of Throwing](octavius-vs-jdbc.md#what-answers-quietly-instead-of-throwing): Calls a pool makes that must not fail
-- [Migration Map](octavius-vs-jdbc.md#migration-map): JDBC idiom on the left, Octavius on the right
-- [Nothing Is Prepared Server-Side](octavius-vs-jdbc.md#nothing-is-prepared-server-side): What re-parsing every statement costs, and what it saves you from
-
-### Initialization & Configuration
-- [Getting a Session](initialization.md#getting-a-session): Typed properties, `DriverManager`, `OctaviusDataSource`
-- [Adding HikariCP](initialization.md#adding-hikaricp-connection-pooling): Via URL, via `OctaviusDataSource`, via a configured instance
-- [What Survives a Return to the Pool](initialization.md#what-survives-a-return-to-the-pool): Session state a pooled connection carries forward
-- [What Happens When a Session Opens](initialization.md#what-happens-when-a-session-opens): Handshake, authentication, catalog load
-- [Authentication](initialization.md#authentication-is-scram-sha-256-or-a-password-or-token-inside-tls): What the driver answers, what it refuses, and why a server asks for it
-- [Channel Binding](initialization.md#channel-binding): Tying the login to the certificate on the wire, and when to demand it
-- [OAuth](initialization.md#oauth): `OAuthTokenProvider`, when it is asked, and what it takes to send a token
-- [Several Servers](initialization.md#several-servers): `target_session_attrs`, `load_balance_hosts`, and what moves the search on
-- [Startup Parameters](initialization.md#startup-parameters): Unrecognized keys sent to the server
-- [Notices from the Server](initialization.md#notices-from-the-server): `NoticeHandler`, `PgNotice`, and the thread it runs on
-- [Configuration Reference](initialization.md#configuration-reference): Every property for the connection, the network and SSL
-
-### Executing Queries
-- [Two Ways to Pass Parameters](queries.md#two-ways-to-pass-parameters): Positional `$1` and named `@name`
-- [Quoting a Name From Outside](queries.md#quoting-a-name-that-comes-from-outside): `quoteAsPgIdentifier()` for an identifier you have to interpolate
-- [Choosing a Fetch Method](queries.md#choosing-a-fetch-method): `fetchRows`, `fetchObjects<T>`, `fetchField<T>`
-- [Reading a `Row`](queries.md#reading-a-row): `get<T>()` by name or index
-- [Nullability and the Strict Variants](queries.md#nullability-and-the-strict-variants): When a missing row throws
-- [Streaming Large Results](queries.md#streaming-large-results): `forEach*` for results too large to hold
-- [Do Not Re-Enter the Session While Reading](queries.md#do-not-re-enter-the-session-while-rows-are-being-read): The one rule streaming imposes
-- [`execute()` Takes a Whole Script](queries.md#execute-takes-a-whole-script): Several statements, one round trip, all or nothing
-- [Functions and Procedures](queries.md#functions-and-procedures): `SELECT` and `CALL`, `OUT` parameters as columns, overloads
-- [Cancelling a Query in Flight](queries.md#cancelling-a-query-in-flight): Out-of-band cancellation requests
-- [Per-Query Converters](queries.md#per-query-converters): Overriding mapping for a single call
-
-### Transactions
-- [Auto-Commit, the Default](transactions.md#auto-commit-the-default): What happens without a transaction
-- [Block API](transactions.md#block-api): `required { }` and `nested { }`
-- [Manual Control](transactions.md#manual-control): `begin()`, `commit()`, `rollback()`
-- [Savepoints](transactions.md#savepoints): Partial rollback inside a transaction
-- [Transaction State](transactions.md#transaction-state): Inspecting where the session stands
-- [Terms for One Transaction](transactions.md#terms-for-one-transaction): Isolation, read-only, both timeouts and an exported snapshot, scoped to the block and sent in one round trip
-- [Isolation Levels and Read-Only Mode](transactions.md#isolation-levels-and-read-only-mode): The session-wide door, and what a pool does about it
-
-### Type System
-- [Where Types Come From](type-system.md#where-types-come-from): The catalog is read from your database, not hardcoded
-- [Keeping the Catalog Fresh](type-system.md#keeping-the-catalog-fresh-reloadtypes): `reloadTypes()` after DDL at runtime
-- [Scope: a Session Handle over Global State](type-system.md#scope-a-session-handle-over-global-state): Per-database, JVM-wide registry
-- [Basic Codecs](type-system.md#basic-codecs): The full PostgreSQL ↔ Kotlin table
-- [One Default per Kotlin Class](type-system.md#one-default-per-kotlin-class): What a parameter goes out as, and `withPgType`
-- [Dates, Numbers and Intervals](type-system.md#dates-numbers-and-intervals): Infinity, the limits of `numeric`, `PgInterval`
-- [Base Types the Driver Does Not Implement](type-system.md#base-types-the-driver-does-not-implement): Which ones, and the two ways on
-- [Registering Your Own Mappings](type-system.md#registering-your-own-mappings): Enums, composites, custom converters and codecs
-- [How a Converter Gets Chosen](type-system.md#how-a-converter-gets-chosen): Newest registration first, and how to replace a built-in
-
-### Arrays, Ranges and JSON
-- [Arrays](arrays-ranges-json.md#arrays): Nulls, multiple dimensions, empty collections, `PgArray`
-- [Ranges and Multiranges](arrays-ranges-json.md#ranges-and-multiranges): `Range<T>`, what PostgreSQL rewrites, and naming a type of your own
-- [JSON and JSONB](arrays-ranges-json.md#json-and-jsonb): `JsonElement`, your own DTOs, `json` against `jsonb`
-
-### Composites and Reflection
-- [Reading Needs a Class, Writing Needs a Type](composites-reflection.md#reading-needs-a-class-writing-needs-a-type): A row, a composite and a `ROW(...)` read into a class with nothing registered
-- [Rows onto Data Classes](composites-reflection.md#rows-onto-data-classes): Columns found by property name
-- [Composites onto Data Classes](composites-reflection.md#composites-onto-data-classes): `registerAutoComposite`, what it changes about reading, and a table's row with its children
-- [Writing a Whole Object as One Parameter](composites-reflection.md#writing-a-whole-object-as-one-parameter): An object in and out via `(@row).*` and `RETURNING *`, and what happens to its key
-- [What Reflection Reads](composites-reflection.md#what-reflection-reads-and-what-it-ignores): The primary constructor, and everything it ignores
-- [When a Value Is Missing](composites-reflection.md#when-a-value-is-missing): The whole matrix of absent, `NULL`, nullable and defaulted
-- [`PgRecord`: Anonymous `ROW(...)`](composites-reflection.md#pgrecord-anonymous-row): Keys and values in turn, as a map or a class, with no type in the database
-- [Reading Them All as Maps](composites-reflection.md#reading-them-all-as-maps): `compositesAsMaps()` for one query
-- [Writing the Converters by Hand](composites-reflection.md#writing-the-converters-by-hand): A pair in place of reflection
-- [`toDataMap`](composites-reflection.md#a-class-as-named-parameters-todatamap): An object's properties as named parameters, one by one
-
-### Bulk Writes
-- [Inserting](bulk-writes.md#inserting): `UNNEST` with one array per column
-- [Updating](bulk-writes.md#updating): `UPDATE ... FROM unnest(...)`
-- [Deleting, and the `IN` Clause](bulk-writes.md#deleting-and-the-in-clause): `= ANY($1)` instead of a generated `IN`
-- [Upserts](bulk-writes.md#upserts): `ON CONFLICT` over a bulk insert
-- [Reading Values Back](bulk-writes.md#reading-values-back-with-returning): `RETURNING` from a bulk statement
-- [Composites, Enums and Your Own Classes](bulk-writes.md#composites-enums-and-your-own-classes): Arrays of registered types
-- [Choosing a Batch Size](bulk-writes.md#choosing-a-batch-size): Where the curve flattens
-- [When to Reach for COPY Instead](bulk-writes.md#when-to-reach-for-copy-instead): The crossover point
-
-### Error Handling
-- [The Base Class](exceptions.md#the-base-class): `OctaviusException` and the context it carries
-- [From Wire to Exception](exceptions.md#from-wire-to-exception): Server errors, mapping errors, and errors that never left the JVM
-- [A `FATAL`: the Server Ending the Session](exceptions.md#a-fatal-the-server-ending-the-session): Why the reason survives the close, and where it still cannot
-- [Message Format and Logging](exceptions.md#message-format-and-logging): What a thrown exception prints
-- [Query Context](exceptions.md#query-context): The SQL and parameters your application sent
-- [SQLSTATE Routing](exceptions.md#sqlstate-routing): Which code becomes which class
-- [Exception Reference](exceptions.md#exception-reference): All eighteen types, one by one
-- [Catching at the Right Altitude](exceptions.md#catching-at-the-right-altitude): Including retrying concurrency failures
-- [Crossing into JDBC and Spring](exceptions.md#crossing-into-jdbc-and-spring): Which exception each entry point throws, and `SQLExceptionWrapper`
-
-### Logging
-- [You Supply the Backend](logging.md#you-supply-the-backend): SLF4J with nothing behind it discards every line
-- [Logger Names](logging.md#logger-names): Every name, and what each one carries
-- [What Each Level Says](logging.md#what-each-level-says): Split by how often a line appears, not by how grave it sounds
-- [Server Notices](logging.md#server-notices): Their own logger name, and a level taken from the server's severity
-- [The Driver Does Not Log What It Throws](logging.md#the-driver-does-not-log-what-it-throws): The failures it does log, because nothing else would
-- [What Never Reaches the Log](logging.md#what-never-reaches-the-log): Passwords, SCRAM proofs, OAuth tokens, parameter values
-- [Following One Connection](logging.md#following-one-connection): The backend process id, and joining to `pg_stat_activity`
-- [What Tracing Costs](logging.md#what-tracing-costs): When it is on, and when it is off
-- [Configuration Recipes](logging.md#configuration-recipes): Logback snippets for the usual questions
-
-### Spring Integration
-- [Setup](spring-integration.md#setup): The dependency, `application.yml`, and driver settings on the URL
-- [Auto-Configuration](spring-integration.md#auto-configuration): With Spring Boot, and without it
-- [Using `OctaviusTemplate`](spring-integration.md#using-octaviustemplate): The template API and connection lifetime
-- [Registering Types at Startup](spring-integration.md#registering-types-at-startup): Enums and composites in a Spring context
-- [Transaction Management](spring-integration.md#transaction-management): `@Transactional`, read-only, isolation, nesting
-- [Timeouts](spring-integration.md#timeouts): `@Transactional(timeout)` per statement or per transaction, and what each costs
-- [Exceptions](spring-integration.md#exceptions): The driver's own, from the template and the transaction manager alike
-- [What Else in Spring Works](spring-integration.md#what-else-in-spring-works): Actuator's health check among them, and what cannot
-
-### Concurrency
-- [One Session Runs One Statement at a Time](concurrency.md#one-session-runs-one-statement-at-a-time): What another thread waits for, and what is refused
-- [Running on Virtual Threads](concurrency.md#running-on-virtual-threads): No pinning, `OctaviusDispatchers`, and the pool as the limit
-- [What Is Shared Beyond the Connection](concurrency.md#what-is-shared-beyond-the-connection): The type catalog, and what a reload promises
-- [What Can Cross a Thread Boundary](concurrency.md#what-can-cross-a-thread-boundary): Values, rows, sessions, query objects
-
-### COPY Protocol
-- [COPY IN (Import)](copy.md#copy-in-import): From a stream, or writing chunks yourself
-- [COPY OUT (Export)](copy.md#copy-out-export): Into a stream, or reading chunks yourself
-- [Data Formats](copy.md#data-formats): Text, CSV and binary
-- [Cancelling](copy.md#cancelling): Aborting an operation in progress
-- [Transactions](copy.md#transactions): How COPY interacts with a surrounding transaction
-- [Error Handling](copy.md#error-handling): When a rejected row is reported, and a `COPY` run by the wrong call
-
-### Listen & Notify
-- [Subscribing and Emitting](listen-notify.md#subscribing-and-emitting): `listen()` and `pg_notify`
-- [When a Notification Is Actually Delivered](listen-notify.md#when-a-notification-is-actually-delivered): Commit boundaries
-- [Receiving Them](listen-notify.md#receiving-them): The `SharedFlow`, and what triggers a read
-- [Listener Loop](listen-notify.md#listener-loop): Reading an idle connection, and noticing when it dies
-- [Practical Rules](listen-notify.md#practical-rules): A dedicated connection, and what is never replayed
-
-### Logical Replication
-- [What the Server Needs](logical-replication.md#what-the-server-needs): `wal_level`, the `REPLICATION` attribute, a publication
-- [Streaming Committed Transactions](logical-replication.md#streaming-committed-transactions): `startPgOutput` on a connection of its own, and what comes
-- [Slots](logical-replication.md#slots): Made in SQL or by `newSlot`, persistent and temporary, and the WAL a forgotten one keeps
-- [Reading a Transaction](logical-replication.md#reading-a-transaction): One pass, inside its block
-- [Changes](logical-replication.md#changes): Inserts, updates, deletes, truncates, and what the old row holds
-- [Columns an Update Did Not Send](logical-replication.md#columns-an-update-did-not-send): `unchanged`, a property with nothing to read, and `REPLICA IDENTITY FULL`
-- [Logical Messages](logical-replication.md#logical-messages): `pg_logical_emit_message` as an outbox with no table
-- [Types and Converters](logical-replication.md#types-and-converters): The catalog a stream reads with, `typeSource`, and the stream's own converters
-- [Changing a Type While a Stream Runs](logical-replication.md#changing-a-type-while-a-stream-runs): New and dropped types, a composite's shape after `ALTER TYPE`, and two ways to change one
-- [Acknowledging](logical-replication.md#acknowledging): When a transaction is settled, and why delivery is at least once
-- [Processing Asynchronously](logical-replication.md#processing-asynchronously): `forEachTransactionAsync`, in commit order
-- [Closing, and Staying Connected](logical-replication.md#closing-and-staying-connected): `close()`, statuses, and quiet publications
-- [Starting from a Copy of the Table](logical-replication.md#starting-from-a-copy-of-the-table): A new slot's copy, then the stream from where it ends
-- [Other Output Plugins](logical-replication.md#other-output-plugins): `startLogical` and the bytes a plugin writes
-
-### Large Objects
-- [Creating and Writing](large-objects.md#creating-and-writing): `create()`, `open()`, and the transaction requirement
-- [Reading](large-objects.md#reading): Whole, or in chunks
-- [Moving Around and Resizing](large-objects.md#moving-around-and-resizing): `seek()`, `tell()`, `truncate()`
-- [Deleting](large-objects.md#deleting): `unlink()`
-
-### Performance
-- [What Is Measured](performance.md#what-is-measured): Benchmarks, modes, and the row shape each one fixes
-- [Reading](performance.md#reading): Rows, objects and arrays against `pgjdbc`, and what each allocates
-- [What Not Preparing Costs](performance.md#what-not-preparing-costs): A primary-key lookup with server-side prepare on and off
-- [Writing](performance.md#writing): Single statements, JDBC batching, and `UNNEST`
-- [Reflection or a Hand-Written Converter](performance.md#reflection-or-a-hand-written-converter): What reflective mapping costs
-- [Summary](performance.md#summary): The whole table in one place
+- Insert many rows at once: [`UNNEST`](bulk-writes.md#inserting), or [`COPY`](bulk-writes.md#when-to-reach-for-copy-instead)
+- Pass a list to an `IN`: [`= ANY($1)`](bulk-writes.md#deleting-and-the-in-clause)
+- Get a generated id back: [`RETURNING`](queries.md#statements-that-return-nothing)
+- Read a result too large for memory: [`forEach*`](queries.md#streaming-large-results)
+- Read a parent with its children in one query: [`ARRAY(SELECT …)`](composites-reflection.md#a-tables-row-with-its-children)
+- Map an enum, a class or a type of your own: [registering it](type-system.md#registering-your-own-mappings)
+- Store and read JSON: [`JsonElement`, or your own class](arrays-ranges-json.md#json-and-jsonb)
+- Set `search_path` or a timeout on every connection of a pool: [startup parameters](initialization.md#startup-parameters)
+- Stop a query that takes too long: [`cancelQuery()` and `statement_timeout`](queries.md#cancelling-a-query-in-flight)
+- Try again after a deadlock: [the retry loop](exceptions.md#retrying-concurrency-failures)
+- See every statement in the log: [`trace`](logging.md#trace-is-every-statement)
+- Come from JDBC: [what each habit turns into](octavius-vs-jdbc.md#migration-map)
 
 ## API Reference
 

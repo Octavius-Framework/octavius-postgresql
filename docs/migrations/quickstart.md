@@ -7,6 +7,19 @@ it had come back round, the camp was not yet set for the night.*
 > **Note:** `migrations` is a layer over the [driver](../driver/README.md). If you have not connected yet, start
 > with the driver's [Quickstart](../driver/quickstart.md). Everything below assumes a working `DataSource`.
 
+Contents:
+- [Add it](#add-it)
+- [Put a migration somewhere](#put-a-migration-somewhere)
+- [Run it at startup](#run-it-at-startup)
+- [Point it somewhere else](#point-it-somewhere-else)
+- [Ask before doing](#ask-before-doing)
+- [On a session you already hold](#on-a-session-you-already-hold)
+- [What the first run leaves behind](#what-the-first-run-leaves-behind)
+- [A migration that creates a type](#a-migration-that-creates-a-type)
+- [In a Spring application](#in-a-spring-application)
+- [From Gradle](#from-gradle)
+- [Configuration reference](#configuration-reference)
+
 ## Add it
 
 ```kotlin

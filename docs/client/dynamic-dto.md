@@ -7,6 +7,17 @@ what **this one** was, and it travelled with it.*
 One column holding whichever of several unrelated shapes a row happens to carry. A `COMPOSITE` fixes the shape
 at schema level; this fixes it per row, and the discriminator is stored in the data beside the payload.
 
+Contents:
+- [The Case a Composite Cannot Cover](#the-case-a-composite-cannot-cover)
+- [Where It Goes](#where-it-goes)
+- [Creating the Type](#creating-the-type)
+- [Registering a Class](#registering-a-class)
+- [Payload Keys](#payload-keys)
+- [Reading](#reading)
+- [Writing](#writing)
+- [What JSON Does Not Carry](#what-json-does-not-carry)
+- [A Different `Json` for One Query](#a-different-json-for-one-query)
+
 ## The Case a Composite Cannot Cover
 
 ```sql

@@ -21,6 +21,16 @@ In return, nothing is decided on the way. A step can use what an earlier one pro
 known from the start. The two also go together: a block reads and locks, and a plan
 [run inside it](#inside-a-block) writes.
 
+Contents:
+- [Writing a Graph](#writing-a-graph)
+- [Creating or Editing](#creating-or-editing)
+- [Returning a Fragment](#returning-a-fragment)
+- [Inside a Block](#inside-a-block)
+- [Using What a Step Produced](#using-what-a-step-produced)
+- [Checked Before It Runs](#checked-before-it-runs)
+- [Reading One That Went Wrong](#reading-one-that-went-wrong)
+- [Running One Twice](#running-one-twice)
+
 ## Writing a Graph
 
 ```kotlin
