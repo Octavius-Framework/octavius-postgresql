@@ -87,20 +87,11 @@ internal object ExceptionTranslator {
                 TransactionStateException(reason, state, serverErrorMessage)
             }
 
-            // Class 40 - Transaction Rollback
-            state.startsWith("40") -> {
-                val reason = when (state) {
-                    "40001" -> ConcurrencyExceptionReason.SERIALIZATION_FAILURE
-                    "40P01" -> ConcurrencyExceptionReason.DEADLOCK_DETECTED
-                    else -> ConcurrencyExceptionReason.UNKNOWN
-                }
-
-                if (state == "40002") {
-                    ConstraintViolationException(ConstraintViolationExceptionReason.UNKNOWN, state, serverErrorMessage)
-                } else {
-                    ConcurrencyException(reason, state, serverErrorMessage)
-                }
-            }
+            // Class 40 - Transaction Rollback, code by code: a ConcurrencyException is worth a retry, and 40003 is a
+            // statement that may have gone through, so what is left of the class stays uncategorized.
+            state == "40001" -> ConcurrencyException(ConcurrencyExceptionReason.SERIALIZATION_FAILURE, state, serverErrorMessage)
+            state == "40P01" -> ConcurrencyException(ConcurrencyExceptionReason.DEADLOCK_DETECTED, state, serverErrorMessage)
+            state == "40002" -> ConstraintViolationException(ConstraintViolationExceptionReason.UNKNOWN, state, serverErrorMessage)
 
             // Class 42 - Syntax Error or Access Rule Violation
             state.startsWith("42") -> {

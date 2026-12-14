@@ -51,4 +51,16 @@ class ConcurrencyExceptionTest : AbstractIntegrationTest() {
             }
         }
     }
+
+    @Test
+    fun `a statement that may have gone through is not handed to a retry loop`() {
+        openSession().use { session ->
+            val exception = assertFailsWith<UncategorizedDatabaseException> {
+                session.createNativeQuery(
+                    "DO 'BEGIN RAISE EXCEPTION ''The courier never returned'' USING ERRCODE = ''40003''; END'"
+                ).execute()
+            }
+            assertEquals("40003", exception.sqlState)
+        }
+    }
 }

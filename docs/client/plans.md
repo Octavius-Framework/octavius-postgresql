@@ -246,7 +246,7 @@ repeat(3) { attempt ->
     try {
         return db.executeTransactionPlan(plan)
     } catch (e: ConcurrencyException) {
-        if (e.reason == ConcurrencyExceptionReason.UNKNOWN || attempt == 2) throw e
+        if (attempt == 2) throw e
     }
 }
 ```

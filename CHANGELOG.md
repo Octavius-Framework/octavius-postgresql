@@ -45,6 +45,11 @@
   that has to precede its bytes takes `reserveLengthInt()` and `fillLengthInt()`, and a test of a codec reads what it
   wrote with `toByteArray()`.
 
+- **[BREAKING]** `ConcurrencyExceptionReason.UNKNOWN` is gone, so every `ConcurrencyException` is worth a retry and a
+  loop no longer has to look at the `reason`. What it stood for, `40000` and `40003`, is an
+  `UncategorizedDatabaseException`: the second means that nobody knows whether the statement went through. PostgreSQL
+  sends neither on its own; a `RAISE` with that `ERRCODE` or an extension can.
+
 - A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
   `dblink` could not reach is `could not establish connection`, without the host or the reason.
 

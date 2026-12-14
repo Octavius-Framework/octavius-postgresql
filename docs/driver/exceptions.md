@@ -173,7 +173,7 @@ filter it out of `parameters`: the others keep their positions.
 
 ## SQLSTATE routing
 
-`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`08P01`, `40002`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
+`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`08P01`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
 
 **Severity comes first.** A `FATAL` or `PANIC` in an open session never reaches the table: whatever its code, the server has [ended the session](#a-fatal-the-server-ending-the-session), so it is `SessionTerminatedException`, with the reason taken from the code where it names one and `UNKNOWN` where it does not. A `FATAL 57P01` is an administrator ending the session, not a server in trouble, and a `FATAL 40001`, a standby ending a session over a recovery conflict, is not a serialization failure to retry on a session that no longer exists. The table is for every `ERROR`. A `FATAL` at login is the server refusing the connection, and is [`InitializationException`](#4-initializationexception) whatever its code.
 
@@ -187,7 +187,7 @@ filter it out of `parameters`: the others keep their positions.
 | 6  | `23*`                            | `ConstraintViolationException`, reason per code                       |
 | 7  | `25*`, `3B*`                     | `TransactionStateException`, reason per code                          |
 | 8  | `40002`                          | `ConstraintViolationException(UNKNOWN)`                               |
-| 9  | `40*` (everything else)          | `ConcurrencyException`: `40001`, `40P01`, else `UNKNOWN`              |
+| 9  | `40001`, `40P01`                 | `ConcurrencyException`, reason per code                               |
 | 10 | `42501`                          | `PermissionDeniedException`                                           |
 | 11 | `42*` (everything else)          | `StatementException`, reason per code, see [3](#3-statementexception) |
 | 12 | `54*`                            | `StatementException(SYNTAX_ERROR)`                                    |
@@ -291,15 +291,14 @@ session goes on after it, and the [routing table](#sqlstate-routing) says what i
 
 ### 6. `ConcurrencyException`
 
-The one category routinely worth retrying, around the frame that opened the transaction; see [Retrying concurrency
-failures](#retrying-concurrency-failures).
+The one category routinely worth retrying, whatever the reason, around the frame that opened the transaction; see
+[Retrying concurrency failures](#retrying-concurrency-failures).
 
-| Reason (`ConcurrencyExceptionReason`) | SQLSTATE    | Note                                      |
-|:--------------------------------------|:------------|:------------------------------------------|
-| `LOCK_NOT_AVAILABLE`                  | `55P03`     | `NOWAIT`, or `lock_timeout`               |
-| `DEADLOCK_DETECTED`                   | `40P01`     |                                           |
-| `SERIALIZATION_FAILURE`               | `40001`     | Under `REPEATABLE READ` or `SERIALIZABLE` |
-| `UNKNOWN`                             | other `40*` | `40002` is a constraint violation         |
+| Reason (`ConcurrencyExceptionReason`) | SQLSTATE | Note                                      |
+|:--------------------------------------|:---------|:------------------------------------------|
+| `LOCK_NOT_AVAILABLE`                  | `55P03`  | `NOWAIT`, or `lock_timeout`               |
+| `DEADLOCK_DETECTED`                   | `40P01`  |                                           |
+| `SERIALIZATION_FAILURE`               | `40001`  | Under `REPEATABLE READ` or `SERIALIZABLE` |
 
 ### 7. `ExecutionAbortedException`
 
@@ -458,7 +457,6 @@ fun <T> withRetry(attempts: Int = 3, block: () -> T): T {
         try {
             return block()
         } catch (e: ConcurrencyException) {
-            if (e.reason == ConcurrencyExceptionReason.UNKNOWN) throw e
             Thread.sleep(50L shl it) // back off: 50ms, 100ms, ...
         }
     }
