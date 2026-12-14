@@ -680,6 +680,22 @@ class OctaviusMigratorTest {
         assertTrue(tableExists("first"), "the migration before it stays applied")
     }
 
+    @Test
+    fun `a code migration whose static initialiser throws is reported with what it threw`(@TempDir dir: Path) {
+        val e = assertThrows<MigrationException> {
+            migrate(
+                config(dir).copy(
+                    codePackages = listOf("io.github.octaviusframework.migrations.fixtures.brokeninit")
+                )
+            )
+        }
+
+        assertEquals(MigrationExceptionReason.MIGRATION_FAILED, e.reason)
+        assertTrue(e.path.single().contains("V42"), "should name the migration: ${e.path}")
+        assertEquals("the granary is empty", e.cause?.message, "the initialiser's own failure should be the cause")
+        assertTrue(e.details!!.contains("the granary is empty"), "should say what it threw: ${e.details}")
+    }
+
     // ---------------------------------------------------------------- the session it is given
 
     @Test

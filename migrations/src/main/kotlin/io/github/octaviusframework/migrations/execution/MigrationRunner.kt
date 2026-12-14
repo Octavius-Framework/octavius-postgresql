@@ -150,7 +150,7 @@ internal class MigrationRunner(private val history: MigrationHistory) {
     /**
      * What [migration] failing with [thrown] leaves the run as, with the migration on its path: an
      * [OctaviusException] as itself, so a retry still matches its type, and anything else as the cause of a
-     * `MIGRATION_FAILED`.
+     * `MIGRATION_FAILED`. Of a static initialiser that threw, it is what that threw.
      *
      * @param transactional Whether the failure took the migration's work with it; the path says where it did not.
      * @param statement Which statement of the file it was, where they were sent one by one.
@@ -161,10 +161,12 @@ internal class MigrationRunner(private val history: MigrationHistory) {
         transactional: Boolean = true,
         statement: String? = null
     ): OctaviusException {
-        val failure = thrown as? OctaviusException ?: MigrationException(
+        // The JVM's wrapper has no message of its own.
+        val reason = if (thrown is ExceptionInInitializerError) thrown.cause ?: thrown else thrown
+        val failure = reason as? OctaviusException ?: MigrationException(
             MigrationExceptionReason.MIGRATION_FAILED,
-            "It threw ${thrown::class.simpleName}: ${thrown.message}",
-            cause = thrown
+            "It threw ${reason::class.simpleName}: ${reason.message}",
+            cause = reason
         )
         if (statement != null) failure.path.add(statement)
         val outside = if (transactional) "" else ", outside a transaction"
