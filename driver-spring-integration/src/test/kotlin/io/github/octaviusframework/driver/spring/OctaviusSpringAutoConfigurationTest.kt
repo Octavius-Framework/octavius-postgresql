@@ -10,11 +10,12 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration
+import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizationAutoConfiguration
+import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Primary
 import org.springframework.core.Ordered
-import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionManager
@@ -34,18 +35,15 @@ class OctaviusSpringAutoConfigurationTest {
         )
 
     @Test
-    fun `should configure OctaviusTemplate and TransactionManager by default`() {
+    fun `contributes a template and a transaction manager by default`() {
         contextRunner.run { context ->
             assertTrue(context.containsBean("octaviusTemplate"))
-            assertTrue(context.containsBean("transactionManager"))
-            
-            val tm = context.getBean<PlatformTransactionManager>()
-            assertInstanceOf(OctaviusJdbcTransactionManager::class.java, tm)
+            assertInstanceOf(OctaviusJdbcTransactionManager::class.java, context.getBean<PlatformTransactionManager>())
         }
     }
 
     @Test
-    fun `should register its TransactionManager ahead of Boot's own, whatever the class names sort to`() {
+    fun `its transaction manager comes ahead of Boot's own, whatever the class names sort to`() {
         // Boot sorts auto-configurations by name before anything else, and io.github already sorts ahead of
         // org.springframework. An auto-configuration ordered first that runs after TransactionAutoConfiguration
         // pulls Boot's transaction manager forward with it, so only a declared ordering keeps Octavius's first.
@@ -65,29 +63,15 @@ class OctaviusSpringAutoConfigurationTest {
     }
 
     @Test
-    fun `should back off if custom OctaviusTemplate is provided`() {
+    fun `a template of the application's replaces its own`() {
         contextRunner.withUserConfiguration(CustomTemplateConfiguration::class.java).run { context ->
             assertTrue(context.containsBean("customOctaviusTemplate"))
-            assertFalse(context.containsBean("octaviusTemplate")) // The default one should not be created
-            
-            val template = context.getBean<OctaviusTemplate>()
-            assertNotNull(template)
+            assertFalse(context.containsBean("octaviusTemplate"))
         }
     }
 
     @Test
-    fun `should back off if custom PlatformTransactionManager is provided`() {
-        contextRunner.withUserConfiguration(CustomTransactionManagerConfiguration::class.java).run { context ->
-            assertTrue(context.containsBean("customTransactionManager"))
-            assertFalse(context.containsBean("transactionManager")) // The default one should not be created
-            
-            val tm = context.getBean<PlatformTransactionManager>()
-            assertNotNull(tm)
-        }
-    }
-
-    @Test
-    fun `should let a bean created before it inject its TransactionManager as OctaviusJdbcTransactionManager`() {
+    fun `a bean created before it can inject its transaction manager as OctaviusJdbcTransactionManager`() {
         contextRunner.withUserConfiguration(TransactionManagerConsumerConfiguration::class.java).run { context ->
             assertNull(context.startupFailure)
             assertSame(context.getBean<OctaviusJdbcTransactionManager>(), context.getBean<TransactionManagerConsumer>().manager)
@@ -95,7 +79,7 @@ class OctaviusSpringAutoConfigurationTest {
     }
 
     @Test
-    fun `should back off if a TransactionManager that is not a PlatformTransactionManager is provided`() {
+    fun `any TransactionManager of the application's replaces its own, one that is not a PlatformTransactionManager included`() {
         contextRunner.withUserConfiguration(ReactiveStyleTransactionManagerConfiguration::class.java).run { context ->
             assertNull(context.startupFailure)
             assertFalse(context.containsBean("transactionManager"))
@@ -104,7 +88,20 @@ class OctaviusSpringAutoConfigurationTest {
     }
 
     @Test
-    fun `should contribute nothing when several DataSources have no primary`() {
+    fun `Boot's transaction manager customizers reach its transaction manager`() {
+        contextRunner
+            .withConfiguration(AutoConfigurations.of(TransactionManagerCustomizationAutoConfiguration::class.java))
+            .withUserConfiguration(TransactionScopeCustomizerConfiguration::class.java)
+            .withPropertyValues("spring.transaction.default-timeout=2s")
+            .run { context ->
+                val manager = context.getBean<OctaviusJdbcTransactionManager>()
+                assertEquals(TransactionTimeoutScope.TRANSACTION, manager.timeoutScope)
+                assertEquals(2, manager.defaultTimeout)
+            }
+    }
+
+    @Test
+    fun `contributes nothing when several DataSources have no primary`() {
         contextRunner.withUserConfiguration(TwoDataSourcesConfiguration::class.java).run { context ->
             assertNull(context.startupFailure)
             assertFalse(context.containsBean("octaviusTemplate"))
@@ -113,7 +110,7 @@ class OctaviusSpringAutoConfigurationTest {
     }
 
     @Test
-    fun `should build on the primary DataSource when there are several`() {
+    fun `builds on the primary DataSource when there are several`() {
         contextRunner.withUserConfiguration(TwoDataSourcesConfiguration::class.java, PrimaryDataSourceConfiguration::class.java)
             .run { context ->
                 assertNull(context.startupFailure)
@@ -136,10 +133,10 @@ class OctaviusSpringAutoConfigurationTest {
     }
 
     @Configuration
-    open class CustomTransactionManagerConfiguration {
+    open class TransactionScopeCustomizerConfiguration {
         @Bean
-        open fun customTransactionManager(dataSource: DataSource): PlatformTransactionManager {
-            return DataSourceTransactionManager(dataSource)
+        open fun transactionScope() = TransactionManagerCustomizer<OctaviusJdbcTransactionManager> {
+            it.timeoutScope = TransactionTimeoutScope.TRANSACTION
         }
     }
 

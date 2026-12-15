@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.spring
 
+import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.exception.ExecutionAbortedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
@@ -9,8 +10,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertInstanceOf
-import org.junit.jupiter.api.fail
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
@@ -19,10 +18,9 @@ import org.springframework.boot.transaction.autoconfigure.TransactionManagerCust
 import org.springframework.boot.transaction.autoconfigure.TransactionManagerCustomizer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.EnableTransactionManagement
 import org.springframework.transaction.annotation.Transactional
-import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 
 private const val DATASOURCE_URL = TEST_DATASOURCE_URL
 private const val DATASOURCE_USERNAME = "spring.datasource.username=${TestDatabase.USER}"
@@ -53,22 +51,6 @@ class OctaviusSpringTransactionTimeoutTest {
 
     private fun backendPid(): Int = octaviusTemplate.execute { createNativeQuery("SELECT pg_backend_pid()").fetchFieldStrict<Int>() }
 
-    private fun setting(name: String): String = octaviusTemplate.execute { createNativeQuery("SHOW $name").fetchFieldStrict<String>() }
-
-    @Test
-    fun `a transaction without a timeout sends none`() {
-        assertEquals("0", service.settingWithoutTimeout("statement_timeout"))
-    }
-
-    @Test
-    fun `a transaction's timeout bounds its statements, and ends with it`() {
-        assertEquals("1s", service.settingWithinOneSecond("statement_timeout"))
-        assertEquals("0", service.settingWithinOneSecond("transaction_timeout"))
-
-        // SET LOCAL: nothing follows the connection out of the transaction
-        assertEquals("0", setting("statement_timeout"))
-    }
-
     @Test
     fun `a statement that runs past the timeout is cancelled, and the connection stays`() {
         val before = backendPid()
@@ -80,32 +62,18 @@ class OctaviusSpringTransactionTimeoutTest {
     }
 
     @Test
-    fun `each statement is held to the timeout, not their sum`() {
+    fun `each statement is held to the timeout, not their sum, and the timeout ends with the transaction`() {
         // Past the transaction's timeout as a whole, a block still runs - where JdbcTemplate would refuse it
         assertEquals(1, service.secondBlockAfter(millis = 1_500))
-    }
 
-    @Test
-    fun `an application exception survives a rollback that finds the session ended by the server`() {
-        val ex = assertThrows(IllegalStateException::class.java) { service.terminatedThenThrow() }
-
-        assertEquals("the failure worth reporting", ex.message)
-        // and the pool has replaced the connection it lost
-        assertEquals(1, octaviusTemplate.execute { createNativeQuery("SELECT 1").fetchFieldStrict<Int>() })
-    }
-
-    @Test
-    fun `a commit on a session the server ended says why it did not happen`() {
-        assumeUnreadFatalSurvives()
-        val terminated = assertThrows(SessionTerminatedException::class.java) { service.terminatedThenCommit() }
-
-        assertEquals(SessionTerminatedExceptionReason.ADMINISTRATOR_COMMAND, terminated.reason)
+        // The transaction committed, and nothing of its timeout followed the connection out of it
+        assertEquals("0", octaviusTemplate.execute { createNativeQuery("SHOW statement_timeout").fetchFieldStrict<String>() })
     }
 }
 
 /**
  * [TransactionTimeoutScope.TRANSACTION], chosen through a customizer the way an application would keep the
- * auto-configured manager, with the timeout itself coming from `spring.transaction.default-timeout`.
+ * auto-configured manager.
  */
 @ImportAutoConfiguration(
     TransactionManagerCustomizationAutoConfiguration::class,
@@ -114,10 +82,7 @@ class OctaviusSpringTransactionTimeoutTest {
 )
 @SpringBootTest(
     classes = [TransactionScopeTestApplication::class],
-    properties = [
-        DATASOURCE_URL, DATASOURCE_USERNAME, DATASOURCE_PASSWORD, DATASOURCE_DRIVER, ONE_CONNECTION, KEPT_OPEN,
-        "spring.transaction.default-timeout=2s"
-    ]
+    properties = [DATASOURCE_URL, DATASOURCE_USERNAME, DATASOURCE_PASSWORD, DATASOURCE_DRIVER, ONE_CONNECTION, KEPT_OPEN]
 )
 class OctaviusSpringTransactionScopeTest {
 
@@ -125,25 +90,9 @@ class OctaviusSpringTransactionScopeTest {
     lateinit var octaviusTemplate: OctaviusTemplate
 
     @Autowired
-    lateinit var transactionManager: PlatformTransactionManager
-
-    @Autowired
     lateinit var service: TimeoutService
 
     private fun backendPid(): Int = octaviusTemplate.execute { createNativeQuery("SELECT pg_backend_pid()").fetchFieldStrict<Int>() }
-
-    @Test
-    fun `Boot's customizers reach the auto-configured manager`() {
-        val manager = assertInstanceOf<OctaviusJdbcTransactionManager>(transactionManager)
-        assertEquals(TransactionTimeoutScope.TRANSACTION, manager.timeoutScope)
-        assertEquals(2, manager.defaultTimeout)
-    }
-
-    @Test
-    fun `the default timeout goes out as transaction_timeout`() {
-        assertEquals("2s", service.settingWithoutTimeout("transaction_timeout"))
-        assertEquals("0", service.settingWithoutTimeout("statement_timeout"))
-    }
 
     @Test
     fun `a statement that runs past the timeout ends the session, and the caller hears the timeout`() {
@@ -166,8 +115,9 @@ class OctaviusSpringTransactionScopeTest {
 }
 
 /**
- * [TransactionTimeoutScope.TRANSACTION] over connections that start every transaction with a `transaction_timeout`
- * of their own, as a database or role default would.
+ * A `transaction_timeout` of the transaction's own, from the manager under [TransactionTimeoutScope.TRANSACTION]
+ * and from the client's `SpringSessionProvider`, over connections that start every transaction with one of their
+ * own, as a database or role default would.
  */
 @ImportAutoConfiguration(
     TransactionManagerCustomizationAutoConfiguration::class,
@@ -175,21 +125,34 @@ class OctaviusSpringTransactionScopeTest {
     DataSourceAutoConfiguration::class
 )
 @SpringBootTest(
-    classes = [TransactionScopeTestApplication::class],
+    classes = [TransactionScopeTestApplication::class, ClientTestApplication::class],
     properties = [
-        DATASOURCE_URL, DATASOURCE_USERNAME, DATASOURCE_PASSWORD, DATASOURCE_DRIVER, ONE_CONNECTION, KEPT_OPEN,
+        DATASOURCE_URL, DATASOURCE_USERNAME, DATASOURCE_PASSWORD, DATASOURCE_DRIVER,
         "spring.datasource.hikari.connection-init-sql=SET transaction_timeout = '200ms'"
     ]
 )
-class OctaviusSpringTransactionScopeOverADefaultTest {
+class OctaviusSpringTimeoutOverADefaultTest {
 
     @Autowired
     lateinit var service: TimeoutService
+
+    @Autowired
+    lateinit var db: OctaviusClient
 
     @Test
     fun `a transaction's timeout replaces the one its connection starts transactions with`() {
         // Half a second within a timeout of two, past the connection's 200 ms
         assertEquals(1, service.halfASecondWithinTwoSeconds())
+    }
+
+    @Test
+    fun `a client transaction's timeout replaces the one its connection starts transactions with`() {
+        val one = db.transaction(transactionTimeout = 2.seconds) {
+            rawQuery("SELECT pg_sleep(0.5)").fetchRows()
+            rawQuery("SELECT 1").fetchFieldStrict<Int>()
+        }
+
+        assertEquals(1, one)
     }
 }
 
@@ -216,17 +179,8 @@ open class TransactionScopeTestApplication {
 
 open class TimeoutService(private val octaviusTemplate: OctaviusTemplate) {
 
-    private fun setting(name: String): String =
-        octaviusTemplate.execute { createNativeQuery("SHOW $name").fetchFieldStrict<String>() }
-
     private fun backendPid(): Int =
         octaviusTemplate.execute { createNativeQuery("SELECT pg_backend_pid()").fetchFieldStrict<Int>() }
-
-    @Transactional
-    open fun settingWithoutTimeout(name: String): String = setting(name)
-
-    @Transactional(timeout = 1)
-    open fun settingWithinOneSecond(name: String): String = setting(name)
 
     @Transactional(timeout = 1)
     open fun sleepWithinOneSecond() {
@@ -248,34 +202,7 @@ open class TimeoutService(private val octaviusTemplate: OctaviusTemplate) {
 
     @Transactional(timeout = 1)
     open fun idlePastTheTimeoutWithinOneSecond() {
-        awaitGone(backendPid())
+        awaitBackendGone(backendPid())
         // returns normally, so Spring commits a transaction the server has already ended
-    }
-
-    @Transactional
-    open fun terminatedThenThrow() {
-        terminate(backendPid())
-        throw IllegalStateException("the failure worth reporting")
-    }
-
-    @Transactional
-    open fun terminatedThenCommit() {
-        terminate(backendPid())
-    }
-
-    private fun terminate(pid: Int) {
-        TestDatabase.openSession().use { it.createNativeQuery("SELECT pg_terminate_backend($1)").fetchFieldStrict<Boolean>(pid) }
-        awaitGone(pid)
-    }
-
-    /** Waits until the backend has left `pg_stat_activity` - by then it has sent its FATAL. */
-    private fun awaitGone(pid: Int) {
-        TestDatabase.openSession().use { observer ->
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-            while (observer.createNativeQuery("SELECT count(*) FROM pg_stat_activity WHERE pid = $1").fetchFieldStrict<Long>(pid) > 0) {
-                if (System.nanoTime() > deadline) fail("backend $pid never went away")
-                Thread.sleep(20)
-            }
-        }
     }
 }

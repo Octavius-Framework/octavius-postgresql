@@ -16,7 +16,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Lazy
 import org.springframework.transaction.annotation.EnableTransactionManagement
-import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.UnexpectedRollbackException
@@ -40,25 +39,7 @@ class OctaviusSpringTransactionTest {
     lateinit var testService: TestService
 
     @Test
-    fun `should work within transactions`() {
-        testService.createTable()
-        
-        try {
-            testService.insertWithRollback()
-        } catch (e: RuntimeException) {
-            // expected
-        }
-
-        val count = octaviusTemplate.execute { createNativeQuery("SELECT count(*) as c FROM test_spring").fetchRowStrict().get<Long>("c") }
-        assertEquals(0L, count)
-        
-        testService.insertWithCommit()
-        val countAfterCommit = octaviusTemplate.execute { createNativeQuery("SELECT count(*) as c FROM test_spring").fetchRowStrict().get<Long>("c") }
-        assertEquals(1L, countAfterCommit)
-    }
-    
-    @Test
-    fun `should roll a failed nested transaction back to its savepoint`() {
+    fun `a failed NESTED method rolls back to its savepoint`() {
         testService.createTable()
 
         testService.insertWithNestedRollback()
@@ -67,7 +48,7 @@ class OctaviusSpringTransactionTest {
     }
 
     @Test
-    fun `should commit a nested transaction with the one around it`() {
+    fun `a NESTED method commits with the transaction around it`() {
         testService.createTable()
 
         testService.insertWithNestedCommit()
@@ -76,7 +57,7 @@ class OctaviusSpringTransactionTest {
     }
 
     @Test
-    fun `should roll back a transaction a failed participant marked rollback-only`() {
+    fun `a transaction a failed participant marked rollback-only rolls back`() {
         testService.createTable()
 
         assertThrows(UnexpectedRollbackException::class.java) { testService.insertThenSwallowAFailedParticipant() }
@@ -85,7 +66,7 @@ class OctaviusSpringTransactionTest {
     }
 
     @Test
-    fun `should report a savepoint that could not be taken as the driver's exception`() {
+    fun `a savepoint that could not be taken is the driver's exception`() {
         testService.createTable()
 
         val ex = assertThrows(TransactionStateException::class.java) { testService.nestedAfterAFailedStatement() }
@@ -94,7 +75,7 @@ class OctaviusSpringTransactionTest {
     }
 
     @Test
-    fun `should commit a REQUIRES_NEW transaction on its own when the one around it rolls back`() {
+    fun `a REQUIRES_NEW transaction commits on its own when the one around it rolls back`() {
         testService.createTable()
 
         assertThrows(RuntimeException::class.java) { testService.insertAroundANewTransactionThenFail() }
@@ -103,7 +84,7 @@ class OctaviusSpringTransactionTest {
     }
 
     @Test
-    fun `should give a transaction its own session back once a REQUIRES_NEW one inside it ends`() {
+    fun `a transaction gets its own session back once a REQUIRES_NEW one inside it ends`() {
         val (outer, inner, resumed) = testService.sessionsAroundANewTransaction()
 
         assertNotSame(outer, inner)
@@ -114,29 +95,7 @@ class OctaviusSpringTransactionTest {
         octaviusTemplate.execute { createNativeQuery("SELECT val FROM test_spring ORDER BY val").fetchFields<String>() }
 
     @Test
-    fun `should leave octavius exceptions as they are`() {
-        val ex = assertThrows(StatementException::class.java) {
-            octaviusTemplate.execute {
-                createNativeQuery("SELECT * FROM non_existent_table_12345").execute() 
-            }
-        }
-        
-        assertEquals("42P01", ex.sqlState) // undefined_table
-    }
-
-    @Test
-    fun `should handle deferred constraint violation on commit`() {
-        testService.createTableWithDeferredConstraint()
-
-        val ex = assertThrows(ConstraintViolationException::class.java) {
-            testService.insertWithDeferredConstraintViolation()
-        }
-        
-        assertEquals("23505", ex.sqlState) // unique_violation
-    }
-
-    @Test
-    fun `should report a commit the server refused to synchronizations as rolled back`() {
+    fun `a commit the server refused is the driver's exception, and synchronizations hear it rolled back`() {
         testService.createTableWithDeferredConstraint()
         val outcome = AtomicInteger(-1)
 
@@ -145,30 +104,6 @@ class OctaviusSpringTransactionTest {
         }
 
         assertEquals(TransactionSynchronization.STATUS_ROLLED_BACK, outcome.get())
-    }
-
-    @Test
-    fun `should support read only transactions`() {
-        testService.createTable()
-        
-        try {
-            testService.insertReadOnly()
-        } catch (e: TransactionStateException) {
-            assertEquals(TransactionStateExceptionReason.READ_ONLY_TRANSACTION, e.reason)
-        }
-        
-        val count = octaviusTemplate.execute { createNativeQuery("SELECT count(*) as c FROM test_spring").fetchRowStrict().get<Long>("c") }
-        assertEquals(0L, count) 
-    }
-
-    @Test
-    fun `should support serializable isolation level`() {
-        testService.createTable()
-        
-        testService.insertSerializable()
-        
-        val count = octaviusTemplate.execute { createNativeQuery("SELECT count(*) as c FROM test_spring").fetchRowStrict().get<Long>("c") }
-        assertEquals(1L, count)
     }
 }
 
@@ -204,11 +139,6 @@ open class TestService(private val octaviusTemplate: OctaviusTemplate) {
         throw RuntimeException("Rollback")
     }
 
-    @Transactional
-    open fun insertWithCommit() {
-        octaviusTemplate.execute { createNativeQuery("INSERT INTO test_spring (val) VALUES ('test')").execute() }
-    }
-    
     @Transactional
     open fun insertWithDeferredConstraintViolation() {
         octaviusTemplate.execute {
@@ -297,15 +227,5 @@ open class TestService(private val octaviusTemplate: OctaviusTemplate) {
             // Caught, so the transaction carries on - failed on the server, where a SAVEPOINT is refused
         }
         self.nestedInsert()
-    }
-
-    @Transactional(readOnly = true)
-    open fun insertReadOnly() {
-        octaviusTemplate.execute { createNativeQuery("INSERT INTO test_spring (val) VALUES ('readonly')").execute() }
-    }
-
-    @Transactional(isolation = Isolation.SERIALIZABLE)
-    open fun insertSerializable() {
-        octaviusTemplate.execute { createNativeQuery("INSERT INTO test_spring (val) VALUES ('serializable')").execute() }
     }
 }

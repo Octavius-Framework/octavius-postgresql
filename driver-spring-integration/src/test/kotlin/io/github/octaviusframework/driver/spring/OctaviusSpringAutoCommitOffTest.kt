@@ -78,13 +78,6 @@ class OctaviusSpringAutoCommitOffTest {
         service.insertInTransaction(2)
         assertEquals(1L, committedRows())
     }
-
-    @Test
-    fun `a write inside a transaction commits as it would anyway`() {
-        service.insertInTransaction(1)
-
-        assertEquals(1L, committedRows())
-    }
 }
 
 @Configuration

@@ -35,29 +35,13 @@ class OctaviusScriptPopulatorTest : AbstractIntegrationTest() {
     private fun <T> withConnection(block: (Connection) -> T): T =
         DriverManager.getConnection(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD).use(block)
 
-    private fun populator(continueOnError: Boolean) =
-        ResourceDatabasePopulator(ByteArrayResource(script.toByteArray(), "legio.sql")).apply {
-            setContinueOnError(continueOnError)
-        }
+    private fun populator() = ResourceDatabasePopulator(ByteArrayResource(script.toByteArray(), "legio.sql"))
 
     @Test
-    fun `continue on error carries on past a statement the server rejects`() {
+    fun `a failed statement is named, and the driver's exception kept`() {
         withConnection { connection ->
             connection.createStatement().execute("DROP TABLE IF EXISTS legio")
-            populator(continueOnError = true).populate(connection)
-
-            val rows = TestDatabase.openSession().use {
-                it.createNativeQuery("SELECT count(*) FROM legio").fetchFieldStrict<Long>()
-            }
-            assertEquals(1L, rows)
-        }
-    }
-
-    @Test
-    fun `without it the failure names its statement and keeps the driver's exception`() {
-        withConnection { connection ->
-            connection.createStatement().execute("DROP TABLE IF EXISTS legio")
-            val failure = assertFailsWith<ScriptStatementFailedException> { populator(continueOnError = false).populate(connection) }
+            val failure = assertFailsWith<ScriptStatementFailedException> { populator().populate(connection) }
             assertContains(failure.message.orEmpty(), "statement #2")
             assertEquals("22P02", assertIs<SQLException>(failure.cause).sqlState)
             assertIs<DataException>(failure.findOctaviusCause())

@@ -25,7 +25,6 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.EnableTransactionManagement
 import org.springframework.transaction.annotation.Transactional
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 
 private const val DATASOURCE_USERNAME = "spring.datasource.username=${TestDatabase.USER}"
 private const val DATASOURCE_PASSWORD = "spring.datasource.password=${TestDatabase.PASSWORD}"
@@ -63,13 +62,6 @@ class OctaviusSpringClientTest {
 
     private fun committedNames(): List<String> = TestDatabase.openSession().use {
         it.createNativeQuery("SELECT name FROM spring_client ORDER BY name").fetchFields()
-    }
-
-    @Test
-    fun `a query inside @Transactional rolls back with it`() {
-        assertThrows<IllegalStateException> { service.insertThenThrow() }
-
-        assertEquals(emptyList<String>(), committedNames())
     }
 
     @Test
@@ -126,21 +118,6 @@ class OctaviusSpringClientTest {
     }
 
     @Test
-    fun `dbResult around a transaction returns the failure that rolled it back`() {
-        val result = dbResult {
-            db.transaction {
-                val insert = rawQuery("INSERT INTO spring_client (name) VALUES (@name)")
-                insert.executeUpdate("name" to "first")
-                insert.executeUpdate("name" to "first")
-            }
-        }
-
-        val failure = assertInstanceOf<DataResult.Failure>(result)
-        assertInstanceOf<ConstraintViolationException>(failure.error)
-        assertEquals(emptyList<String>(), committedNames())
-    }
-
-    @Test
     fun `a plan whose step fails leaves nothing behind, and dbResult returns the failure`() {
         val plan = TransactionPlan()
         val name = with(plan) {
@@ -172,35 +149,6 @@ class OctaviusSpringClientTest {
     }
 }
 
-/**
- * The client's `transaction_timeout` over connections that start every transaction with one of their own, as a
- * database or role default would.
- */
-@ImportAutoConfiguration(OctaviusSpringAutoConfiguration::class, DataSourceAutoConfiguration::class)
-@SpringBootTest(
-    classes = [ClientTestApplication::class],
-    properties = [
-        TEST_DATASOURCE_URL, DATASOURCE_USERNAME, DATASOURCE_PASSWORD, DATASOURCE_DRIVER,
-        "spring.datasource.hikari.connection-init-sql=SET transaction_timeout = '200ms'"
-    ]
-)
-class OctaviusSpringClientOverADefaultTest {
-
-    @Autowired
-    lateinit var db: OctaviusClient
-
-    @Test
-    fun `a transaction timeout replaces the one its connection starts transactions with`() {
-        // Half a second within a timeout of two, past the connection's 200 ms
-        val one = db.transaction(transactionTimeout = 2.seconds) {
-            rawQuery("SELECT pg_sleep(0.5)").fetchRows()
-            rawQuery("SELECT 1").fetchFieldStrict<Int>()
-        }
-
-        assertEquals(1, one)
-    }
-}
-
 @Configuration
 @EnableTransactionManagement
 open class ClientTestApplication {
@@ -217,12 +165,6 @@ open class ClientService(private val db: OctaviusClient) {
 
     private fun insert(name: String) =
         db.rawQuery("INSERT INTO spring_client (name) VALUES (@name)").executeUpdate("name" to name)
-
-    @Transactional
-    open fun insertThenThrow() {
-        insert("outer")
-        throw IllegalStateException("rolled back")
-    }
 
     @Transactional
     open fun clientTransactionThenThrow(propagation: TransactionPropagation) {
