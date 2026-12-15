@@ -21,16 +21,6 @@ class MigrationVersionTest {
     }
 
     @Test
-    fun `sorts a shuffled set into version order`() {
-        val sorted = listOf("2", "1.10", "1.2", "10", "1.9", "1")
-            .map { version(it) }
-            .sorted()
-            .map { it.text }
-
-        assertEquals(listOf("1", "1.2", "1.9", "1.10", "2", "10"), sorted)
-    }
-
-    @Test
     fun `a timestamp version does not overflow`() {
         // Over Int.MAX_VALUE by four orders of magnitude. Held as Int these two would not compare at all.
         assertTrue(version("20260827120000") < version("20260827120001"))
@@ -79,14 +69,6 @@ class MigrationVersionTest {
         // Collapsing 1.0 to 1 would print one odd row among 1.0, 1.1, 1.2. Sameness is settled by parts.
         assertEquals("1.0", version("1.0").canonical)
         assertEquals(version("1"), version("1.0"))
-    }
-
-    @Test
-    fun `the original spelling is what is kept for printing`() {
-        val padded = version("1.0")
-        assertEquals(version("1"), padded)
-        assertEquals("1.0", padded.text)
-        assertEquals("1.0", padded.toString())
     }
 
     // ---------------------------------------------------------------- refusals

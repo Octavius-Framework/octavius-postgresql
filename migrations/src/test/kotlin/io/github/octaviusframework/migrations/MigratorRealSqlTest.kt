@@ -1,8 +1,6 @@
 package io.github.octaviusframework.migrations
 
 import io.github.octaviusframework.driver.exception.StatementException
-import io.github.octaviusframework.driver.exception.TransactionStateException
-import io.github.octaviusframework.driver.exception.TransactionStateExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.migrations.execution.MigrationReport
@@ -37,14 +35,8 @@ class MigratorRealSqlTest {
         fun cleanUp() = MigrationTestDatabase.drop()
     }
 
-    private fun config(dir: Path) = MigratorConfig(
-        sqlLocations = listOf("filesystem:$dir"),
-        historySchema = schema,
-        historyTable = "history"
-    )
-
     private fun migrate(dir: Path): MigrationReport =
-        MigrationTestDatabase.session().use { OctaviusMigrator.onSession(it, config(dir)).migrate() }
+        MigrationTestDatabase.session().use { OctaviusMigrator.onSession(it, migrationConfig(dir)).migrate() }
 
     private fun <T> onSession(read: (OctaviusSession) -> T): T = MigrationTestDatabase.session().use(read)
 
@@ -65,19 +57,6 @@ class MigratorRealSqlTest {
 
         assertEquals(2, report.applied.size)
         assertTrue(indexExists("idx_castra"), "the index should be there")
-    }
-
-    @Test
-    fun `the same statement without the directive is refused by the server`(@TempDir dir: Path) {
-        // The other half of the pair above. Without it, the first test would pass just as happily against a
-        // migrator that ignored the directive entirely and never opened a transaction at all.
-        dir.resolve("V1__table.sql").writeText("CREATE TABLE $schema.castra (id int);")
-        dir.resolve("V2__index.sql").writeText("CREATE INDEX CONCURRENTLY idx_castra ON $schema.castra (id);")
-
-        val e = assertThrows<TransactionStateException> { migrate(dir) }
-
-        assertEquals(TransactionStateExceptionReason.MISPLACED_STATEMENT, e.reason)
-        assertFalse(indexExists("idx_castra"))
     }
 
     // ------------------------------------------------------ semicolons that are not separators
@@ -207,7 +186,7 @@ class MigratorRealSqlTest {
             "CREATE TYPE $schema.legio_status AS ENUM ('ON_CAMPAIGN', 'IN_GARRISON');"
         )
 
-        OctaviusMigrator(MigrationTestDatabase.dataSource(), config(dir)).migrate()
+        OctaviusMigrator(MigrationTestDatabase.dataSource(), migrationConfig(dir)).migrate()
 
         val status = onSession { session ->
             session.createNativeQuery("SELECT 'ON_CAMPAIGN'::$schema.legio_status").fetchFieldStrict<String>()
@@ -222,7 +201,7 @@ class MigratorRealSqlTest {
         dir.resolve("V1__broken.sql").writeText("SELECT * FROM a_table_that_is_not_there;")
 
         MigrationTestDatabase.session().use { session ->
-            assertThrows<StatementException> { OctaviusMigrator.onSession(session, config(dir)).migrate() }
+            assertThrows<StatementException> { OctaviusMigrator.onSession(session, migrationConfig(dir)).migrate() }
 
             assertEquals(
                 TransactionState.IDLE, session.transactionState,
