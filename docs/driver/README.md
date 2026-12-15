@@ -14,6 +14,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Quickstart](quickstart.md)                         | Dependency, connection, first query: from an empty project to a returned row                              |
 | [Octavius vs Legacy JDBC](octavius-vs-jdbc.md)      | Which JDBC surface is kept and why, what is unsupported, what answers quietly, migration map              |
 | [Session Initialization](initialization.md)         | Entry points, `OctaviusProperties`, HikariCP pooling, startup parameters, notices, property reference     |
+| [Authentication and TLS](authentication-and-tls.md) | What the driver answers when the server asks for a password or a token, TLS modes, channel binding, OAuth |
 | [Executing Queries](queries.md)                     | Parameters, the `fetch*` family, streaming, functions and procedures, cancellation, per-query converters  |
 | [Transaction Management](transactions.md)           | Block API, manual control, savepoints, transaction state, isolation levels and read-only mode             |
 | [Type System & Mapping](type-system.md)             | What each type reads as, what a parameter goes out as, registering enums, classes, converters and codecs  |

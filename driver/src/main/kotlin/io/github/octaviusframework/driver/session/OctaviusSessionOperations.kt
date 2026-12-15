@@ -64,7 +64,7 @@ interface OctaviusSessionOperations {
     /** Whether the session is read-only, on the same terms as [transactionIsolationLevel]. */
     var readOnly: Boolean
 
-    /** The network timeout, in milliseconds. */
+    /** The network timeout, in milliseconds; it starts at the `socketTimeout` the connection was opened with. */
     var networkTimeout: Int
 
     /** Whether the connection answers within [timeout] seconds. A closed or aborted session answers `false`. */
