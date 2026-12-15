@@ -297,16 +297,16 @@ connection can tell.
 as well. They exist but do not work: they bind parameters through `PreparedStatement` and read rows through `ResultSet`,
 and Octavius implements neither; see [Octavius vs Legacy JDBC](octavius-vs-jdbc.md).
 
-| Feature                                                    | Works | Notes                                                                                        |
-|:-----------------------------------------------------------|:------|:---------------------------------------------------------------------------------------------|
-| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                          |
-| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).           |
-| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()`. Leave `connection-test-query` unset: `SELECT 1` throws. |
-| `spring.sql.init` (`schema.sql` and `data.sql`)            | Yes   | Those scripts run through a plain `Statement`, which Octavius implements.                    |
-| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()`, so `DOWN` whenever `connection-test-query` is set.                 |
-| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                    |
-| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                           |
-| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                       |
+| Feature                                                    | Works | Notes                                                                                                           |
+|:-----------------------------------------------------------|:------|:----------------------------------------------------------------------------------------------------------------|
+| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                                             |
+| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).                              |
+| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()` while `connection-test-query` is unset.                                     |
+| `spring.sql.init` (`schema.sql` and `data.sql`)            | Yes   | Through a plain `Statement`, which drops the rows of a `SELECT` in a script.                                    |
+| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()`, and `DOWN` with `connection-test-query` set: Boot runs that through `executeQuery()`. |
+| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                                       |
+| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                                              |
+| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                                          |
 
 Something from the `No` rows fails with the raw `InvalidOperationException(FEATURE_NOT_SUPPORTED)` that
 `prepareStatement` throws, not with a Spring exception: it is not a `SQLException`, so `JdbcTemplate` has nothing to

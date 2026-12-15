@@ -45,9 +45,18 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a statement that returns rows is refused in an OctaviusSQLException`() {
+    fun `execute drops the rows of a statement that returns them`() {
         withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().execute("SELECT 1") }
+            val statement = connection.createStatement()
+            assertEquals(false, statement.execute("SELECT 1"))
+            assertEquals(null, statement.resultSet)
+        }
+    }
+
+    @Test
+    fun `executeUpdate refuses a statement that returns rows in an OctaviusSQLException`() {
+        withConnection { connection ->
+            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().executeUpdate("SELECT 1") }
             val cause = assertIs<InvalidOperationException>(failure.wrappedException)
             assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, cause.reason)
         }

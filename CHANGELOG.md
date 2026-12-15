@@ -66,6 +66,11 @@
 - A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took
   the last, so `SELECT s.*, p.*` gave one `id` in a class and another in a map.
 
+- `execute()` on the JDBC connection's `Statement` accepts a statement that returns rows and drops them, where it failed
+  with `UNEXPECTED_RESULT`. It returns `false` for it, where JDBC expects `true`, since there is no `ResultSet` to read.
+  A `SELECT setval(...)` in a `spring.sql.init` or `@Sql` script runs through, and so does HikariCP's
+  `connectionTestQuery = "SELECT 1"`. `executeUpdate()` still refuses such a statement.
+
 ### Client
 
 #### Changed

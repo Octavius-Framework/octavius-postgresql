@@ -101,4 +101,23 @@ class HikariInitializationTest {
         }
         ds.close()
     }
+
+    @Test
+    fun `a connectionTestQuery and a connectionInitSql that return rows let the pool start`() {
+        val config = HikariConfig()
+        config.jdbcUrl = TestDatabase.URL
+        config.username = TestDatabase.USER
+        config.password = TestDatabase.PASSWORD
+        config.connectionTestQuery = "SELECT 1"
+        config.connectionInitSql = "SELECT set_config('application_name', 'curia-init', false)"
+
+        HikariDataSource(config).use { ds ->
+            val reported = ds.connection.use { conn ->
+                conn.getOctaviusSession(ownsConnection = false).use { session ->
+                    session.createNativeQuery("SELECT current_setting('application_name')").fetchFieldStrict<String>()
+                }
+            }
+            assertEquals("curia-init", reported)
+        }
+    }
 }

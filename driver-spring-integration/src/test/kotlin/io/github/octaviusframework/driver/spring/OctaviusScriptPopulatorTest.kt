@@ -64,6 +64,21 @@ class OctaviusScriptPopulatorTest : AbstractIntegrationTest() {
         }
     }
 
+    @Test
+    fun `a script with a SELECT among its statements runs through`() {
+        val seeding = """
+            CREATE TABLE turma (id serial PRIMARY KEY, numerus int);
+            SELECT setval('turma_id_seq', 100);
+            INSERT INTO turma (numerus) VALUES (10);
+        """.trimIndent()
+        withConnection { connection ->
+            ResourceDatabasePopulator(ByteArrayResource(seeding.toByteArray(), "turma.sql")).populate(connection)
+        }
+
+        val id = TestDatabase.openSession().use { it.createNativeQuery("SELECT id FROM turma").fetchFieldStrict<Int>() }
+        assertEquals(101, id)
+    }
+
     /** Runs [sql] the way `@Sql` runs a script in a `@Transactional` test: on the connection `DataSourceUtils` finds. */
     private fun runScript(sql: String, dataSource: DataSource) =
         ResourceDatabasePopulator(ByteArrayResource(sql.toByteArray())).execute(dataSource)

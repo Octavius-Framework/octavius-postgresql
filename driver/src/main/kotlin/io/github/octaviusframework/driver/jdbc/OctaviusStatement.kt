@@ -8,8 +8,9 @@ import java.sql.SQLWarning
 import java.sql.Statement
 
 /**
- * The `Statement` a pool runs `connectionInitSql` through, and Spring its `spring.sql.init` scripts: `execute`
- * and `executeUpdate`, failing in an [OctaviusSQLException]. What it does not implement raises the driver's exception.
+ * The `Statement` a pool runs `connectionInitSql` through, and Spring its `spring.sql.init` and `@Sql` scripts: `execute`
+ * and `executeUpdate`, failing in an [OctaviusSQLException]. `execute` drops the rows of a statement that returns them,
+ * and `executeUpdate` refuses it. What it does not implement raises the driver's exception.
  */
 internal class OctaviusStatement(private val connection: OctaviusConnection) : Statement {
     
@@ -28,8 +29,8 @@ internal class OctaviusStatement(private val connection: OctaviusConnection) : S
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
             details = "SQL string passed to execute() cannot be null"
         )
-        connection.queryExecutor.execute(sql)
-        return@throwingSqlException false // Return true only if the first result is a ResultSet
+        connection.queryExecutor.execute(sql, ignoreRows = true)
+        return@throwingSqlException false // The rows are dropped, so there is no ResultSet to report
     }
 
     override fun executeUpdate(sql: String?): Int = throwingSqlException {

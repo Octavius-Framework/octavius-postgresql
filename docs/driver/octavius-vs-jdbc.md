@@ -20,9 +20,9 @@ The answer is connection pooling. Production JVM applications lean on mature poo
 - Network timeout handling
 - A plain `java.sql.Statement`, narrowed to `execute()` and `executeUpdate()`, with no `ResultSet` and no batching. It exists so a pool can run its `connectionInitSql`, and it is what carries Spring Boot's `spring.sql.init` scripts.
 
-That `Statement` comes with a hard edge worth knowing before you configure a pool: **neither `execute()` nor `executeUpdate()` accepts a statement that returns rows.** A `RowDescription` arriving on either path is an `InvalidOperationException(UNEXPECTED_RESULT)`, because with no `ResultSet` to hand back there is nowhere for those rows to go. So the reflex `connectionTestQuery = "SELECT 1"` does not merely fail to help. HikariCP runs it on the first connection it opens, and the pool never starts: `PoolInitializationException`, with `InvalidOperationException(UNEXPECTED_RESULT)` underneath.
+Its `execute()` runs a statement that returns rows and drops them, so a script with a `SELECT setval(...)` among its statements runs through. It returns `false` even then, where JDBC expects `true`, because `getResultSet()` has nothing to give afterwards. `executeUpdate()` refuses such a statement with [a `SQLException`](exceptions.md#the-sqlexception-of-a-raw-connection) whose `findOctaviusCause()` is `InvalidOperationException(UNEXPECTED_RESULT)`.
 
-Leave the test query unset. HikariCP then validates through `isValid()`, which Octavius implements properly: it round-trips a protocol `Sync`, which runs no statement, and only ever tightens the connection's existing network timeout for the duration of the check. A pool that insists on a query string needs one that returns nothing: `SET`-style, not `SELECT`-style.
+Leave the pool's test query unset all the same. HikariCP then validates through `isValid()`, which Octavius implements properly: it round-trips a protocol `Sync`, which runs no statement, and only ever tightens the connection's existing network timeout for the duration of the check. A test query costs a statement on every check, and Spring Boot's Actuator runs it through `executeQuery()`, which Octavius does not implement.
 
 Once the connection has cleared the gate, though, you stop reaching for JDBC. Instead, pull the native `OctaviusSession` straight out of the `DataSource`:
 ```kotlin
