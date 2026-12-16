@@ -16,7 +16,7 @@ Contents:
 - [Reading](#reading)
 - [Writing](#writing)
 - [What JSON Does Not Carry](#what-json-does-not-carry)
-- [A Different `Json` for One Query](#a-different-json-for-one-query)
+- [Another `Json`](#another-json)
 
 ## The Case a Composite Cannot Cover
 
@@ -163,10 +163,9 @@ db.dynamicTypes.register(kClass, "land_grant")        // for a scanner that foun
 The class has to be `@Serializable`. The name is stated rather than derived from the class, because it is stored in
 every row and a rename must not orphan them; stated at the call, it wins over `@DynamicallyMappable`.
 
-Registration is **global to the database**, so it belongs at startup. Every client on the database reads the same names,
-and a class is read and written with the `Json` of the client that registered it, whichever client a query runs through.
-Registering one class under two names, or two classes under one name, is refused. Registering the same class under the
-same name again changes nothing, not even its `Json`.
+Registration is **global to the database**, so it belongs at startup, and every client on the database reads the same
+names. Registering one class under two names, or two classes under one name, is refused. Registering the same class
+under the same name again changes nothing.
 
 ## Payload Keys
 
@@ -192,8 +191,8 @@ A `bytea`, an `interval` and a range are the exceptions. `to_jsonb` writes them 
 [`ROW(...)`](../driver/composites-reflection.md#pgrecord-anonymous-row), whose fields keep their types.
 
 A `@SerialName` is converted like the property's own name, so `@PgName` is the way to give a key as it is. These are
-the keys of `octaviusSnakeCaseJson`, the client's default; a payload keyed by the Kotlin names, as a stock `Json`
-writes it, reads under `octaviusJson`, given to the client or [to one query](#a-different-json-for-one-query).
+the keys of `octaviusSnakeCaseJson`, the default; a payload keyed by the Kotlin names, as a stock `Json` writes it,
+reads under `octaviusJson`, given to [`useJson`](#another-json) or [to one query](#for-one-query).
 
 ## Reading
 
@@ -276,7 +275,7 @@ data class LandGrant(
 ```
 
 Without `@Contextual` a property keeps the default serializer. The serializers for `BigDecimal`, `LocalDate`,
-`LocalDateTime`, `Instant` and `LocalTime` come from `octaviusSerializersModule`, which the client's `dynamicJson`
+`LocalDateTime`, `Instant` and `LocalTime` come from `octaviusSerializersModule`, which `octaviusSnakeCaseJson`
 carries, and cover every row of the table but the enum: they write PostgreSQL's spelling, a year outside `0001`..`9999`
 included, and read either spelling back, so a payload built in SQL still decodes. The enum's labels are the ones it was
 **registered** under, read off the driver's registry, so `typeManager.registerEnum` and a scan by `@PgEnumType` both
@@ -286,8 +285,8 @@ default, and one registered between two queries applies to the second.
 `BigDecimal` is `io.github.octaviusframework.type.BigDecimal` from `pg-model`, on the JVM a `typealias` for
 `java.math.BigDecimal`; see [`BigDecimal` in a Shared Class](../driver/type-system.md#bigdecimal-in-a-shared-class).
 
-A `Json` you build yourself (for an HTTP layer, or for a frontend reading the same classes) needs both modules,
-since they are the client's default and not a global:
+A `Json` you build yourself (for an HTTP layer, or for a frontend reading the same classes) needs both modules added,
+since nothing adds them to a `Json` built elsewhere:
 
 ```kotlin
 val json = Json {
@@ -317,12 +316,25 @@ object MagistratureSerializer : EnumWithCaseConventionSerializer<Magistrature>(
 `@Serializable(with = …)` binds tighter than a contextual module, so the backend uses this one too and both ends
 agree.
 
-## A Different `Json` for One Query
+## Another `Json`
 
-The client's `Json` is `octaviusSnakeCaseJson`: strict, so a payload carrying a field the class does not declare is an
-error rather than something dropped. A query reading payloads that were written some other way hands over a `Json` of
-its own. A frontend posting its documents through `octaviusJson` keys them by the Kotlin names, and a `jsonb` column
-that keeps them as they came holds those keys:
+Every payload on the database goes through one `Json`, `octaviusSnakeCaseJson` until something else is set: strict, so
+a payload carrying a field the class does not declare is an error rather than something dropped. `useJson` sets
+another for the whole database, every client on it and every class, registered before or after; the last call wins.
+Payloads that still carry a property since removed from the class read under:
+
+```kotlin
+db.dynamicTypes.useJson(Json(octaviusSnakeCaseJson) { ignoreUnknownKeys = true })
+```
+
+Where a class has a `@Contextual` property, build it on `octaviusSnakeCaseJson`, or on `octaviusJson` for keys that
+are the Kotlin names: both carry `octaviusSerializersModule`.
+
+### For One Query
+
+A query reading payloads that were written some other way hands over a `Json` of its own. A frontend posting its
+documents through `octaviusJson` keys them by the Kotlin names, and a `jsonb` column that keeps them as they came holds
+those keys:
 
 ```kotlin
 // stipend_requests.body: each request as the frontend posted it
@@ -331,14 +343,9 @@ val requests = db.rawQuery("SELECT dynamic_dto('stipend', body) FROM stipend_req
     .fetchFields<Stipend>()
 ```
 
-Payloads that still carry a property since removed from the class read the same way, under
-`Json(octaviusSnakeCaseJson) { ignoreUnknownKeys = true }`.
-
 `parameterConverter(json)` is the write-side mirror, registered with `registerParameterConverter`. Query registries sit
 ahead of the session's and are discarded with the query; see [Per-Query Converters](queries.md#per-query-converters). A
-`Json` given to `resultConverter` or `parameterConverter` replaces, for that query, the `dynamicJson` of the client
-that registered the class. Where the class has a `@Contextual` property, build it on `octaviusJson` or
-`octaviusSnakeCaseJson`, which carry `octaviusSerializersModule`.
+`Json` given to either replaces, for that query, the one `useJson` set.
 
 ## Next
 

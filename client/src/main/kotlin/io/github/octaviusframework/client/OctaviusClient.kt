@@ -29,8 +29,6 @@ import io.github.octaviusframework.client.transaction.validatePlan
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 import io.github.octaviusframework.driver.session.TransactionIsolationLevel
-import io.github.octaviusframework.serializer.octaviusSnakeCaseJson
-import kotlinx.serialization.json.Json
 import javax.sql.DataSource
 import kotlin.time.Duration
 
@@ -57,8 +55,7 @@ import kotlin.time.Duration
 class OctaviusClient internal constructor(
     private val provider: SessionProvider,
     // What close() releases, or null where the client owns nothing.
-    private val onClose: (() -> Unit)? = null,
-    dynamicJson: Json = octaviusSnakeCaseJson
+    private val onClose: (() -> Unit)? = null
 ) : AutoCloseable {
 
     /**
@@ -68,7 +65,7 @@ class OctaviusClient internal constructor(
     fun <T> execute(block: OctaviusSessionOperations.() -> T): T = provider.execute(block)
 
     /** The `dynamic_dto` types this client knows. Nothing reaches the database until a type is registered. */
-    val dynamicTypes: DynamicTypes = DynamicTypes(this, dynamicJson)
+    val dynamicTypes: DynamicTypes = DynamicTypes(this)
 
     /** SQL written by hand, with `@name` parameters. Every terminal call runs it, so calling two runs it twice. */
     fun rawQuery(sql: String): RawQuery = RawQuery(provider, sql)
@@ -190,12 +187,10 @@ class OctaviusClient internal constructor(
          * will open one.
          *
          * @param ownsDataSource Whether [close] closes [dataSource] too.
-         * @param dynamicJson How `dynamic_dto` payloads are read and written, as [DynamicTypes.json].
          */
         fun fromDataSource(
             dataSource: DataSource,
-            ownsDataSource: Boolean = false,
-            dynamicJson: Json = octaviusSnakeCaseJson
+            ownsDataSource: Boolean = false
         ): OctaviusClient {
             val provider = DefaultSessionProvider(dataSource)
             return OctaviusClient(
@@ -203,8 +198,7 @@ class OctaviusClient internal constructor(
                 onClose = {
                     provider.close()
                     if (ownsDataSource) (dataSource as? AutoCloseable)?.close()
-                },
-                dynamicJson = dynamicJson
+                }
             )
         }
 
@@ -213,16 +207,13 @@ class OctaviusClient internal constructor(
          * that pins every query to one connection.
          *
          * @param ownsProvider Whether [close] closes [provider] too.
-         * @param dynamicJson As on [fromDataSource].
          */
         fun fromSessionProvider(
             provider: SessionProvider,
-            ownsProvider: Boolean = true,
-            dynamicJson: Json = octaviusSnakeCaseJson
+            ownsProvider: Boolean = true
         ): OctaviusClient = OctaviusClient(
             provider,
-            onClose = if (ownsProvider) ({ provider.close() }) else null,
-            dynamicJson = dynamicJson
+            onClose = if (ownsProvider) ({ provider.close() }) else null
         )
     }
 }

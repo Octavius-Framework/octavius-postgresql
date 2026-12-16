@@ -38,9 +38,9 @@ import kotlin.time.Instant
  * )
  * ```
  *
- * The client's own `dynamicJson` already carries it, so a payload written through Octavius needs nothing
- * added. This is for the [Json] built elsewhere - the frontend that reads the same class, or an HTTP layer
- * that has one of its own:
+ * The `Json` a `dynamic_dto` payload goes through by default, `octaviusSnakeCaseJson`, already carries it, so a
+ * payload written through Octavius needs nothing added. This is for the [Json] built elsewhere - the frontend that
+ * reads the same class, or an HTTP layer that has one of its own:
  *
  * ```kotlin
  * val json = Json {
@@ -75,8 +75,9 @@ val octaviusJson: Json = Json {
 
 /**
  * [octaviusJson] with each key named as the driver names a column: [PgName] where the property has one, and
- * otherwise its name in `snake_case`, so `annualAmount` is `annual_amount`. The client's default for `dynamic_dto`
- * payloads. A `@SerialName` is converted like a property's own name, since the strategy cannot tell the two apart.
+ * otherwise its name in `snake_case`, so `annualAmount` is `annual_amount`. The default for `dynamic_dto` payloads,
+ * until `useJson` sets another. A `@SerialName` is converted like a property's own name, since the strategy cannot
+ * tell the two apart.
  */
 val octaviusSnakeCaseJson: Json = Json(octaviusJson) {
     namingStrategy = JsonNamingStrategy { descriptor, index, serialName ->

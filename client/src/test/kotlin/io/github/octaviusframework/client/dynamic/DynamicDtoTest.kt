@@ -467,7 +467,7 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
 
     @Test
     fun `a BigDecimal and an unbounded date round-trip through the column`() {
-        // Under a stock Json this class does not encode at all, which is what the client's default fixes.
+        // Under a stock Json this class does not encode at all, which is what the default Json fixes.
         val assessment = TributeAssessment("Aegyptus", BigDecimal("12345678901234567890.99"), LocalDate.DISTANT_FUTURE)
         record("Marcus", assessment)
 

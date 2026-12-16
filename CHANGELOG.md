@@ -82,6 +82,13 @@
 
 #### Changed
 
+- **[BREAKING]** Every `dynamic_dto` payload on a database goes through one `Json`, set with
+  `db.dynamicTypes.useJson(json)` and `octaviusSnakeCaseJson` until then, for every client on the database and every
+  class, registered before or after; the last call wins. The `dynamicJson` parameter of `OctaviusClient.fromDataSource`
+  and `fromSessionProvider` is gone, and so is `DynamicTypes.json`: `useJson` at startup does what they did. Each class
+  kept the `Json` of the client that registered it first, so a second client registering it with another `Json` had
+  its own dropped without a word. A query's own `Json`, through `resultConverter` and `parameterConverter`, works as
+  before.
 - **[BREAKING]** `DynamicDto` is gone. Since `toDynamicDto` went in 2.12.0 nothing but a read made one, and
   `PgComposite` does the same: `fetchField<PgComposite>()` reads a `dynamic_dto` as stored, whether or not its name is
   registered, with `get<String>("type_name")` in place of `typeName` and `get<String>("data_payload")` in place of

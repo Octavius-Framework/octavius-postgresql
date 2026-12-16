@@ -453,7 +453,7 @@ wins over an earlier one.
 Two uses common enough to be written for you rather than by you:
 
 - reading `dynamic_dto` payloads under a different `Json`; see
-  [A Different `Json` for One Query](dynamic-dto.md#a-different-json-for-one-query);
+  [Another `Json`, for one query](dynamic-dto.md#for-one-query);
 - reading composites as maps, the whole subtree, whatever they are registered as: `compositesAsMaps()`, see
   [Reading Them All as Maps](../driver/composites-reflection.md#reading-them-all-as-maps).
 

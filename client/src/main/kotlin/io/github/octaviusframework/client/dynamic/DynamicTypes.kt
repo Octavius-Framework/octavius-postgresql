@@ -15,7 +15,6 @@ import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeLookup
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.isKnownOid
-import io.github.octaviusframework.serializer.octaviusSnakeCaseJson
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
@@ -111,22 +110,9 @@ internal fun declaredTypeNameOf(kClass: KClass<*>): String =
  * ```
  *
  * A registration belongs to the database, not to this client, so it is done at startup: every client on the
- * database reads the same names, and a class registered here is written and read with this client's [json]
- * whichever client runs the query.
- *
- * @property json How payloads of classes registered here are read and written. The default,
- * [octaviusSnakeCaseJson][io.github.octaviusframework.serializer.octaviusSnakeCaseJson], is strict, keys each
- * property by its name in `snake_case` as the driver does a column, and carries the serializers a
- * `@Contextual BigDecimal` or date needs. A payload keyed by the Kotlin property names is read with
- * [octaviusJson][io.github.octaviusframework.serializer.octaviusJson].
+ * database reads the same names, and every payload goes through the one [Json] set by [useJson].
  */
-class DynamicTypes internal constructor(
-    private val client: OctaviusClient,
-    val json: Json = octaviusSnakeCaseJson
-) {
-
-    /** [json] with the driver's enum serializers folded in, which is what everything here actually encodes with. */
-    private val enumAwareJson = EnumAwareJson(json)
+class DynamicTypes internal constructor(private val client: OctaviusClient) {
 
     /**
      * A read handle on the driver's type catalog, taken the first time something here needs one. Detached, so it
@@ -178,20 +164,43 @@ class DynamicTypes internal constructor(
             )
         }
 
-        val registration = Registration(typeName, kClass, serializer, enumAwareJson)
+        val registration = Registration(typeName, kClass, serializer)
+        updateRegistry { it.with(registration) }
+    }
+
+    /**
+     * Sets the [Json] every `dynamic_dto` payload on this database is written and read with, for every client on
+     * it and every class, registered before or after. The last call wins, as with any registration in the
+     * driver's type catalog.
+     *
+     * Until it is called, that is
+     * [octaviusSnakeCaseJson][io.github.octaviusframework.serializer.octaviusSnakeCaseJson]: strict, keying each
+     * property by its name in `snake_case` as the driver does a column, and carrying the serializers a
+     * `@Contextual BigDecimal` or date needs. Build another on it, or on
+     * [octaviusJson][io.github.octaviusframework.serializer.octaviusJson] for keys that are the Kotlin property
+     * names, so those serializers stay. One query can bring its own through [resultConverter].
+     */
+    fun useJson(json: Json) {
+        updateRegistry { it.withJson(json) }
+    }
+
+    /**
+     * Replaces the database's registry with what [change] makes of it. The converters go in once per database,
+     * ahead of the registry they read, so nothing is ever registered with nothing to answer for it. The lock keeps
+     * two first changes from installing two pairs; it is taken inside the session, so nothing holding it waits on
+     * a pool.
+     */
+    private fun updateRegistry(change: (DynamicRegistry) -> DynamicRegistry) {
         client.execute {
             // Primed while a session is open anyway.
             this@DynamicTypes.typeLookupHandle = typeManager.detached()
 
-            // The converters go in once per database, ahead of the registry they read, so no name is ever
-            // registered with nothing to answer for it. The lock keeps two first registrations from installing
-            // two pairs; it is taken inside the session, so nothing holding it waits on a pool.
             installLock.withLock {
                 if (typeManager.catalog.attachment(DynamicRegistry::class) == null) {
                     typeManager.registerResultConverter(DynamicDtoResultConverter(null))
                     typeManager.registerParameterConverter(DynamicDtoParameterConverter(null))
                 }
-                typeManager.attach(DynamicRegistry::class) { (it ?: DynamicRegistry.EMPTY).with(registration) }
+                typeManager.attach(DynamicRegistry::class) { change(it ?: DynamicRegistry.EMPTY) }
             }
         }
     }
@@ -209,7 +218,7 @@ class DynamicTypes internal constructor(
     }
 
     /**
-     * A read converter for the registered types that decodes payloads with [json] instead of each class's own,
+     * A read converter for the registered types that decodes payloads with [json] instead of the one [useJson] set,
      * for a query whose payloads are shaped differently - built with `jsonb_build_object`, or by another service.
      * Register it on that query alone with
      * [registerResultConverter][io.github.octaviusframework.client.query.RunnableQuery.registerResultConverter].
@@ -245,7 +254,7 @@ class DynamicTypes internal constructor(
      * when it is read, so take it once startup has registered them all. Reading it may open a session.
      */
     val enumSerializers: SerializersModule
-        get() = enumAwareJson.module(catalog())
+        get() = catalog().let { (it.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY).json.module(it) }
 }
 
 /**
@@ -275,7 +284,8 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
     }
 
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
-        val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forClass(source::class)
+        val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
+        val registration = registry.forClass(source::class)
             ?: throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
                 details = "${source::class.simpleName} is not a registered dynamic type; call " +
@@ -297,7 +307,7 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
         val composite = context.types.containers.createComposite(DYNAMIC_DTO_NAME, DYNAMIC_DTO_SCHEMA)
         composite[TYPE_NAME_ATTRIBUTE] = registration.name
         composite[DATA_PAYLOAD_ATTRIBUTE] =
-            registration.encode(source, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
+            registration.encode(source, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
         return composite
     }
 }
@@ -346,7 +356,8 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
             )
 
-        val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forName(typeName)
+        val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
+        val registration = registry.forName(typeName)
             ?: throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
                 details = "No class is registered for the dynamic type '$typeName'. Register it at startup with " +
@@ -355,7 +366,7 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
             )
 
         val decoded = try {
-            registration.decode(payload, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
+            registration.decode(payload, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
         } catch (e: Exception) {
             throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
