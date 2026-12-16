@@ -70,15 +70,19 @@ class TransactionPlan {
      */
     fun RunnableQuery<*>.asStep(): StepBuilder = StepBuilder(this@TransactionPlan, this)
 
-    /** Appends a step and returns the handle later steps refer to it by. */
+    /**
+     * Appends a step and returns the handle later steps refer to it by. The step keeps a copy of [query] and of
+     * [params], so what the caller does to either afterwards does not reach it; [body] runs against that copy.
+     */
     @PublishedApi
     internal fun <T> addStep(
         query: RunnableQuery<*>,
         params: Map<String, Any?>,
-        run: OctaviusSessionOperations.(Map<String, Any?>) -> T
+        body: OctaviusSessionOperations.(RunnableQuery<*>, Map<String, Any?>) -> T
     ): StepHandle<T> {
         val handle = StepHandle<T>()
-        entries += PlannedStep(handle, query, params, run)
+        val frozen = query.copy()
+        entries += PlannedStep(handle, frozen, params.toMap()) { p -> body(frozen, p) }
         return handle
     }
 

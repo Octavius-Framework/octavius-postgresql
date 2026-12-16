@@ -61,7 +61,9 @@ val id = db.executeTransactionPlan(plan)[edictId]
 ```
 
 With the plan as the receiver, `insertInto`, `select`, `update`, `deleteFrom` and `rawQuery` start its queries.
-`asStep()` makes one a step, and the terminal after it adds the step to the plan and returns its handle.
+`asStep()` makes one a step, and the terminal after it adds the step to the plan and returns its handle. The step
+keeps a copy of the query and of its parameters, so a builder changed afterwards, to make another step from it, leaves
+the first as it was.
 `edictId` stands for the id the edict will have, and any step that comes later binds it as it is.
 
 **Two steps, however many items.** The rows go in as one statement, with

@@ -19,28 +19,28 @@ class StepBuilder internal constructor(
 
     /** Adds a step that returns every row. */
     fun fetchRows(params: Map<String, Any?> = emptyMap()): StepHandle<List<Row>> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchRows(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchRows(p) }
 
     /** Adds a step that returns every row. */
     fun fetchRows(vararg params: Pair<String, Any?>): StepHandle<List<Row>> = fetchRows(params.toMap())
 
     /** Adds a step that returns one row, or `null` where none matched. */
     fun fetchRow(params: Map<String, Any?> = emptyMap()): StepHandle<Row?> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchRow(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchRow(p) }
 
     /** Adds a step that returns one row, or `null` where none matched. */
     fun fetchRow(vararg params: Pair<String, Any?>): StepHandle<Row?> = fetchRow(params.toMap())
 
     /** Adds a step that returns one row and fails where the count was anything but one. */
     fun fetchRowStrict(params: Map<String, Any?> = emptyMap()): StepHandle<Row> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchRowStrict(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchRowStrict(p) }
 
     /** Adds a step that returns one row and fails where the count was anything but one. */
     fun fetchRowStrict(vararg params: Pair<String, Any?>): StepHandle<Row> = fetchRowStrict(params.toMap())
 
     /** Adds a step that maps every row onto [T]. */
     inline fun <reified T : Any> fetchObjects(params: Map<String, Any?> = emptyMap()): StepHandle<List<T>> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchObjects<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchObjects<T>(p) }
 
     /** Adds a step that maps every row onto [T]. */
     inline fun <reified T : Any> fetchObjects(vararg params: Pair<String, Any?>): StepHandle<List<T>> =
@@ -48,7 +48,7 @@ class StepBuilder internal constructor(
 
     /** Adds a step that maps one row onto [T], or `null` where none matched. */
     inline fun <reified T : Any> fetchObject(params: Map<String, Any?> = emptyMap()): StepHandle<T?> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchObject<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchObject<T>(p) }
 
     /** Adds a step that maps one row onto [T], or `null` where none matched. */
     inline fun <reified T : Any> fetchObject(vararg params: Pair<String, Any?>): StepHandle<T?> =
@@ -56,7 +56,7 @@ class StepBuilder internal constructor(
 
     /** Adds a step that maps one row onto [T] and fails where the count was anything but one. */
     inline fun <reified T : Any> fetchObjectStrict(params: Map<String, Any?> = emptyMap()): StepHandle<T> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchObjectStrict<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchObjectStrict<T>(p) }
 
     /** Adds a step that maps one row onto [T] and fails where the count was anything but one. */
     inline fun <reified T : Any> fetchObjectStrict(vararg params: Pair<String, Any?>): StepHandle<T> =
@@ -64,7 +64,7 @@ class StepBuilder internal constructor(
 
     /** Adds a step that returns the first column of every row as [T]. */
     inline fun <reified T> fetchFields(params: Map<String, Any?> = emptyMap()): StepHandle<List<T>> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchFields<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchFields<T>(p) }
 
     /** Adds a step that returns the first column of every row as [T]. */
     inline fun <reified T> fetchFields(vararg params: Pair<String, Any?>): StepHandle<List<T>> =
@@ -72,7 +72,7 @@ class StepBuilder internal constructor(
 
     /** Adds a step that returns the first column of one row as [T]. */
     inline fun <reified T> fetchField(params: Map<String, Any?> = emptyMap()): StepHandle<T> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchField<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchField<T>(p) }
 
     /** Adds a step that returns the first column of one row as [T]. */
     inline fun <reified T> fetchField(vararg params: Pair<String, Any?>): StepHandle<T> =
@@ -80,7 +80,7 @@ class StepBuilder internal constructor(
 
     /** As [fetchField], but the step's query must return exactly one row. */
     inline fun <reified T> fetchFieldStrict(params: Map<String, Any?> = emptyMap()): StepHandle<T> =
-        plan.addStep(query, params) { p -> query.preparedQuery().fetchFieldStrict<T>(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().fetchFieldStrict<T>(p) }
 
     /** As [fetchField], but the step's query must return exactly one row. */
     inline fun <reified T> fetchFieldStrict(vararg params: Pair<String, Any?>): StepHandle<T> =
@@ -88,7 +88,7 @@ class StepBuilder internal constructor(
 
     /** Adds a step that runs the statement and returns how many rows it affected. */
     fun executeUpdate(params: Map<String, Any?> = emptyMap()): StepHandle<Long> =
-        plan.addStep(query, params) { p -> query.preparedQuery().executeUpdate(p) }
+        plan.addStep(query, params) { q, p -> q.preparedQuery().executeUpdate(p) }
 
     /** Adds a step that runs the statement and returns how many rows it affected. */
     fun executeUpdate(vararg params: Pair<String, Any?>): StepHandle<Long> = executeUpdate(params.toMap())

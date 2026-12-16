@@ -118,6 +118,39 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         )
     }
 
+    // --- A step is fixed once added ---------------------------------------------------------------
+
+    @Test
+    fun `a builder changed after its step was added leaves that step as it was`() {
+        db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
+        val plan = TransactionPlan()
+
+        val (all, taxed) = with(plan) {
+            val edicts = select("title").from("plan_edicts").orderBy("title")
+            val all = edicts.asStep().fetchFields<String>()
+            edicts.where("tribute > 0")
+            all to edicts.asStep().fetchFields<String>()
+        }
+
+        val results = db.executeTransactionPlan(plan)
+        assertEquals(listOf("De Agris", "De Tributis"), results[all])
+        assertEquals(listOf("De Tributis"), results[taxed])
+    }
+
+    @Test
+    fun `a parameter map changed after its step was added leaves that step as it was`() {
+        db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
+        val params = mutableMapOf<String, Any?>("title" to "De Agris")
+        val plan = TransactionPlan()
+
+        val tribute = with(plan) {
+            select("tribute").from("plan_edicts").where("title = @title").asStep().fetchFieldStrict<Int>(params)
+        }
+        params["title"] = "De Tributis"
+
+        assertEquals(0, db.executeTransactionPlan(plan)[tribute])
+    }
+
     // --- Merging ----------------------------------------------------------------------------------
 
     @Test

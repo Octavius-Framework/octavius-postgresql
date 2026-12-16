@@ -391,7 +391,7 @@ it.
 ## Raw SQL
 
 `db.rawQuery(sql)` is a `RunnableQuery` like any other: same terminal family, same session handling, same
-`toSql()`, and it can be a plan step.
+`toSql()` and `copy()`, and it can be a plan step.
 
 The difference is not reach. Every builder clause is passed-through SQL, `recursive()` is on all four of them,
 and a window function or a `DISTINCT ON` goes in `select`, so there is not much the builders cannot say. Reach

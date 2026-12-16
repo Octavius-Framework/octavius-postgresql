@@ -91,8 +91,7 @@ class SelectQuery internal constructor(
      */
     fun locking(clause: String?): SelectQuery = apply { lockingClause = clause }
 
-    /** Returns an independent copy, so that variants can be built from a shared base. */
-    fun copy(): SelectQuery = SelectQuery(queryProvider, selectClause).also {
+    override fun copy(): SelectQuery = SelectQuery(queryProvider, selectClause).also {
         it.copyConvertersFrom(this)
         it.cte.copyFrom(cte)
         it.fromClause = fromClause

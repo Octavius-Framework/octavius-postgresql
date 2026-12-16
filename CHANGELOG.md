@@ -80,6 +80,11 @@
 
 ### Client
 
+#### Added
+
+- `copy()` is declared on `RunnableQuery`, so a `rawQuery` has one too, carrying its converters, and code holding a
+  query of any kind can copy it.
+
 #### Changed
 
 - **[BREAKING]** A step's handle is itself a `TransactionValue`, so a later step binds it as it is, and `map { }` and
@@ -99,6 +104,10 @@
   `dataPayload`, and goes back as it is. The `dynamic_dto` type and the registered classes are untouched.
 
 #### Fixed
+
+- A plan step keeps the query and the parameters it was added with. A builder changed afterwards, say to make a second
+  step from it, or a parameter map changed before the plan ran, changed the step already in the plan, since the step
+  held the builder and the map themselves.
 
 - A `dynamic_dto` read as a `PgComposite` is written back inside a list, or as an attribute of another composite, after
   a class is registered too. It failed with `MappingException(CONVERSION_ERROR)`, calling `PgComposite` an unregistered

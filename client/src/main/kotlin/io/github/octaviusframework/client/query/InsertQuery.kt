@@ -174,8 +174,7 @@ class InsertQuery internal constructor(
         returningColumns = columns.joinToString(", ")
     }
 
-    /** Returns an independent copy, so that variants can be built from a shared base. */
-    fun copy(): InsertQuery = InsertQuery(queryProvider, table).also {
+    override fun copy(): InsertQuery = InsertQuery(queryProvider, table).also {
         it.copyConvertersFrom(this)
         it.cte.copyFrom(cte)
         it.assignments.putAll(assignments)

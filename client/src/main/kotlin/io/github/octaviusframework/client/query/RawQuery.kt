@@ -15,6 +15,8 @@ class RawQuery internal constructor(
 
     override fun querySql(): String = sql
 
+    override fun copy(): RawQuery = RawQuery(queryProvider, sql).also { it.copyConvertersFrom(this) }
+
     /**
      * Runs the SQL and discards what it produced - DDL, `SET`, several statements separated by `;` in one round
      * trip, which PostgreSQL wraps in an implicit transaction.
