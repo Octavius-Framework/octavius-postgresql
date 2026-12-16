@@ -65,7 +65,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
             with(plan) {
                 insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
                     .asStep().executeUpdate(
-                        "edict_id" to edictId.value(),
+                        "edict_id" to edictId,
                         "province" to item.province,
                         "amount" to item.amount
                     )
@@ -100,7 +100,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         // Records the id the step above produced, so each run leaves proof of what it resolved.
         with(plan) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edict, "province" to "Cilicia", "amount" to itemId.value())
+                .asStep().executeUpdate("edict_id" to edict, "province" to "Cilicia", "amount" to itemId)
         }
 
         val first = db.executeTransactionPlan(plan)
@@ -132,11 +132,11 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         val tail = TransactionPlan()
         val itemId = with(tail) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount")).returning("id")
-                .asStep().fetchFieldStrict<Int>("edict_id" to edictId.value(), "province" to "Asia", "amount" to 90)
+                .asStep().fetchFieldStrict<Int>("edict_id" to edictId, "province" to "Asia", "amount" to 90)
         }
         with(tail) {
             update("plan_items").setValues(listOf("amount")).where("id = @id")
-                .asStep().executeUpdate("id" to itemId.value(), "amount" to 91)
+                .asStep().executeUpdate("id" to itemId, "amount" to 91)
         }
 
         head.addPlan(tail)
@@ -233,7 +233,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edictId.value(), "province" to "Gallia", "amount" to 300)
+                .asStep().executeUpdate("edict_id" to edictId, "province" to "Gallia", "amount" to 300)
         }
         // The foreign key holds, but the title does not: a second edict under a name already taken.
         with(plan) {
@@ -346,7 +346,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate(
-                "row" to missing.value().map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
+                "row" to missing.map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
             )
         }
 
@@ -371,7 +371,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         val tail = TransactionPlan()
         with(tail) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edictId.value(), "province" to "Asia", "amount" to 90)
+                .asStep().executeUpdate("edict_id" to edictId, "province" to "Asia", "amount" to 90)
         }
         tail.addPlan(head)
 

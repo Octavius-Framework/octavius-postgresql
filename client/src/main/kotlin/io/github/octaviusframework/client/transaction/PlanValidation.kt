@@ -53,8 +53,8 @@ private fun checkHandles(
     when (value) {
         is TransactionValue.Value -> Unit
         is TransactionValue.Transformed<*, *> -> checkHandles(value.source, stepIndex, paramName, indexByHandle)
-        is TransactionValue.FromStep -> {
-            val source = indexByHandle[value.handle]
+        is StepHandle<*> -> {
+            val source = indexByHandle[value]
                 ?: throw InvalidOperationException(
                     InvalidOperationExceptionReason.INVALID_ARGUMENT,
                     details = "Step $stepIndex binds '$paramName' to a handle that is not a step of this plan. A " +

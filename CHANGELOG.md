@@ -82,6 +82,10 @@
 
 #### Changed
 
+- **[BREAKING]** A step's handle is itself a `TransactionValue`, so a later step binds it as it is, and `map { }` and
+  `spread()` go straight on it: `"edict_id" to edictId`, `edictId.map { … }`. `StepHandle.value()` and
+  `TransactionValue.FromStep`, which only wrapped the handle, are gone; drop `.value()` where it was called. The handle
+  still keys the results of `executeTransactionPlan`, and `toTransactionValue()` still wraps a value already there.
 - **[BREAKING]** Every `dynamic_dto` payload on a database goes through one `Json`, set with
   `db.dynamicTypes.useJson(json)` and `octaviusSnakeCaseJson` until then, for every client on the database and every
   class, registered before or after; the last call wins. The `dynamicJson` parameter of `OctaviusClient.fromDataSource`

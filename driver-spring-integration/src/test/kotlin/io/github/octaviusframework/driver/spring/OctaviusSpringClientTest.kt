@@ -124,7 +124,7 @@ class OctaviusSpringClientTest {
             rawQuery("INSERT INTO spring_client (name) VALUES (@name) RETURNING name")
                 .asStep().fetchFieldStrict<String>("name" to "planned")
         }
-        with(plan) { rawQuery("INSERT INTO spring_client (name) VALUES (@name)").asStep().executeUpdate("name" to name.value()) }
+        with(plan) { rawQuery("INSERT INTO spring_client (name) VALUES (@name)").asStep().executeUpdate("name" to name) }
 
         val failure = assertInstanceOf<DataResult.Failure>(dbResult { db.executeTransactionPlan(plan) })
 

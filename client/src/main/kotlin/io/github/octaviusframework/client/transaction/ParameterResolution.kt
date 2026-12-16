@@ -43,7 +43,7 @@ private fun resolveOne(
     is TransactionValue.Value -> value.value
 
     // Already in results: validatePlan admitted only handles of steps ahead of this one.
-    is TransactionValue.FromStep -> results[value.handle]
+    is StepHandle<*> -> results[value]
 
     is TransactionValue.Transformed<*, *> -> {
         val input = resolveOne(value.source, results, paramName, stepIndex, stepIndices)

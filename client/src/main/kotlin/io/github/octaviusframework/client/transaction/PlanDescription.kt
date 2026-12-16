@@ -13,9 +13,9 @@ internal fun describeValue(
 ): String = when (value) {
     is TransactionValue.Value -> "literal"
 
-    is TransactionValue.FromStep -> when {
+    is StepHandle<*> -> when {
         stepIndices == null -> "a step"
-        else -> stepIndices[value.handle]?.let { "step $it" } ?: "a step of another plan"
+        else -> stepIndices[value]?.let { "step $it" } ?: "a step of another plan"
     }
 
     is TransactionValue.Transformed<*, *> ->

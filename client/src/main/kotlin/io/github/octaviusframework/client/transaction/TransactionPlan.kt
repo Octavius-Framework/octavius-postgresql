@@ -26,7 +26,7 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
  *             .asStep().fetchFieldStrict<Int>(edict)
  *
  *         insertInto("edict_seals").values(listOf("edict_id", "sealed_by"))
- *             .asStep().executeUpdate("edict_id" to edictId.value(), "sealed_by" to sealedBy)
+ *             .asStep().executeUpdate("edict_id" to edictId, "sealed_by" to sealedBy)
  *
  *         this to edictId
  *     }

@@ -47,7 +47,7 @@ fun planEdict(draft: EdictDraft): Pair<TransactionPlan, StepHandle<Int>> = with(
             FROM UNNEST(@provinces, @amounts) AS u(province, amount)
             """
         ).asStep().executeUpdate(
-            "edict_id" to edictId.value(),
+            "edict_id" to edictId,
             "provinces" to draft.levy.map { it.province },
             "amounts" to draft.levy.map { it.amount }
         )
@@ -62,7 +62,7 @@ val id = db.executeTransactionPlan(plan)[edictId]
 
 With the plan as the receiver, `insertInto`, `select`, `update`, `deleteFrom` and `rawQuery` start its queries.
 `asStep()` makes one a step, and the terminal after it adds the step to the plan and returns its handle.
-`edictId.value()` stands for the id the edict will have, for any step that comes later.
+`edictId` stands for the id the edict will have, and any step that comes later binds it as it is.
 
 **Two steps, however many items.** The rows go in as one statement, with
 [an array per column](../driver/bulk-writes.md#inserting). Keep a loop for what cannot share a statement, such as
@@ -77,8 +77,8 @@ A step ends in a `fetch*` or in `executeUpdate`. There is no `forEach*`, since a
 ## Creating or Editing
 
 A save that may create a record or edit one has an id in one case and none yet in the other. A `TransactionValue` is
-either: `toTransactionValue()` wraps an id that already exists, `value()` stands for the id the insert will return, and
-the steps after it need not know which they got.
+either: `toTransactionValue()` wraps an id that already exists, the insert's handle stands for the id it will return,
+and the steps after it need not know which they got.
 
 ```kotlin
 fun planSave(edict: Edict): TransactionPlan = TransactionPlan().apply {
@@ -86,7 +86,7 @@ fun planSave(edict: Edict): TransactionPlan = TransactionPlan().apply {
 
     val edictId: TransactionValue<Int> = when (val id = edict.id) {
         null -> insertInto("edicts").values(row).returning("id")
-            .asStep().fetchFieldStrict<Int>(row).value()
+            .asStep().fetchFieldStrict<Int>(row)
 
         else -> {
             update("edicts").setValues(row).where("id = @id")
@@ -116,7 +116,7 @@ fun planAudit(entityId: TransactionValue<Int>, summary: String): TransactionPlan
     }
 
 val (edictPlan, edictId) = planEdict(draft)
-edictPlan.addPlan(planAudit(edictId.value(), "edict issued"))
+edictPlan.addPlan(planAudit(edictId, "edict issued"))
 
 val id = db.executeTransactionPlan(edictPlan)[edictId]
 ```
@@ -168,12 +168,12 @@ Isolation, read-only, the timeouts and a snapshot apply only to a transaction th
 
 ## Using What a Step Produced
 
-`value()` is the whole result of a step, as its terminal gives it, and `map { }` takes a part of it once it is there:
+A handle stands for its step's whole result, as the terminal gives it; `map { }` takes a part of it once it is there:
 
 ```kotlin
-"edict_id" to edict.value().map { it.get<Int>("id") }                             // a column of a fetchRowStrict
-"names"    to items.value().map { rows -> rows.map { it.get<String>("name") } }   // of every row: an array
-"summary"  to items.value().map { "granted to ${it.size} provinces" }
+"edict_id" to edict.map { it.get<Int>("id") }                             // a column of a fetchRowStrict
+"names"    to items.map { rows -> rows.map { it.get<String>("name") } }   // of every row: an array
+"summary"  to items.map { "granted to ${it.size} provinces" }
 ```
 
 A result can be bound as it is wherever a parameter of its class could be: a field, a list of fields, the count of an
@@ -197,7 +197,7 @@ val original = select("title", "tribute", "province").from("edicts").where("id =
     .asStep().fetchObjectStrict<Map<String, Any?>>("id" to id)
 
 insertInto("edict_archive").values(listOf("title", "tribute", "province"))
-    .asStep().executeUpdate("row" to original.value().spread())   // @title, @tribute, @province
+    .asStep().executeUpdate("row" to original.spread())   // @title, @tribute, @province
 ```
 
 The name `"row"` is there only because the pair needs one, and is not bound itself. Where an entry and another parameter
@@ -206,7 +206,7 @@ share a name, the one written later wins, as in `map + map`.
 To leave an entry out or add one, do it in a `map { }` first. Nothing can follow `spread()`:
 
 ```kotlin
-"row" to original.value().map { it - "tribute" + ("archived_by" to "Cicero") }.spread()
+"row" to original.map { it - "tribute" + ("archived_by" to "Cicero") }.spread()
 ```
 
 ## Checked Before It Runs
