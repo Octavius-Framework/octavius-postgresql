@@ -93,7 +93,7 @@ four bytes does not fit a `bigint` column.
 
 ## Cancelling
 
-`cancelCopy()`, and `close()` on a copy that has not finished, abandon the transfer and raise nothing.
+`cancelCopy()`, and `close()` on a copy that has not finished, abandon the transfer and throw nothing.
 
 * **A COPY IN** keeps none of its rows. To PostgreSQL the copy failed, so a transaction it ran in has failed too and
   needs a rollback.

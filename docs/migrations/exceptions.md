@@ -31,11 +31,11 @@ Only with the last one has any migration run, and a run stopped by the first thr
 What to do about `VALIDATION_FAILED` and `HISTORY_INCOMPLETE` is in
 [History and Validation](history-and-validation.md#what-each-migrations-situation-is-called).
 
-`validate()` can raise any of them but `MIGRATION_FAILED`.
+`validate()` can throw any of them but `MIGRATION_FAILED`.
 
 ## A migration the database refused
 
-The exception is the one the statement raised, with the SQLSTATE and the place in the SQL, and `path` says which
+The exception is the one the statement failed with, with the SQLSTATE and the place in the SQL, and `path` says which
 migration it was:
 
 ```text

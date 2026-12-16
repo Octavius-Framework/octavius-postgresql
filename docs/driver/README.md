@@ -25,7 +25,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | [Logging](logging.md)                               | Logger names, what each level says, what never reaches the log, and what tracing costs                    |
 | [Spring Integration](spring-integration.md)         | `OctaviusTemplate`, autoconfiguration, `application.yml`, transaction manager, the driver's exceptions    |
 | [Concurrency and Virtual Threads](concurrency.md)   | What one session serializes, pinning, `OctaviusDispatchers`, the shared catalog, where the real limit is  |
-| [COPY Protocol](copy.md)                            | COPY IN and COPY OUT, data formats, cancelling, transactions, what a rejected row raises                  |
+| [COPY Protocol](copy.md)                            | COPY IN and COPY OUT, data formats, cancelling, transactions, what a rejected row throws                  |
 | [Listen & Notify](listen-notify.md)                 | Subscribing and emitting, when delivery actually happens, receiving as a flow, the listener loop          |
 | [Logical Replication](logical-replication.md)       | Slots, committed transactions as rows, unsent TOAST values, messages, acknowledging, a copy to start from |
 | [Large Objects](large-objects.md)                   | Creating, reading, seeking, resizing and deleting data beyond what `bytea` can hold                       |

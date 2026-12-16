@@ -62,7 +62,7 @@ Under `io.github.octaviusframework.client.scanner.TypeScanner`, the only logger 
 |:--------|:---------------------------------|:--------------------------------------------------------|
 | `info`  | The scan registered something    | How many of each kind, and from which packages          |
 | `debug` | The same                         | Every class, with the name it was registered under      |
-| `warn`  | The scan found nothing           | To check the package names, since a typo raises nothing |
+| `warn`  | The scan found nothing           | To check the package names, since a typo throws nothing |
 | `warn`  | Something went into `unresolved` | Which names the database has no type for                |
 
 ```

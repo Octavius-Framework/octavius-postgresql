@@ -53,7 +53,7 @@ The hierarchy is flat: eighteen concrete subclasses directly under `OctaviusExce
 ### The server-side path
 
 An `ErrorResponse` is not thrown on arrival. The driver reads on to `ReadyForQuery` first, so the connection is left as
-clean as after a successful statement, and only then raises the exception the [routing table](#sqlstate-routing) picks;
+clean as after a successful statement, and only then throws the exception the [routing table](#sqlstate-routing) picks;
 the innermost frame that knows the SQL attaches the `queryContext` on the way out, and outer ones leave it be. An I/O
 failure halfway through cannot drain anything, and leaves a connection on which every later call fails at once.
 
@@ -75,7 +75,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 > reported as gone, never as usable, so code that gives up a session on `SessionTerminatedException` should give it up
 > on `NetworkException` too.
 
-### Errors raised during row mapping
+### Errors thrown during row mapping
 
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
@@ -149,7 +149,7 @@ PostgreSQL counted in.
 `QueryContext` is what makes a failure reproducible: the SQL your application wrote (`sql`), the statement actually sent
 (`dbSql`, the `$n` form of a named query) and the `parameters`. Each parameter has its `value`, the `position` of the
 `$n` it was bound as, and its `name`, which is `null` in a positional query. A failure decided before the SQL was
-rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no `dbSql` and no positions, and one raised outside a
+rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no `dbSql` and no positions, and one thrown outside a
 query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as nullable.
 
 The block prints the statement as you wrote it and each value beside its `$n`, the only name PostgreSQL has for it, as
@@ -360,7 +360,7 @@ falsified: a defect in the database code, as a `fetch*Strict` finding no row is 
 
 ### 13. `InvalidOperationException`
 
-Raised by the driver itself, so it has no `sqlState` and no `serverErrorMessage`; inside a query it still carries the
+Thrown by the driver itself, so it has no `sqlState` and no `serverErrorMessage`; inside a query it still carries the
 `queryContext`.
 
 | Reason (`InvalidOperationExceptionReason`) | When                                                                                                                                                                                                                                                                                              |
@@ -394,7 +394,7 @@ on `ENCODING` it is the value as it was, and only its rendering is shortened: a 
 
 ### 16. `MappingException`
 
-Raised wherever a value is converted, on either side of the wire, and `path` says where. It is printed outermost first,
+Thrown wherever a value is converted, on either side of the wire, and `path` says where. It is printed outermost first,
 `PATH: consul -> province -> founded`, from the column, whichever route reached it, down to a container's own accessor;
 a record's fields, an array's elements and a multirange's ranges give a position (`[0]`), a range's bounds `lower` and
 `upper`. Inside a [transaction plan](../client/plans.md) the plan's segments come first:

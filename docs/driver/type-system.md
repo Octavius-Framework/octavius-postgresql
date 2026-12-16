@@ -197,7 +197,7 @@ The constants on `LocalDate`, `LocalDateTime` and `LocalTime` come from `pg-mode
 
 `numeric` holds 131072 digits before the decimal point and 16383 after it, fewer than a `BigDecimal` can, and one past
 either limit is refused with `CodecException(ENCODING)` before it is sent. The other way round, a `BigDecimal` has no
-`NaN` and no infinity, so reading one raises `CodecException(DECODING)`.
+`NaN` and no infinity, so reading one throws `CodecException(DECODING)`.
 
 Where such values are meant, use `float4` or `float8`, or register [a codec of your own](#custom-codecs) for `numeric`,
 with a class that can hold them.
@@ -245,7 +245,7 @@ own, the ones you may meet are `money`, `timetz`, `tsvector`, `tsquery`, `jsonpa
 `xmin`), `xid8`, `tid`, the snapshot types and the `reg*` ones (`regclass`, `regproc`…). Of extensions, it is every type
 written in C: `citext`, `hstore`, `ltree`, PostGIS's `geometry`, pgvector's `vector`.
 
-Reading or sending one raises `TypeException(MISSING_CODEC)`, inside an array or a composite as well. Two ways on:
+Reading or sending one throws `TypeException(MISSING_CODEC)`, inside an array or a composite as well. Two ways on:
 
 * **Cast in SQL**: `SELECT tags::text` to read it, `$1::hstore` with a `String` to write it. Usually enough.
 * **[Write a codec](#custom-codecs)** for its binary format.
@@ -272,7 +272,7 @@ session.typeManager.registerEnum<LegioStatus>(
 )
 ```
 
-A label with no constant raises `MappingException(CONVERSION_ERROR)`, and is not passed over.
+A label with no constant throws `MappingException(CONVERSION_ERROR)`, and is not passed over.
 
 An enum goes under one type name and a type name with one enum; registering either a second time, in another way, is
 refused with `InvalidOperationException(INVALID_ARGUMENT)`. Names are compared as written, so `rank` and

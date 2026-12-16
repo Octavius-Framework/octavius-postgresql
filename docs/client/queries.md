@@ -102,7 +102,7 @@ mean, and a builder that lets it fall out of a `null` filter is how it happens b
 db.rawQuery("DELETE FROM staging_census").executeUpdate()
 ```
 
-The failure is an `InvalidOperationException` naming the table and pointing at `rawQuery`, and it is raised
+The failure is an `InvalidOperationException` naming the table and pointing at `rawQuery`, and it is thrown
 when the SQL is rendered, which is when a terminal runs, or when
 [a plan is validated](plans.md#checked-before-it-runs).
 
@@ -316,10 +316,10 @@ as readily as a column name.
 > being no row in the result to carry an `old` for. The row exists and the statement still hands back nothing,
 > because this statement did not write it.
 >
-> So `returning("id")` leaves the terminal with an empty result. `fetchFieldStrict<Int>()` raises
-> `InvalidOperationException(INCORRECT_RESULT_SIZE)`, and `fetchField<Int>()` raises
+> So `returning("id")` leaves the terminal with an empty result. `fetchFieldStrict<Int>()` throws
+> `InvalidOperationException(INCORRECT_RESULT_SIZE)`, and `fetchField<Int>()` throws
 > `MappingException(REQUIRED_ATTRIBUTE_MISSING)`: a non-nullable `T` counts no rows as a missing value.
-> `fetchField<Int?>()` is the one that comes back rather than raising, but what it comes back with is `null`,
+> `fetchField<Int?>()` is the one that comes back rather than throwing, but what it comes back with is `null`,
 > which says "nothing was inserted" and is not the id of the row that is sitting there. Reach for it when that
 > was the question; it is no use when the id was.
 >

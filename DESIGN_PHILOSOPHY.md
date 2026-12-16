@@ -316,7 +316,7 @@ where in a nested structure it happened, and the query context travels with it, 
 `catch (e: ConstraintViolationException)` is a precise thing to write and the message is worth reading when nothing
 catches it. See [Exceptions](docs/driver/exceptions.md).
 
-A failure of the driver's leaves Spring the same way: `OctaviusTemplate` and `OctaviusJdbcTransactionManager` raise
+A failure of the driver's leaves Spring the same way: `OctaviusTemplate` and `OctaviusJdbcTransactionManager` throw
 it as it is, with no `DataAccessException` around it. A single wrapper descending from `DataAccessException` would
 bring none of Spring's taxonomy, being neither a `DuplicateKeyException` nor anything `Transient`, and every handler
 would have to unwrap it. Mapping each failure onto the taxonomy would work, and buy nothing here: that hierarchy

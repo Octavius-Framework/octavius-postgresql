@@ -139,7 +139,7 @@ The rest of the surface is metadata, for when the shape of the result is not kno
 |:-----------------------|:----------------------------------------------------------------------------------|
 | `columnNames`          | Every column name, in order.                                                      |
 | `getColumnIndex(name)` | The index for a name, or `MappingException(COLUMN_NOT_FOUND)`.                    |
-| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by raising.    |
+| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by throwing.    |
 | `getRaw(index)`        | The decoded value *before* conversion: `Int`, `String`, `PgComposite`, `PgArray`. |
 | `getOid(index)`        | The PostgreSQL OID of that column's type.                                         |
 | `metadata`             | `RowMetadata`: what the result says about its own columns.                        |
@@ -218,7 +218,7 @@ rows came back**; how you type `T` governs **whether a value was there at all**.
 | One row, value is `NULL`, `T` not nullable | `MappingException(REQUIRED_ATTRIBUTE_MISSING)`     | `MappingException(REQUIRED_ATTRIBUTE_MISSING)`     |
 
 **`T`'s nullability covers both ways a value can be absent, and treats them the same.** A row that never matched and a
-row carrying SQL `NULL` give no `String` either way, so both raise `REQUIRED_ATTRIBUTE_MISSING` for a non-nullable
+row carrying SQL `NULL` give no `String` either way, so both throw `REQUIRED_ATTRIBUTE_MISSING` for a non-nullable
 `T`. If the lookup may find nothing, say so: `fetchField<String?>()`, and the same for `fetchFields<String?>()`. The
 `Strict` suffix counts rows and nothing else, so `fetchFieldStrict<String?>()` still refuses an empty result with
 `INCORRECT_RESULT_SIZE`.
@@ -273,7 +273,7 @@ touch that same session; see [below](#do-not-re-enter-the-session-while-rows-are
 
 **An exception from your block is wrapped.** Anything that is not an `OctaviusException`, a `CancellationException` or
 an `InterruptedException` arrives as `MappingException(BLOCK_FAILED)` with your exception as its `cause`, and the
-wrapper carries the query context. See [Error Handling](exceptions.md#errors-raised-during-row-mapping) if you need your
+wrapper carries the query context. See [Error Handling](exceptions.md#errors-thrown-during-row-mapping) if you need your
 own exception type to survive. The two signals to stop pass as they are: a coroutine cancelled inside the block, through
 `ensureActive()` for one, ends cancelled rather than failed, and a thread interrupted while the block waited, under
 `runInterruptible` among others, gets its `InterruptedException` back.
@@ -315,7 +315,7 @@ session.createNativeQuery("CREATE INDEX idx_senators_province ON senators (provi
 
 A row-returning statement handed to `execute()` throws `InvalidOperationException(UNEXPECTED_RESULT)` rather than
 being dropped in silence. Where the SQL is a script written elsewhere and a `SELECT` in it is meant,
-`execute(ignoreRows = true)` drops the rows without raising. A `COPY … FROM STDIN` or `COPY … TO STDOUT` raises the
+`execute(ignoreRows = true)` drops the rows without throwing. A `COPY … FROM STDIN` or `COPY … TO STDOUT` throws the
 same exception from every terminal, `ignoreRows` or not: it runs through [`session.copy`](copy.md#error-handling).
 
 > [!IMPORTANT]
@@ -374,7 +374,7 @@ and the built-ins put a value, so `fetchField<Unit?>()` reads either.
 PostgreSQL picks a function's overload by the types of its arguments, and a value goes out under the type its Kotlin
 class maps to, so the class is what picks it. A `Double` passed to a function taking `numeric` finds no function at
 all, which is `StatementException(UNDEFINED_OBJECT)`: pass a `BigDecimal`. Declaring the `Double` with
-`withPgType("numeric")` does not convert it and raises `MappingException(NO_CONVERTER_FOUND)`.
+`withPgType("numeric")` does not convert it and throws `MappingException(NO_CONVERTER_FOUND)`.
 
 A `null` has no class to go by, so it goes out with no type and leaves the choice to the server. Between `int` and
 `bigint` the server refuses with `StatementException(AMBIGUOUS_OBJECT)`, and between `int` and `text` it takes
