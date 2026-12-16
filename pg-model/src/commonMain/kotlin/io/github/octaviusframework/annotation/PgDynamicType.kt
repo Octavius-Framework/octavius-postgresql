@@ -13,12 +13,12 @@ package io.github.octaviusframework.annotation
  *
  * ```kotlin
  * @Serializable
- * @DynamicallyMappable("land_grant")
+ * @PgDynamicType("land_grant")
  * data class LandGrant(val province: String, val iugera: Int)
  * ```
  *
- * @property typeName The discriminator, matching what the database stores in `type_name`.
+ * @property name The discriminator, matching what the database stores in `type_name`.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
-annotation class DynamicallyMappable(val typeName: String)
+annotation class PgDynamicType(val name: String)

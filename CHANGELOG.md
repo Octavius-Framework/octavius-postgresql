@@ -104,6 +104,14 @@
   a class is registered too. It failed with `MappingException(CONVERSION_ERROR)`, calling `PgComposite` an unregistered
   dynamic type, where a parameter of its own went through.
 
+### pg-model
+
+#### Changed
+
+- **[BREAKING]** `@DynamicallyMappable` is `@PgDynamicType`, and its `typeName` is `name`, in line with `@PgEnumType`,
+  `@PgCompositeType` and `@PgName`. The discriminator it states, and what the scanner registers the class under, are
+  unchanged, so no stored row is touched.
+
 ### Migrations
 
 #### Changed

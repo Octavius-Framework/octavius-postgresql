@@ -1,7 +1,7 @@
 package io.github.octaviusframework.client.scanner
 
 import io.github.classgraph.ClassGraph
-import io.github.octaviusframework.annotation.DynamicallyMappable
+import io.github.octaviusframework.annotation.PgDynamicType
 import io.github.octaviusframework.annotation.PgCompositeType
 import io.github.octaviusframework.annotation.PgEnumType
 import io.github.octaviusframework.client.OctaviusClient
@@ -56,7 +56,7 @@ data class ScanReport(
 
 /**
  * Finds the classes in [packages] and their subpackages annotated with [PgEnumType], [PgCompositeType] or
- * [DynamicallyMappable], and registers each with this client, as `typeManager.registerEnum`,
+ * [PgDynamicType], and registers each with this client, as `typeManager.registerEnum`,
  * `registerAutoComposite` and `dynamicTypes.register` would.
  *
  * ```kotlin
@@ -133,7 +133,7 @@ fun OctaviusClient.registerAnnotatedTypes(
 
     val dynamicTypes = found.dynamic.map { kClass ->
         dynamicTypes.register(kClass)
-        RegisteredType(kClass, kClass.findAnnotation<DynamicallyMappable>()!!.typeName)
+        RegisteredType(kClass, kClass.findAnnotation<PgDynamicType>()!!.name)
     }
 
     val report = ScanReport(enums, composites, dynamicTypes, unresolved)
@@ -176,7 +176,7 @@ private fun findAnnotated(packages: List<String>, classLoader: ClassLoader?): An
         Annotated(
             enums = classesWith(PgEnumType::class.java),
             composites = classesWith(PgCompositeType::class.java),
-            dynamic = classesWith(DynamicallyMappable::class.java)
+            dynamic = classesWith(PgDynamicType::class.java)
         )
     }
 }

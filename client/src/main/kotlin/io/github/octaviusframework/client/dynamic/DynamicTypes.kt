@@ -1,6 +1,6 @@
 package io.github.octaviusframework.client.dynamic
 
-import io.github.octaviusframework.annotation.DynamicallyMappable
+import io.github.octaviusframework.annotation.PgDynamicType
 import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterConverter
@@ -78,14 +78,14 @@ $fn$ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE"""
 /**
  * The discriminator [kClass] declares, for the overloads that take no name.
  *
- * @throws InvalidOperationException `INVALID_ARGUMENT` where the class carries no [DynamicallyMappable].
+ * @throws InvalidOperationException `INVALID_ARGUMENT` where the class carries no [PgDynamicType].
  */
 @PublishedApi
 internal fun declaredTypeNameOf(kClass: KClass<*>): String =
-    kClass.annotations.filterIsInstance<DynamicallyMappable>().firstOrNull()?.typeName
+    kClass.annotations.filterIsInstance<PgDynamicType>().firstOrNull()?.name
         ?: throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
-            details = "${kClass.simpleName} carries no @DynamicallyMappable and was registered without a " +
+            details = "${kClass.simpleName} carries no @PgDynamicType and was registered without a " +
                 "type name; one or the other has to say what the database calls it."
         )
 
@@ -95,7 +95,7 @@ internal fun declaredTypeNameOf(kClass: KClass<*>): String =
  * A `dynamic_dto` carrying a registered name reads as that class, several names read as the supertype asked for,
  * and an instance of a registered class is written as a `dynamic_dto` as it is. A class registered as a composite
  * too is refused where nothing declares which of the two it goes in as; `withPgType` names one. The name is
- * stated at registration or by [DynamicallyMappable], never derived from the class: it is stored in the data, and
+ * stated at registration or by [PgDynamicType], never derived from the class: it is stored in the data, and
  * a renamed class must still read it.
  *
  * ```kotlin
@@ -143,7 +143,7 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
     }
 
     /**
-     * Registers [T], which has to be `@Serializable`, under the name its [DynamicallyMappable] declares. The
+     * Registers [T], which has to be `@Serializable`, under the name its [PgDynamicType] declares. The
      * overloads taking a name ignore the annotation.
      */
     inline fun <reified T : Any> register() {
@@ -212,7 +212,7 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
         register(kClass as KClass<Any>, serializer, typeName)
     }
 
-    /** Registers [kClass], which has to be `@Serializable`, under the name its [DynamicallyMappable] declares. */
+    /** Registers [kClass], which has to be `@Serializable`, under the name its [PgDynamicType] declares. */
     fun register(kClass: KClass<*>) {
         register(kClass, declaredTypeNameOf(kClass))
     }

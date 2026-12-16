@@ -156,12 +156,12 @@ itself; after a type created any other way, call `db.execute { reloadTypes() }`.
 
 ```kotlin
 db.dynamicTypes.register<LandGrant>("land_grant")     // states the name
-db.dynamicTypes.register<LandGrant>()                 // reads @DynamicallyMappable
+db.dynamicTypes.register<LandGrant>()                 // reads @PgDynamicType
 db.dynamicTypes.register(kClass, "land_grant")        // for a scanner that found the class
 ```
 
 The class has to be `@Serializable`. The name is stated rather than derived from the class, because it is stored in
-every row and a rename must not orphan them; stated at the call, it wins over `@DynamicallyMappable`.
+every row and a rename must not orphan them; stated at the call, it wins over `@PgDynamicType`.
 
 Registration is **global to the database**, so it belongs at startup, and every client on the database reads the same
 names. Registering one class under two names, or two classes under one name, is refused. Registering the same class
@@ -265,7 +265,7 @@ Each is fixed by one annotation on the property:
 enum class Magistrature { Quaestor, Aedile, Praetor, Consul }
 
 @Serializable
-@DynamicallyMappable("land_grant")
+@PgDynamicType("land_grant")
 data class LandGrant(
     val province: String,
     @Contextual val iugera: BigDecimal,      // a bare JSON number, every digit kept

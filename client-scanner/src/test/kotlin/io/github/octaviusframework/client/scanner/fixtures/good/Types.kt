@@ -1,6 +1,6 @@
 package io.github.octaviusframework.client.scanner.fixtures.good
 
-import io.github.octaviusframework.annotation.DynamicallyMappable
+import io.github.octaviusframework.annotation.PgDynamicType
 import io.github.octaviusframework.annotation.PgCompositeType
 import io.github.octaviusframework.annotation.PgEnumType
 import io.github.octaviusframework.identifier.CaseConvention
@@ -17,7 +17,7 @@ data class ScanProvince(val name: String, val capital: String)
 
 /** Name stated, and deliberately unrelated to the class name. */
 @Serializable
-@DynamicallyMappable("scan_grant")
+@PgDynamicType("scan_grant")
 data class ScanGrant(val iugera: Int)
 
 /** Labels are lowercase in the database, which the annotation now says rather than forcing a manual call. */
@@ -31,5 +31,5 @@ enum class ScanOffice { Quaestor, Praetor }
  * [ScanOffice] as a PostgreSQL enum, and `@Contextual` is what asks for the labels that registration implies.
  */
 @Serializable
-@DynamicallyMappable("scan_appointment")
+@PgDynamicType("scan_appointment")
 data class ScanAppointment(@Contextual val office: ScanOffice)

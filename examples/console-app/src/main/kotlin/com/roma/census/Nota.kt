@@ -1,6 +1,6 @@
 package com.roma.census
 
-import io.github.octaviusframework.annotation.DynamicallyMappable
+import io.github.octaviusframework.annotation.PgDynamicType
 import io.github.octaviusframework.client.OctaviusClient
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
@@ -21,14 +21,14 @@ sealed interface Nota {
 
 /** Moved from one tribe to another. */
 @Serializable
-@DynamicallyMappable("tribe_transfer")
+@PgDynamicType("tribe_transfer")
 data class TribeTransfer(val from: String, val to: String) : Nota {
     override fun describe() = "moved from the tribe $from to $to"
 }
 
 /** Struck down to a lower order. `@Contextual` writes the orders under their labels, `SENATORIUS`. */
 @Serializable
-@DynamicallyMappable("demotion")
+@PgDynamicType("demotion")
 data class Demotion(@Contextual val from: Ordo, @Contextual val to: Ordo, val reason: String) : Nota {
     override fun describe() = "struck from $from to $to: $reason"
 }

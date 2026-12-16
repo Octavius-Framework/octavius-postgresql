@@ -30,7 +30,7 @@ import kotlin.time.Instant
  *
  * ```kotlin
  * @Serializable
- * @DynamicallyMappable("land_grant")
+ * @PgDynamicType("land_grant")
  * data class LandGrant(
  *     val province: String,
  *     @Contextual val iugera: BigDecimal,

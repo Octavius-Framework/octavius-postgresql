@@ -26,15 +26,15 @@ whoever registers by hand does not need that.
 
 ## The Annotations
 
-| Annotation             | Goes on      | Registers as                                    |
-|:-----------------------|:-------------|:------------------------------------------------|
-| `@PgEnumType`          | an enum      | a PostgreSQL `ENUM` type                        |
-| `@PgCompositeType`     | a data class | a PostgreSQL `COMPOSITE` type                   |
-| `@DynamicallyMappable` | any class    | a [`dynamic_dto`](dynamic-dto.md) discriminator |
+| Annotation         | Goes on      | Registers as                                    |
+|:-------------------|:-------------|:------------------------------------------------|
+| `@PgEnumType`      | an enum      | a PostgreSQL `ENUM` type                        |
+| `@PgCompositeType` | a data class | a PostgreSQL `COMPOSITE` type                   |
+| `@PgDynamicType`   | any class    | a [`dynamic_dto`](dynamic-dto.md) discriminator |
 
 They are in `pg-model`, which is multiplatform, so a class in `commonMain` can carry them.
 
-The first two take the type name from the class where you give none, `ScanRank` as `scan_rank`. `@DynamicallyMappable`
+The first two take the type name from the class where you give none, `ScanRank` as `scan_rank`. `@PgDynamicType`
 always states its name, because [the name is stored in the data](dynamic-dto.md#registering-a-class).
 
 An enum that was scanned goes by its database labels inside a `dynamic_dto` payload too, where the property is
@@ -76,5 +76,5 @@ matters, and a classpath has none: it could differ from one build to the next. R
 
 ## Next
 
-- [`dynamic_dto`](dynamic-dto.md): what `@DynamicallyMappable` registers into
+- [`dynamic_dto`](dynamic-dto.md): what `@PgDynamicType` registers into
 - [Type System](../driver/type-system.md#registering-your-own-mappings): the calls this is a shortcut for
