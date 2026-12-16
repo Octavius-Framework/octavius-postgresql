@@ -6,19 +6,20 @@ before the legacies charged on him meant anything. The testator did not execute 
 happen, and handed that over.*
 
 A plan holds the statements of one operation before any of them runs: a record, the rows under it, the key that goes
-from one to the others and does not exist yet. Then it runs them in one transaction. It is an ORM's unit of work, with
-[the statements written by you](../../DESIGN_PHILOSOPHY.md#the-orm-tax) and in your order.
+from one to the others and does not exist yet. Then it runs them in one transaction. It does the job of an ORM's unit of
+work, except that [you write the statements](../../DESIGN_PHILOSOPHY.md#the-orm-tax) and they run in your order.
 
-Where the work is decided where it runs, a [`transaction { }`](transactions-failures.md) block is simpler, and it can
-read first and decide by what it read. A plan is for when the two are apart:
+When the code that decides what to write also runs it, a [`transaction { }`](transactions-failures.md) block is simpler,
+and it can read first and decide based on what it read. A plan is for when deciding and running happen in different
+places:
 
 - **The code that builds it needs no client**, no session and no transaction. It only has to know the tables.
 - **It is a value.** It can be [handed back and merged with another](#returning-a-fragment),
   [described](#reading-one-that-went-wrong) and [run again](#running-one-twice).
 - **It is settled before it starts.** A malformed one is [refused before its first statement](#checked-before-it-runs).
 
-In return, nothing is decided on the way. A step can use what an earlier one produced, but whether it runs at all is
-known from the start. The two also go together: a block reads and locks, and a plan
+In return, nothing is decided while it runs. A step can use what an earlier one produced, but whether it runs at all
+is known from the start. A block and a plan also work together: the block reads and locks, and a plan
 [run inside it](#inside-a-block) writes.
 
 Contents:
@@ -66,8 +67,8 @@ With the plan as the receiver, `insertInto`, `select`, `update`, `deleteFrom` an
 **Two steps, however many items.** The rows go in as one statement, with
 [an array per column](../driver/bulk-writes.md#inserting). Keep a loop for what cannot share a statement, such as
 several parents whose children each need their own key. The `if` is there because
-[an empty list has no type to go out as](../driver/bulk-writes.md#empty-batches-need-a-type), and a step with nothing to
-do can simply be left out.
+[an empty list has no element type to be sent with](../driver/bulk-writes.md#empty-batches-need-a-type), and a step
+with nothing to do can simply be left out.
 
 A step ends in a `fetch*` or in `executeUpdate`. There is no `forEach*`, since a plan keeps every result, and no
 `execute()`, which takes no parameters. A plan's query runs only as a step: without `asStep()`, its terminals throw
@@ -76,8 +77,8 @@ A step ends in a `fetch*` or in `executeUpdate`. There is no `forEach*`, since a
 ## Creating or Editing
 
 A save that may create a record or edit one has an id in one case and none yet in the other. A `TransactionValue` is
-either: `toTransactionValue()` wraps the id that is there, `value()` stands for the one to come, and the steps after it
-need not know which they got.
+either: `toTransactionValue()` wraps an id that already exists, `value()` stands for the id the insert will return, and
+the steps after it need not know which they got.
 
 ```kotlin
 fun planSave(edict: Edict): TransactionPlan = TransactionPlan().apply {
@@ -124,7 +125,7 @@ val id = db.executeTransactionPlan(edictPlan)[edictId]
 merged in stays as it was, and can be run or merged elsewhere.
 
 - **The fragment that produces a value goes ahead of the one that uses it.** The other way round is refused when the
-  plan is run, before any of it has.
+  plan is run, before its first step runs.
 - **The same plan cannot be merged in twice**, not even through two others that both hold it.
 
 A helper can also take the plan as a parameter and add its steps inside `plan.apply { }`.
@@ -153,13 +154,14 @@ fun answer(petitionId: Int, draft: EdictDraft): Int = db.transaction {
 | Propagation    | A plan run inside a block                                                                     |
 |:---------------|:----------------------------------------------------------------------------------------------|
 | `REQUIRED`     | Joins the block's transaction. The default.                                                   |
-| `NESTED`       | Runs in a savepoint. Its failure takes the plan back, and the block can catch it and go on.   |
+| `NESTED`       | Runs in a savepoint. Its failure rolls the plan back, and the block can catch it and go on.   |
 | `REQUIRES_NEW` | Runs and commits on a session of its own, where the block's uncommitted rows are not visible. |
 
-**A plan that joined has no boundary of its own**, so do not catch its failure inside the block. Where the server
-refused a step, the transaction is lost, and the block's commit fails with `COMMIT_OF_FAILED_TRANSACTION`. Where a step
-failed on this side, in a `map` or a strict fetch that found no row, the steps before it stay, and the block commits
-them. A block that has to outlive its plan takes `NESTED`.
+**A plan that joined the block's transaction has no transaction or savepoint of its own**, so do not catch its failure
+inside the block. If the server refused a step, the transaction is lost, and the block's commit fails with
+`COMMIT_OF_FAILED_TRANSACTION`. If a step failed without the server refusing it, in a `map` or in a strict fetch that
+found no row, the steps before it remain in effect, and the block commits them. A block that has to outlive its plan
+takes `NESTED`.
 
 Isolation, read-only, the timeouts and a snapshot apply only to a transaction the plan opens itself; see
 [Isolation, Read-Only, Timeouts and a Snapshot](transactions-failures.md#isolation-read-only-timeouts-and-a-snapshot).
@@ -174,12 +176,12 @@ Isolation, read-only, the timeouts and a snapshot apply only to a transaction th
 "summary"  to items.value().map { "granted to ${it.size} provinces" }
 ```
 
-A result can be bound as it is where a parameter of its class could: a field, a list of fields, the count of an
+A result can be bound as it is wherever a parameter of its class could be: a field, a list of fields, the count of an
 `executeUpdate`, a [registered](../driver/composites-reflection.md#composites-onto-data-classes) class. A `Row` and a
 `Map` cannot, and that is what `map { }` is for. A `fetchRow` that found nothing binds as `NULL`.
 
 What your function throws comes as a `MappingException` that says where in the plan it was. An `OctaviusException`, such
-as a `row.get` of a column that is not there, comes as it is, with the same on its `path`:
+as a `row.get` of a column that is not there, is thrown as it is, with its place in the plan added to its `path`:
 
 ```
 Details: Step 1 of the plan, parameter 'amount': map #2 over step 0.map(#1) threw
@@ -198,8 +200,8 @@ insertInto("edict_archive").values(listOf("title", "tribute", "province"))
     .asStep().executeUpdate("row" to original.value().spread())   // @title, @tribute, @province
 ```
 
-`"row"` is only a place to put it, and is not bound. Where an entry and another parameter share a name, the one written
-later wins, as in `map + map`.
+The name `"row"` is there only because the pair needs one, and is not bound itself. Where an entry and another parameter
+share a name, the one written later wins, as in `map + map`.
 
 To leave an entry out or add one, do it in a `map { }` first. Nothing can follow `spread()`:
 
@@ -209,11 +211,12 @@ To leave an entry out or add one, do it in a `map { }` first. Nothing can follow
 
 ## Checked Before It Runs
 
-Before its transaction opens, a plan is checked whole:
+Before its transaction opens, the whole plan is checked:
 
-- **Every step's SQL is rendered**, so an `UPDATE` without its `WHERE` is refused by the number of its step, and not
-  after the steps before it have run.
-- **Every handle has to name a step ahead of the one using it.** One from a plan that was never merged in does not.
+- **Every step's SQL is rendered**, so an `UPDATE` without its `WHERE` is refused with the number of its step, before
+  any step has run.
+- **Every handle has to name a step ahead of the one using it.** A handle from a plan that was never merged in refers
+  to no step of this plan, and is refused.
 
 ## Reading One That Went Wrong
 
@@ -244,12 +247,13 @@ step 1
   @amounts   <- literal
 ```
 
-The parameters' values are not in it, so it can go into a log. Those a step ran with are on the exception's
-`queryContext`. The number is the step's place in the plan that ran, so merged into another plan, a step has another.
+The parameters' values are not in it, so it can go into a log. The values a failed step ran with are on the exception's
+`queryContext`. The number is the step's place in the plan that ran, so a step merged into another plan has a different
+number there.
 
 ## Running One Twice
 
-Running a plan does not use it up, so a retry is a loop:
+Running a plan does not consume it, so a retry is a loop:
 
 ```kotlin
 repeat(3) { attempt ->
@@ -261,11 +265,11 @@ repeat(3) { attempt ->
 }
 ```
 
-The loop goes around whatever opened the transaction. For a plan [inside a block](#inside-a-block) that is the block;
-see [Retrying concurrency failures](../driver/exceptions.md#retrying-concurrency-failures).
+Put the loop around whatever opened the transaction: for a plan [inside a block](#inside-a-block), around the block
+and not the plan; see [Retrying concurrency failures](../driver/exceptions.md#retrying-concurrency-failures).
 
 ## Next
 
 - [Transactions and Failures](transactions-failures.md): the propagation and timeout arguments a plan takes
-- [Bulk Writes](../driver/bulk-writes.md): the one statement a graph's rows go in as
+- [Bulk Writes](../driver/bulk-writes.md): many rows written as one statement
 - [Queries](queries.md): the builders a plan's steps are written with
