@@ -12,7 +12,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 | Document                                            | Description                                                                                               |
 |-----------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
 | [Quickstart](quickstart.md)                         | Dependency, connection, first query: from an empty project to a returned row                              |
-| [Octavius vs Legacy JDBC](octavius-vs-jdbc.md)      | Which JDBC surface is kept and why, what is unsupported, what answers quietly, migration map              |
+| [Octavius and JDBC](octavius-vs-jdbc.md)            | What changes against pgjdbc, which JDBC surface is kept and for whom, what each JDBC habit turns into     |
 | [Session Initialization](initialization.md)         | Entry points, `OctaviusProperties`, HikariCP pooling, startup parameters, notices, property reference     |
 | [Authentication and TLS](authentication-and-tls.md) | What the driver answers when the server asks for a password or a token, TLS modes, channel binding, OAuth |
 | [Executing Queries](queries.md)                     | Parameters, the `fetch*` family, streaming, functions and procedures, cancellation, per-query converters  |
@@ -44,7 +44,7 @@ Detailed documentation for Octavius Driver, a PostgreSQL driver for Kotlin that 
 - Stop a query that takes too long: [`cancelQuery()` and `statement_timeout`](queries.md#cancelling-a-query-in-flight)
 - Try again after a deadlock: [the retry loop](exceptions.md#retrying-concurrency-failures)
 - See every statement in the log: [`trace`](logging.md#trace-is-every-statement)
-- Come from JDBC: [what each habit turns into](octavius-vs-jdbc.md#migration-map)
+- Come from JDBC: [what each habit turns into](octavius-vs-jdbc.md#what-throws-and-what-to-use-instead)
 
 ## API Reference
 

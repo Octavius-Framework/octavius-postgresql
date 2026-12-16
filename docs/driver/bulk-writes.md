@@ -7,8 +7,8 @@ arrays in a single statement pay for one.*
 
 Many rows go in as one statement with one array parameter per column, which `UNNEST` turns back into rows. That is one
 round trip and one plan whatever the row count; [Performance](performance.md#writing) has what it saves against one
-`INSERT` at a time. There is no `addBatch()` / `executeBatch()` ([why](octavius-vs-jdbc.md#3-jdbc-batching)), and the
-array form covers `UPDATE` and `DELETE` as well as `INSERT`.
+`INSERT` at a time. There is no `addBatch()` / `executeBatch()`, and the array form covers `UPDATE` and `DELETE` as
+well as `INSERT`.
 
 Contents:
 

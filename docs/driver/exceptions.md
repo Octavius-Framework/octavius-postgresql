@@ -478,12 +478,12 @@ Wrapping a `required { }` that merely *joined* an outer transaction retries noth
 
 The exception you catch depends on which door you came in through.
 
-| Entry point                                                                        | You catch                                                                                                                                                        |
-|:-----------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                        |
-| A raw `java.sql.Connection` (`dataSource.connection`)                              | `java.sql.SQLException`, or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-is-explicitly-unsupported) |
-| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                            |
-| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                               |
+| Entry point                                                                        | You catch                                                                                                                                                             |
+|:-----------------------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                             |
+| A raw `java.sql.Connection` (`dataSource.connection`)                              | `java.sql.SQLException`, or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-throws-and-what-to-use-instead) |
+| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                                 |
+| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                                    |
 
 ### The `SQLException` of a raw connection
 

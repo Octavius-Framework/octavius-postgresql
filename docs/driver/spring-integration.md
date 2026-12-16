@@ -295,7 +295,7 @@ connection can tell.
 
 `driver-spring-integration` depends on `spring-boot-starter-jdbc`, so Boot creates `JdbcTemplate` and `JdbcClient` beans
 as well. They exist but do not work: they bind parameters through `PreparedStatement` and read rows through `ResultSet`,
-and Octavius implements neither; see [Octavius vs Legacy JDBC](octavius-vs-jdbc.md).
+and Octavius implements neither; see [Octavius and JDBC](octavius-vs-jdbc.md).
 
 | Feature                                                    | Works | Notes                                                                                                           |
 |:-----------------------------------------------------------|:------|:----------------------------------------------------------------------------------------------------------------|
