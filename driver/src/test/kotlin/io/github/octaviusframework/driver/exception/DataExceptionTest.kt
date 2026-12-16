@@ -94,12 +94,12 @@ class DataExceptionTest : AbstractIntegrationTest() {
     }
 
     /** A `circle` is 24 bytes: a centre and a radius. This writes [bytes] of them. */
-    private class ClipeusCodec(bytes: Int) : TypeCodec<Clipeus> {
+    private class ClipeusCodec(private val bytes: Int) : TypeCodec<Clipeus> {
         override val pgTypeName = "circle"
         override val kotlinClass = Clipeus::class
         override val isDefaultForKotlinType = true
-        override val fromBinary: (ByteArray, Int, Int) -> Clipeus = { _, _, _ -> Clipeus }
-        override val toBinary: (Clipeus, PgByteWriter) -> Unit = { _, writer -> repeat(bytes) { writer.writeByte(0) } }
+        override fun fromBinary(data: ByteArray, offset: Int, length: Int) = Clipeus
+        override fun toBinary(value: Clipeus, writer: PgByteWriter) = repeat(bytes) { writer.writeByte(0) }
     }
 
     private object Clipeus

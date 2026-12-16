@@ -21,11 +21,11 @@ interface TypeCodec<T : Any> {
     val isDefaultForKotlinType: Boolean get() = false
 
     /**
-     * Reads a value from the bytes, at an offset and for a length. The array holds the whole row and may be reused for
-     * the next, so copy what you keep.
+     * Reads a value from the [length] bytes of [data] starting at [offset]. The array holds the whole row and may be
+     * reused for the next, so copy what you keep.
      */
-    val fromBinary: (ByteArray, Int, Int) -> T
-    /** Writes a value. */
-    val toBinary: (T, PgByteWriter) -> Unit
+    fun fromBinary(data: ByteArray, offset: Int, length: Int): T
+    /** Writes [value] to [writer]. */
+    fun toBinary(value: T, writer: PgByteWriter)
 }
 

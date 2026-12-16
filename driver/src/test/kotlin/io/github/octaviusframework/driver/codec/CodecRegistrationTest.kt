@@ -20,12 +20,10 @@ class ClipeusCodec : TypeCodec<Clipeus> {
     override val kotlinClass: KClass<Clipeus> = Clipeus::class
     override val isDefaultForKotlinType: Boolean = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> Clipeus = { _, _, _ ->
-        Clipeus("umbo")
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int) = Clipeus("umbo")
 
     // Every shield goes out as the unit circle: what the tests write one for is the type it is declared as
-    override val toBinary: (Clipeus, PgByteWriter) -> Unit = { _, writer ->
+    override fun toBinary(value: Clipeus, writer: PgByteWriter) {
         writer.writeDouble(0.0)
         writer.writeDouble(0.0)
         writer.writeDouble(1.0)
@@ -83,8 +81,8 @@ class CodecRegistrationTest : AbstractIntegrationTest() {
                 override val oid: Int? = null
                 override val kotlinClass = Arma::class
                 override val isDefaultForKotlinType = true
-                override val fromBinary: (ByteArray, Int, Int) -> Arma = { _, _, _ -> Parma("umbo") }
-                override val toBinary: (Arma, PgByteWriter) -> Unit = { _, writer ->
+                override fun fromBinary(data: ByteArray, offset: Int, length: Int): Arma = Parma("umbo")
+                override fun toBinary(value: Arma, writer: PgByteWriter) {
                     writer.writeDouble(0.0)
                     writer.writeDouble(0.0)
                     writer.writeDouble(1.0)

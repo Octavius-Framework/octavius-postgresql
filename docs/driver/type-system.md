@@ -353,13 +353,13 @@ class ClipeusCodec : TypeCodec<Clipeus> {
     override val kotlinClass = Clipeus::class
     override val isDefaultForKotlinType = true   // a Clipeus parameter goes out as a circle
 
-    override val fromBinary: (ByteArray, Int, Int) -> Clipeus = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int) =
         Clipeus(data.getDoubleBE(offset), data.getDoubleBE(offset + 8), data.getDoubleBE(offset + 16))
-    }
-    override val toBinary: (Clipeus, PgByteWriter) -> Unit = { shield, writer ->
-        writer.writeDouble(shield.x)
-        writer.writeDouble(shield.y)
-        writer.writeDouble(shield.radius)
+
+    override fun toBinary(value: Clipeus, writer: PgByteWriter) {
+        writer.writeDouble(value.x)
+        writer.writeDouble(value.y)
+        writer.writeDouble(value.radius)
     }
 }
 
@@ -367,8 +367,8 @@ session.typeManager.registerCodec(ClipeusCodec())
 ```
 
 > [!WARNING]
-> **The array holds the whole row, and the next row may be read into the same one.** Read from `offset` for the length
-> you are given, and copy whatever you keep.
+> **The array holds the whole row, and the next row may be read into the same one.** Read `length` bytes from `offset`,
+> and copy whatever you keep.
 
 With no `pgSchema`, a codec takes every type of that name, also one created later, once the catalog is read again. With
 one, the type has to exist when you register it.

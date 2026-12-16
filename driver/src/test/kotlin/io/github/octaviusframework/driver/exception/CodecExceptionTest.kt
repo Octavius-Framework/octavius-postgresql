@@ -20,22 +20,18 @@ class CodecExceptionTest {
         override val pgTypeName: String = "varchar"
         override val oid: Int = 1043
         override val kotlinClass: KClass<String> = String::class
-        override val fromBinary: (ByteArray, Int, Int) -> String = { _, _, _ ->
+        override fun fromBinary(data: ByteArray, offset: Int, length: Int): String =
             throw IllegalArgumentException("Fake decode error")
-        }
-        override val toBinary: (String, PgByteWriter) -> Unit = { _, _ ->
+        override fun toBinary(value: String, writer: PgByteWriter) =
             throw IllegalStateException("Fake encode error")
-        }
     }
 
     private val successCodec = object : TypeCodec<String> {
         override val pgTypeName: String = "varchar"
         override val oid: Int = 1043
         override val kotlinClass: KClass<String> = String::class
-        override val fromBinary: (ByteArray, Int, Int) -> String = { data, offset, length ->
-            String(data, offset, length)
-        }
-        override val toBinary: (String, PgByteWriter) -> Unit = { _, _ ->
+        override fun fromBinary(data: ByteArray, offset: Int, length: Int) = String(data, offset, length)
+        override fun toBinary(value: String, writer: PgByteWriter) {
             // do nothing for successful encode test that doesn't check writer
         }
     }

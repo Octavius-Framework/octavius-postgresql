@@ -11,8 +11,8 @@ internal object OidCodec : TypeCodec<Int> {
     override val pgSchema: String = "pg_catalog"
     override val oid: Int = 26
     override val kotlinClass = Int::class
-    override val fromBinary: (ByteArray, Int, Int) -> Int = { data, offset, _ -> data.getIntBE(offset) }
-    override val toBinary: (Int, PgByteWriter) -> Unit = { value, writer ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Int = data.getIntBE(offset)
+    override fun toBinary(value: Int, writer: PgByteWriter) {
         writer.writeInt(value)
     }
 }
@@ -22,8 +22,9 @@ internal object NameCodec : TypeCodec<String> {
     override val pgSchema: String = "pg_catalog"
     override val oid: Int = 19
     override val kotlinClass = String::class
-    override val fromBinary = TextCodec.fromBinary
-    override val toBinary = TextCodec.toBinary
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String =
+        TextCodec.fromBinary(data, offset, length)
+    override fun toBinary(value: String, writer: PgByteWriter) = TextCodec.toBinary(value, writer)
 }
 
 internal object CharCodec : TypeCodec<String> {
@@ -31,8 +32,9 @@ internal object CharCodec : TypeCodec<String> {
     override val pgSchema: String = "pg_catalog"
     override val oid: Int = 18
     override val kotlinClass = String::class
-    override val fromBinary = TextCodec.fromBinary
-    override val toBinary = TextCodec.toBinary
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String =
+        TextCodec.fromBinary(data, offset, length)
+    override fun toBinary(value: String, writer: PgByteWriter) = TextCodec.toBinary(value, writer)
 }
 
 internal object PgLsnCodec : TypeCodec<PgLsn> {
@@ -41,8 +43,8 @@ internal object PgLsnCodec : TypeCodec<PgLsn> {
     override val oid: Int = 3220
     override val kotlinClass = PgLsn::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> PgLsn = { data, offset, _ -> PgLsn(data.getLongBE(offset)) }
-    override val toBinary: (PgLsn, PgByteWriter) -> Unit = { value, writer ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgLsn = PgLsn(data.getLongBE(offset))
+    override fun toBinary(value: PgLsn, writer: PgByteWriter) {
         writer.writeLong(value.value)
     }
 }

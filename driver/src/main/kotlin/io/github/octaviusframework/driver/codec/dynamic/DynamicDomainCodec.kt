@@ -26,10 +26,8 @@ internal class DynamicDomainCodec<T : Any>(
 
     override val isDefaultForKotlinType = false
 
-    override val fromBinary: (ByteArray, Int, Int) -> T
-        get() = delegate.fromBinary
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): T = delegate.fromBinary(data, offset, length)
 
-    override val toBinary: (T, PgByteWriter) -> Unit
-        get() = delegate.toBinary
+    override fun toBinary(value: T, writer: PgByteWriter) = delegate.toBinary(value, writer)
 }
 

@@ -42,15 +42,14 @@ internal object TimestamptzCodec : TypeCodec<Instant> {
     override val kotlinClass = Instant::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> Instant = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Instant =
         when (val micros = data.getLongBE(offset)) {
             Long.MAX_VALUE -> Instant.DISTANT_FUTURE
             Long.MIN_VALUE -> Instant.DISTANT_PAST
             else -> microsToInstant(micros)
         }
-    }
 
-    override val toBinary: (Instant, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: Instant, writer: PgByteWriter) {
         when (value) {
             Instant.DISTANT_FUTURE -> writer.writeLong(Long.MAX_VALUE)
             Instant.DISTANT_PAST -> writer.writeLong(Long.MIN_VALUE)
@@ -66,15 +65,14 @@ internal object TimestampCodec : TypeCodec<LocalDateTime> {
     override val kotlinClass = LocalDateTime::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> LocalDateTime = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): LocalDateTime =
         when (val micros = data.getLongBE(offset)) {
             Long.MAX_VALUE -> LocalDateTime.DISTANT_FUTURE
             Long.MIN_VALUE -> LocalDateTime.DISTANT_PAST
             else -> microsToInstant(micros).toLocalDateTime(TimeZone.UTC)
         }
-    }
 
-    override val toBinary: (LocalDateTime, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: LocalDateTime, writer: PgByteWriter) {
         when (value) {
             LocalDateTime.DISTANT_FUTURE -> writer.writeLong(Long.MAX_VALUE)
             LocalDateTime.DISTANT_PAST -> writer.writeLong(Long.MIN_VALUE)
@@ -90,15 +88,14 @@ internal object DateCodec : TypeCodec<LocalDate> {
     override val kotlinClass = LocalDate::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> LocalDate = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): LocalDate =
         when (val days = data.getIntBE(offset)) {
             Int.MAX_VALUE -> LocalDate.DISTANT_FUTURE
             Int.MIN_VALUE -> LocalDate.DISTANT_PAST
             else -> LocalDate.fromEpochDays(days + PG_EPOCH_DAYS)
         }
-    }
 
-    override val toBinary: (LocalDate, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: LocalDate, writer: PgByteWriter) {
         when (value) {
             LocalDate.DISTANT_FUTURE -> writer.writeInt(Int.MAX_VALUE)
             LocalDate.DISTANT_PAST -> writer.writeInt(Int.MIN_VALUE)
@@ -124,9 +121,9 @@ internal object TimeCodec : TypeCodec<LocalTime> {
 
     private const val PG_TIME_24_HOURS_MICROS = 86400000000L
 
-    override val fromBinary: (ByteArray, Int, Int) -> LocalTime = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): LocalTime {
         val micros = data.getLongBE(offset)
-        if (micros == PG_TIME_24_HOURS_MICROS) {
+        return if (micros == PG_TIME_24_HOURS_MICROS) {
             LocalTime.MAX
         } else {
             val secondsOfDay = (micros / 1000000).toInt()
@@ -138,7 +135,7 @@ internal object TimeCodec : TypeCodec<LocalTime> {
         }
     }
 
-    override val toBinary: (LocalTime, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: LocalTime, writer: PgByteWriter) {
         if (value == LocalTime.MAX) {
             writer.writeLong(PG_TIME_24_HOURS_MICROS)
         } else {
@@ -155,12 +152,12 @@ internal object IntervalCodec : TypeCodec<PgInterval> {
     override val kotlinClass = PgInterval::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgInterval = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgInterval {
         val time = data.getLongBE(offset)
         val days = data.getIntBE(offset + 8)
         val months = data.getIntBE(offset + 12)
 
-        when {
+        return when {
             time == Long.MAX_VALUE && days == Int.MAX_VALUE && months == Int.MAX_VALUE ->
                 PgInterval.Infinity
 
@@ -172,7 +169,7 @@ internal object IntervalCodec : TypeCodec<PgInterval> {
         }
     }
 
-    override val toBinary: (PgInterval, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgInterval, writer: PgByteWriter) {
         when (value) {
             is PgInterval.Finite -> {
                 writer.writeLong(value.time)

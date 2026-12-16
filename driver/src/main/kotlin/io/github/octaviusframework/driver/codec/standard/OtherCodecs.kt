@@ -11,8 +11,10 @@ internal object BooleanCodec : TypeCodec<Boolean> {
     override val oid: Int = 16
     override val kotlinClass = Boolean::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Boolean = { data, offset, _ -> data[offset].toInt() != 0 }
-    override val toBinary: (Boolean, PgByteWriter) -> Unit = { value, writer -> writer.writeByte(if (value) 1.toByte() else 0.toByte()) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Boolean = data[offset].toInt() != 0
+    override fun toBinary(value: Boolean, writer: PgByteWriter) {
+        writer.writeByte(if (value) 1.toByte() else 0.toByte())
+    }
 }
 
 
@@ -23,8 +25,11 @@ internal object ByteaCodec : TypeCodec<ByteArray> {
     override val kotlinClass = ByteArray::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> ByteArray = { data, offset, length -> data.copyOfRange(offset, offset + length) }
-    override val toBinary: (ByteArray, PgByteWriter) -> Unit = { value, writer -> writer.writeBytes(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): ByteArray =
+        data.copyOfRange(offset, offset + length)
+    override fun toBinary(value: ByteArray, writer: PgByteWriter) {
+        writer.writeBytes(value)
+    }
 }
 
 internal object VoidCodec : TypeCodec<Unit> {
@@ -34,9 +39,10 @@ internal object VoidCodec : TypeCodec<Unit> {
     override val kotlinClass = Unit::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> Unit = { _, _, _ -> }
-    override val toBinary: (Unit, PgByteWriter) -> Unit =
-        { _, _ -> throw IllegalArgumentException("Cannot send Unit/void as parameter") }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int) {}
+    override fun toBinary(value: Unit, writer: PgByteWriter) {
+        throw IllegalArgumentException("Cannot send Unit/void as parameter")
+    }
 }
 
 internal object UuidCodec : TypeCodec<Uuid> {
@@ -46,11 +52,10 @@ internal object UuidCodec : TypeCodec<Uuid> {
     override val kotlinClass = Uuid::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> Uuid = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Uuid =
         Uuid.fromLongs(data.getLongBE(offset), data.getLongBE(offset + 8))
-    }
 
-    override val toBinary: (Uuid, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: Uuid, writer: PgByteWriter) {
         value.toLongs { msb, lsb ->
             writer.writeLong(msb)
             writer.writeLong(lsb)

@@ -55,6 +55,13 @@
   difference. A `catch (e: SQLExceptionWrapper)` becomes `catch (e: SQLException)`, and `e.findOctaviusCause()` takes the
   place of `e.wrappedException`.
 
+- **[BREAKING]** `TypeCodec.fromBinary` and `toBinary` are functions, `fromBinary(data, offset, length)` and
+  `toBinary(value, writer)`, in place of properties holding lambdas. A codec of your own changes
+  `override val fromBinary: (ByteArray, Int, Int) -> T = { data, offset, length -> … }` into
+  `override fun fromBinary(data: ByteArray, offset: Int, length: Int): T`, and `toBinary` the same way. A codec written
+  in Java implements two plain methods, where it returned a `Function3` and `Unit.INSTANCE`. Reading a value no longer
+  boxes its offset and length into `Integer`s on each column of each row.
+
 - A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
   `dblink` could not reach is `could not establish connection`, without the host or the reason.
 

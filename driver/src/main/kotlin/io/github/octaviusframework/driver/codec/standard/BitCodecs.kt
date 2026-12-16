@@ -12,7 +12,7 @@ internal object BitCodec : TypeCodec<BitSet> {
     override val kotlinClass = BitSet::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> BitSet = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): BitSet {
         val bitLen = data.getIntBE(offset)
         val bitSet = BitSet(bitLen)
         for (i in 0 until bitLen) {
@@ -22,10 +22,10 @@ internal object BitCodec : TypeCodec<BitSet> {
                 bitSet.set(i)
             }
         }
-        bitSet
+        return bitSet
     }
 
-    override val toBinary: (BitSet, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: BitSet, writer: PgByteWriter) {
         val bitLen = value.length()
         writer.writeInt(bitLen)
         val byteLen = (bitLen + 7) / 8
@@ -47,6 +47,7 @@ internal object VarbitCodec : TypeCodec<BitSet> {
     override val oid: Int = 1562
     override val kotlinClass = BitSet::class
 
-    override val fromBinary = BitCodec.fromBinary
-    override val toBinary = BitCodec.toBinary
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): BitSet =
+        BitCodec.fromBinary(data, offset, length)
+    override fun toBinary(value: BitSet, writer: PgByteWriter) = BitCodec.toBinary(value, writer)
 }
