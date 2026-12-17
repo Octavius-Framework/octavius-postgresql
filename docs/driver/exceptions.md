@@ -80,7 +80,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
 * If the server *also* reported an error, the server's error wins.
-* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason: `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`. A `CancellationException` or an `InterruptedException` from the block is not wrapped: it is thrown as it came, ahead of any error the server sent while the rest was drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it.
+* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are not wrapped. They are thrown as they came, once the rest of the result is drained and ahead of any error the server sent meanwhile: an `IOException` stays an `IOException`, a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it. The stack trace already points at the block's line, which is all a wrapper would have added.
 
 ## Message format and logging
 
@@ -401,13 +401,12 @@ a record's fields, an array's elements and a multirange's ranges give a position
 `PATH: step 3 -> parameter 'amount' -> map #1 -> founded`. `COLUMN_NOT_FOUND` adds no segment, a lookup that found
 nothing not being a location; the name asked for is in the message.
 
-| Reason (`MappingExceptionReason`) | When                                                                                                             |
-|:----------------------------------|:-----------------------------------------------------------------------------------------------------------------|
-| `COLUMN_NOT_FOUND`                | No column, composite attribute, record field or array element by that name or at that position                   |
-| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, for a non-nullable property, array element or map value; an attribute a written class lacks  |
-| `NO_CONVERTER_FOUND`              | No converter for that source and target, or for a parameter of a class no codec encodes                          |
-| `CONVERSION_ERROR`                | A conversion failed, or a converter returned a type other than the one asked for                                 |
-| `BLOCK_FAILED`                    | The block given to `forEachRow`, `forEachObject` or `forEachField` threw something of its own; it is the `cause` |
+| Reason (`MappingExceptionReason`) | When                                                                                                            |
+|:----------------------------------|:----------------------------------------------------------------------------------------------------------------|
+| `COLUMN_NOT_FOUND`                | No column, composite attribute, record field or array element by that name or at that position                  |
+| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, for a non-nullable property, array element or map value; an attribute a written class lacks |
+| `NO_CONVERTER_FOUND`              | No converter for that source and target, or for a parameter of a class no codec encodes                         |
+| `CONVERSION_ERROR`                | A conversion failed, or a converter returned a type other than the one asked for                                |
 
 ### 17. `DatabaseSystemException`
 

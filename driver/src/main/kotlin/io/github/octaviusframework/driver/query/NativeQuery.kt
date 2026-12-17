@@ -73,8 +73,7 @@ class NativeQuery internal constructor(
      * of them under `0`. The iteration is one running statement: `statement_timeout` covers [block], and [block]
      * must not query this session.
      *
-     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws other than an [OctaviusException], a
-     * `CancellationException` or an [InterruptedException], which pass as they are.
+     * Whatever [block] throws comes back as it was, once the rest of the result has been drained.
      */
     fun forEachRow(vararg params: Any?, fetchSize: Int, block: (Row) -> Unit) {
         val execution = beginExecution()

@@ -4,6 +4,13 @@
 
 #### Changed
 
+- **[BREAKING]** An exception thrown by the block of `forEachRow`, `forEachObject` or `forEachField` comes back as it
+  was, so an `IOException` from a write that broke off reaches a handler waiting for one. Anything but an
+  `OctaviusException`, a `CancellationException` or an `InterruptedException` came wrapped in
+  `MappingException(BLOCK_FAILED)`, which is gone; a `catch` written for the wrapper has to name the block's own type
+  instead. It is thrown once the rest of the result is drained, ahead of any error the server sent meanwhile, as a
+  cancellation already was.
+
 - **[BREAKING]** A `Range<T>` or `MultiRange<T>` sent without a type goes out as the built-in range type over its
   element class, whatever custom range types share the subtype. The type with the highest OID won before, so
   `CREATE TYPE tenure_range AS RANGE (subtype = int4)` turned every `Range<Int>` on that database into a `tenure_range`,
