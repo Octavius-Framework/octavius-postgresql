@@ -124,11 +124,11 @@ A `ReplicatedTransaction` carries its `xid`, its `commitLsn` and `committedAt`, 
 read. What it holds is read from the connection as you go through it, so a transaction of a million rows takes no more
 memory than the row being read. That makes three rules:
 
-* **`changes`, `messages` and `entries` are three views of one pass.** Read one of them, once; a second raises
+* **`changes`, `messages` and `entries` are three views of one pass.** Read one of them, once; a second throws
   `InvalidOperationException(RESOURCE_CLOSED)`. `changes` holds the changes alone, `messages` the
   [messages](#logical-messages) alone, and `entries` both in the order they were made, each a `TransactionEntry`:
   a `Change` or a `LogicalMessage`.
-* **Only inside the block.** Once the block returns, the stream reads on, and reading the transaction raises
+* **Only inside the block.** Once the block returns, the stream reads on, and reading the transaction throws
   `RESOURCE_CLOSED`. Keep what you need from it, the rows or what you map them onto; those stay readable.
 * **What the block does not read is skipped.** A block that looks only at `committedAt`, or stops halfway through the
   changes, still has the whole transaction acknowledged when it returns.
@@ -177,11 +177,11 @@ that did not has `old` as `null`, and the key in `new`.
 An update does not send a TOASTed value it left as it was: one PostgreSQL stored out of line because it was still large
 after compression. Whether a value is TOASTed depends on the value, not on the column, so the same column comes in one
 update and not in the next. The new row of an update holds the columns that came, and `Change.Update.unchanged` names
-the others. Reading one of those by name raises `MappingException(COLUMN_NOT_FOUND)`.
+the others. Reading one of those by name throws `MappingException(COLUMN_NOT_FOUND)`.
 
 > [!WARNING]
 > **A property for an unchanged column fails the mapping.** The new row maps as the row of a query that left the column
-> out, so `change.new.toObject<Senator>()` raises `MappingException(REQUIRED_ATTRIBUTE_MISSING)` where the update did
+> out, so `change.new.toObject<Senator>()` throws `MappingException(REQUIRED_ATTRIBUTE_MISSING)` where the update did
 > not send the toga, `toga: String?` included. Declared `toga: String? = null`, it reads as `null` there: the same
 > `null` as a toga that is `NULL`. Tests with short values never see either, since only a value large enough to be
 > TOASTed goes unsent.
@@ -347,7 +347,7 @@ When the stream ends, the transactions whose stages have not completed are not a
 
 `close()`, from any thread, tells the server what was acknowledged, ends the stream, closes its connection and makes
 `forEach…` return. A transaction the stream was closed inside is not acknowledged and comes again next time: its
-block's reading raises `RESOURCE_CLOSED`, which `forEachTransaction` lets go instead of throwing.
+block's reading throws `RESOURCE_CLOSED`, which `forEachTransaction` lets go instead of throwing.
 
 ```kotlin
 val stream = startPgOutput(url, properties, "curia_mirror", listOf("curia_mirror"))
@@ -358,8 +358,8 @@ stream.close()
 reader.join()
 ```
 
-One `forEach…` reads a stream at a time; a second raises `CONNECTION_BUSY`. Where the server ends the session,
-`forEach…` raises `SessionTerminatedException`, and where the connection fails, `NetworkException`.
+One `forEach…` reads a stream at a time; a second throws `CONNECTION_BUSY`. Where the server ends the session,
+`forEach…` throws `SessionTerminatedException`, and where the connection fails, `NetworkException`.
 
 **The stream keeps itself connected.** The server ends a replication connection that has told it nothing for
 `wal_sender_timeout`, a minute by default. The stream tells it what was received and acknowledged every

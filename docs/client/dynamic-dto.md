@@ -7,6 +7,17 @@ what **this one** was, and it travelled with it.*
 One column holding whichever of several unrelated shapes a row happens to carry. A `COMPOSITE` fixes the shape
 at schema level; this fixes it per row, and the discriminator is stored in the data beside the payload.
 
+Contents:
+- [The Case a Composite Cannot Cover](#the-case-a-composite-cannot-cover)
+- [Where It Goes](#where-it-goes)
+- [Creating the Type](#creating-the-type)
+- [Registering a Class](#registering-a-class)
+- [Payload Keys](#payload-keys)
+- [Reading](#reading)
+- [Writing](#writing)
+- [What JSON Does Not Carry](#what-json-does-not-carry)
+- [Another `Json`](#another-json)
+
 ## The Case a Composite Cannot Cover
 
 ```sql
@@ -36,15 +47,15 @@ The column comes back as whatever supertype you ask for, each row decoded as the
 names. A composite's shape is decided once, in the schema, for every row.
 
 Where the shape *is* fixed, use a composite: no JSON to encode, no discriminator to keep honest, no document for the
-server to walk into before it can compare a field, and [ahead](performance.md#a-composite-or-a-dynamic_dto) writing,
-reading and filtering. Where nothing is stored (an object built in the projection, a parent read with its
-children), a [`ROW(...)` of keys and values](../driver/composites-reflection.md#pgrecord-anonymous-row) reads into
-the class asked for with nothing registered, every field keeping its column's type. A `dynamic_dto` built in a query
-is for [a class chosen per row](#a-class-chosen-by-the-query).
+server to walk into before it can compare a field, and [faster](performance.md#a-composite-or-a-dynamic_dto) to write,
+read and filter. Where nothing is stored (an object built in the projection, a parent read with its children), a
+[`ROW(...)` of keys and values](../driver/composites-reflection.md#pgrecord-anonymous-row) reads into the class asked
+for with nothing registered, every field keeping its column's type. Build a `dynamic_dto` in the query instead where the
+class differs from row to row; see [A class chosen by the query](#a-class-chosen-by-the-query).
 
 ## Where It Goes
 
-A column is one place. There are three more, and none of them needs anything the column did not.
+Besides a column, a `dynamic_dto` goes in three more places, each with the same type and the same registrations.
 
 ### Several shapes in one array
 
@@ -60,7 +71,7 @@ val back: List<Benefit> = db.select("benefits").from("veterans").where("name = @
     .fetchFieldStrict("n" to "Marcus")
 ```
 
-The list needs no wrapping, and comes back as the supertype asked for, or as `List<Any>` where the shapes have
+A plain Kotlin list goes in as it is, and comes back as the supertype asked for, or as `List<Any>` where the shapes have
 nothing in common.
 
 ### A class chosen by the query
@@ -115,9 +126,9 @@ val archived = db.rawQuery("SELECT id, dynamic_dto(record_type, payload) AS reco
     .fetchObjects<Archived>()
 ```
 
-A single value goes in as `SELECT (@r).type_name, (@r).data_payload`. Neither direction touches the document, since
-the discriminator sits beside the payload rather than inside it. The price is that every statement touching the
-table spells the conversion out itself.
+A single value goes in as `SELECT (@r).type_name, (@r).data_payload`. Neither direction looks inside the JSON, since the
+discriminator sits beside the payload rather than inside it. The price is that every statement touching the table spells
+the conversion out itself.
 
 ## Creating the Type
 
@@ -129,31 +140,32 @@ CREATE TYPE public.dynamic_dto AS (type_name text, data_payload jsonb);
 
 `DYNAMIC_DTO_DDL` is that, plus the `dynamic_dto(text, jsonb)` constructor the SQL above calls, which PostgreSQL does
 not create for a composite, and two `to_dynamic_dto` overloads; running it twice is harmless. Put it in a migration,
-or call `install()` where a migration would be ceremony:
+or run it at startup where a migration would be ceremony, and then have the driver read its type catalogue again:
 
 ```kotlin
-db.dynamicTypes.install()
+db.rawQuery(DYNAMIC_DTO_DDL).execute()
+db.execute { reloadTypes() }
 ```
 
-`install()` also reloads the driver's type catalogue. The catalogue is read once per database, on the first
-connection, so a type created after that is unknown to every session until a reload, and a column of it comes back
-as an unknown OID. A type that existed before anything connected needs no reload.
+The catalogue is read once per database, on the first connection, so a type created after that is unknown to every
+session until a reload, and a column of it comes back as an unknown OID. A type that existed before anything connected
+needs no reload, and a run of [the migrator](../migrations/quickstart.md#a-migration-that-creates-a-type) that applied
+anything ends with that reload itself.
 
 ## Registering a Class
 
 ```kotlin
 db.dynamicTypes.register<LandGrant>("land_grant")     // states the name
-db.dynamicTypes.register<LandGrant>()                 // reads @DynamicallyMappable
+db.dynamicTypes.register<LandGrant>()                 // reads @PgDynamicType
 db.dynamicTypes.register(kClass, "land_grant")        // for a scanner that found the class
 ```
 
 The class has to be `@Serializable`. The name is stated rather than derived from the class, because it is stored in
-every row and a rename must not orphan them; stated at the call, it wins over `@DynamicallyMappable`.
+every row and a rename must not orphan them; stated at the call, it wins over `@PgDynamicType`.
 
-Registration is **global to the database**, so it belongs at startup. Every client on the database reads the same
-names, and a class is read and written with the `Json` of the client that registered it, whichever client a query
-runs through. Two names for one class and one name for two classes are refused; the same class under the same name
-again changes nothing, its `Json` included.
+Registration is **global to the database**, so it belongs at startup, and every client on the database reads the same
+names. Registering one class under two names, or two classes under one name, is refused. Registering the same class
+under the same name again changes nothing.
 
 ## Payload Keys
 
@@ -179,8 +191,8 @@ A `bytea`, an `interval` and a range are the exceptions. `to_jsonb` writes them 
 [`ROW(...)`](../driver/composites-reflection.md#pgrecord-anonymous-row), whose fields keep their types.
 
 A `@SerialName` is converted like the property's own name, so `@PgName` is the way to give a key as it is. These are
-the keys of `octaviusSnakeCaseJson`, the client's default; a payload keyed by the Kotlin names, as a stock `Json`
-writes it, reads under `octaviusJson`, given to the client or [to one query](#a-different-json-for-one-query).
+the keys of `octaviusSnakeCaseJson`, the default; a payload keyed by the Kotlin names, as a stock `Json` writes it,
+reads under `octaviusJson`, given to [`useJson`](#another-json) or [to one query](#for-one-query).
 
 ## Reading
 
@@ -189,12 +201,12 @@ writes it, reads under `octaviusJson`, given to the client or [to one query](#a-
 | the registered class | that class                                              |
 | a supertype          | whichever registered class the row's `type_name` names  |
 | `Any`                | the same                                                |
-| `DynamicDto`         | the raw form: the discriminator and the payload as text |
+| `PgComposite`        | the raw form: the discriminator and the payload as text |
 | `Map<String, Any?>`  | the composite's own two attributes                      |
 
-A name nothing is registered under, and a payload that does not fit the class, are both `MappingException`s naming
-what they found rather than half-filling an object. `DynamicDto.dataPayload` is the JSON as text;
-`Json.parseToJsonElement` makes a tree of it.
+Reading a `type_name` that nothing is registered under, or a payload that does not fit its class, throws a
+`MappingException` naming what it found, rather than half-filling an object. The raw form needs no name registered: its
+`get<String>("type_name")` and `get<String>("data_payload")` are what the row holds.
 
 ## Writing
 
@@ -208,17 +220,17 @@ data class Decoration(val award: Honour, val citation: Triumph)   // public.deco
 // citation is declared public.dynamic_dto  → written as a dynamic_dto
 ```
 
-A value that does not belong in the declared destination is a `MappingException(NO_CONVERTER_FOUND)` naming both.
+Writing a value that does not belong in the declared destination throws `MappingException(NO_CONVERTER_FOUND)`,
+naming both.
 
-A `DynamicDto` read earlier goes back as it is, its name not checked against the registry. Nothing but a read
-makes one.
+A `PgComposite` read earlier goes back as it is, its name not checked against the registry.
 
 ### A class registered as a composite too
 
 Such a class can go in as either, so where nothing declares which (a parameter on its own, or the first element of
 a list whose array type it would decide), it is refused with a `MappingException(CONVERSION_ERROR)` naming both
 registrations. That holds whichever column the value is going into: the driver states each parameter's type before
-the server has looked at the statement. `withPgType` names the one meant:
+the server has looked at the statement. `withPgType` says which one is meant:
 
 ```kotlin
 db.insertInto("veterans").values(listOf("name", "honour", "benefit"))
@@ -229,7 +241,7 @@ db.insertInto("veterans").values(listOf("name", "honour", "benefit"))
     )
 ```
 
-A list of it is named once, with `isArray = true`.
+A list of it is named once, with `isArray = true`: `honours.withPgType("dynamic_dto", "public", isArray = true)`.
 
 ## What JSON Does Not Carry
 
@@ -239,21 +251,21 @@ column of their own come out differently under the default serializer:
 | Type              | What the default serializer writes    | What that costs                                                  |
 |:------------------|:--------------------------------------|:-----------------------------------------------------------------|
 | `BigDecimal`      | nothing, as it has no serializer      | the class does not encode at all                                 |
-| `LocalDate`       | `+999999999-12-31` for `infinity`     | past what a `date` holds, so reading it back raises              |
+| `LocalDate`       | `+999999999-12-31` for `infinity`     | past what a `date` holds, so reading it back throws              |
 | `LocalDateTime`   | `+999999999-12-31T23:59:59.999999999` | the same, a `timestamp` stopping at 294276 AD                    |
 | `Instant`         | `+100000-01-01T00:00:00Z`             | a year a `timestamptz` does hold, so it comes back quietly wrong |
 | `LocalTime`       | `23:59:59.999999999` for `24:00:00`   | the `24:00:00` that `to_jsonb` writes does not read back at all  |
 | any date at all   | ISO-8601                              | outside years `0001`..`9999`, PostgreSQL will not read it back   |
 | a registered enum | the Kotlin constant's own name        | `Praetor` in the payload where the enum column holds `PRAETOR`   |
 
-Each is answered by one annotation on the property:
+Each is fixed by one annotation on the property:
 
 ```kotlin
 @PgEnumType                               // labels are SNAKE_CASE_UPPER in the database
 enum class Magistrature { Quaestor, Aedile, Praetor, Consul }
 
 @Serializable
-@DynamicallyMappable("land_grant")
+@PgDynamicType("land_grant")
 data class LandGrant(
     val province: String,
     @Contextual val iugera: BigDecimal,      // a bare JSON number, every digit kept
@@ -262,18 +274,19 @@ data class LandGrant(
 )
 ```
 
-Without `@Contextual` a property keeps the default serializer. The first five come from `octaviusSerializersModule`,
-which the client's `dynamicJson` carries; they write PostgreSQL's spelling and read either spelling back, so a payload
-built in SQL still decodes. The enum's labels are the ones it was **registered** under, read off the driver's
-registry, so `typeManager.registerEnum` and a scan by `@PgEnumType` both cover it, and the enum needs no
-`@Serializable` of its own. An enum the driver has never been told about keeps the default, and one registered
-between two queries applies to the second.
+Without `@Contextual` a property keeps the default serializer. The serializers for `BigDecimal`, `LocalDate`,
+`LocalDateTime`, `Instant` and `LocalTime` come from `octaviusSerializersModule`, which `octaviusSnakeCaseJson`
+carries, and cover every row of the table but the enum: they write PostgreSQL's spelling, a year outside `0001`..`9999`
+included, and read either spelling back, so a payload built in SQL still decodes. The enum's labels are the ones it was
+**registered** under, read off the driver's registry, so `typeManager.registerEnum` and a scan by `@PgEnumType` both
+cover it, and the enum needs no `@Serializable` of its own. An enum the driver has never been told about keeps the
+default, and one registered between two queries applies to the second.
 
 `BigDecimal` is `io.github.octaviusframework.type.BigDecimal` from `pg-model`, on the JVM a `typealias` for
 `java.math.BigDecimal`; see [`BigDecimal` in a Shared Class](../driver/type-system.md#bigdecimal-in-a-shared-class).
 
-A `Json` you build yourself (for an HTTP layer, or for a frontend reading the same classes) needs both modules,
-since they are the client's default and not a global:
+A `Json` you build yourself (for an HTTP layer, or for a frontend reading the same classes) needs both modules added,
+since nothing adds them to a `Json` built elsewhere:
 
 ```kotlin
 val json = Json {
@@ -282,8 +295,8 @@ val json = Json {
 }
 ```
 
-`octaviusJson` is the first of those on a stock `Json`. `enumSerializers` answers for the enums registered when it
-is read, so build that `Json` after startup registration.
+`octaviusJson` is a stock `Json` with `octaviusSerializersModule` already in it. `enumSerializers` covers the enums
+registered at the moment it is read, so build that `Json` after startup registration.
 
 The frontend has no registry, so there the enum's labels are written out once, with `registerEnum`'s defaults, and
 the class is shared:
@@ -303,12 +316,25 @@ object MagistratureSerializer : EnumWithCaseConventionSerializer<Magistrature>(
 `@Serializable(with = …)` binds tighter than a contextual module, so the backend uses this one too and both ends
 agree.
 
-## A Different `Json` for One Query
+## Another `Json`
 
-The client's `Json` is `octaviusSnakeCaseJson`: strict, so a payload carrying a field the class does not declare is an
-error rather than something dropped. A query reading payloads that were written some other way hands over a `Json` of
-its own. A frontend posting its documents through `octaviusJson` keys them by the Kotlin names, and a `jsonb` column
-that keeps them as they came holds those keys:
+Every payload on the database goes through one `Json`, `octaviusSnakeCaseJson` until something else is set: strict, so
+a payload carrying a field the class does not declare is an error rather than something dropped. `useJson` sets
+another for the whole database, every client on it and every class, registered before or after; the last call wins.
+Payloads that still carry a property since removed from the class read under:
+
+```kotlin
+db.dynamicTypes.useJson(Json(octaviusSnakeCaseJson) { ignoreUnknownKeys = true })
+```
+
+Where a class has a `@Contextual` property, build it on `octaviusSnakeCaseJson`, or on `octaviusJson` for keys that
+are the Kotlin names: both carry `octaviusSerializersModule`.
+
+### For One Query
+
+A query reading payloads that were written some other way hands over a `Json` of its own. A frontend posting its
+documents through `octaviusJson` keys them by the Kotlin names, and a `jsonb` column that keeps them as they came holds
+those keys:
 
 ```kotlin
 // stipend_requests.body: each request as the frontend posted it
@@ -317,14 +343,9 @@ val requests = db.rawQuery("SELECT dynamic_dto('stipend', body) FROM stipend_req
     .fetchFields<Stipend>()
 ```
 
-Payloads that still carry a property the class has since lost read the same way, under
-`Json(octaviusSnakeCaseJson) { ignoreUnknownKeys = true }`.
-
-`parameterConverter(json)` is the write-side mirror, registered with `registerParameterConverter`. Query registries
-sit ahead of the session's and are discarded with the query; see
-[Per-Query Converters](queries.md#per-query-converters). A `Json` given here replaces the one the class was registered
-with (`dynamicJson` on `fromDataSource` or `fromSessionProvider`), so build it on `octaviusJson` or
-`octaviusSnakeCaseJson`, which carry `octaviusSerializersModule`, where the class has a `@Contextual` property.
+`parameterConverter(json)` is the write-side mirror, registered with `registerParameterConverter`. Query registries sit
+ahead of the session's and are discarded with the query; see [Per-Query Converters](queries.md#per-query-converters). A
+`Json` given to either replaces, for that query, the one `useJson` set.
 
 ## Next
 

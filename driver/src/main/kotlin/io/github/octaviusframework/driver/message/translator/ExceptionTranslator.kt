@@ -10,18 +10,30 @@ import io.github.octaviusframework.driver.message.backend.ErrorOrNoticeMessage
  */
 internal object ExceptionTranslator {
 
-    /** The exception for [errorMsg], an `ERROR`, by its SQLSTATE. */
+    /**
+     * The exception for [errorMsg], an `ERROR`, by its SQLSTATE. The connection is at `ReadyForQuery` by then, so none
+     * of them is a [NetworkException], class `08` included.
+     */
     fun translate(errorMsg: ErrorOrNoticeMessage): OctaviusException {
         val serverErrorMessage = ServerErrorMessage.from(errorMsg)
         val state = errorMsg.code
 
         return when {
-            // Class 08 - Connection Exception
-            state.startsWith("08") -> NetworkException(
-                NetworkExceptionReason.CONNECTION_ERROR,
+            // Class 08 - Connection Exception, though never this connection's. A $n given no value is 08P01 as well, and
+            // only the routine tells it apart, since the message comes in the server's language.
+            state == "08P01" && errorMsg.routine == "exec_bind_message" -> StatementException(
+                StatementExceptionReason.UNDEFINED_OBJECT,
                 details = serverErrorMessage.message,
                 sqlState = state,
-                serverErrorMessage = serverErrorMessage,
+                serverErrorMessage = serverErrorMessage
+            )
+
+            // A value of too few bytes; one of too many is 22P03.
+            state == "08P01" -> DataException(DataExceptionReason.INVALID_FORMAT, state, serverErrorMessage)
+
+            // The rest are about a connection the server makes itself, as dblink and postgres_fdw do.
+            state.startsWith("08") -> DatabaseSystemException(
+                "Database system error ($state): ${serverErrorMessage.message}", sqlState = state, serverErrorMessage = serverErrorMessage
             )
 
             // Class 22 - Data Exception (Invalid data provided by the user)
@@ -75,20 +87,11 @@ internal object ExceptionTranslator {
                 TransactionStateException(reason, state, serverErrorMessage)
             }
 
-            // Class 40 - Transaction Rollback
-            state.startsWith("40") -> {
-                val reason = when (state) {
-                    "40001" -> ConcurrencyExceptionReason.SERIALIZATION_FAILURE
-                    "40P01" -> ConcurrencyExceptionReason.DEADLOCK_DETECTED
-                    else -> ConcurrencyExceptionReason.UNKNOWN
-                }
-
-                if (state == "40002") {
-                    ConstraintViolationException(ConstraintViolationExceptionReason.UNKNOWN, state, serverErrorMessage)
-                } else {
-                    ConcurrencyException(reason, state, serverErrorMessage)
-                }
-            }
+            // Class 40 - Transaction Rollback, code by code: a ConcurrencyException is worth a retry, and 40003 is a
+            // statement that may have gone through, so what is left of the class stays uncategorized.
+            state == "40001" -> ConcurrencyException(ConcurrencyExceptionReason.SERIALIZATION_FAILURE, state, serverErrorMessage)
+            state == "40P01" -> ConcurrencyException(ConcurrencyExceptionReason.DEADLOCK_DETECTED, state, serverErrorMessage)
+            state == "40002" -> ConstraintViolationException(ConstraintViolationExceptionReason.UNKNOWN, state, serverErrorMessage)
 
             // Class 42 - Syntax Error or Access Rule Violation
             state.startsWith("42") -> {

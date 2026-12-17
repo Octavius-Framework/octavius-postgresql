@@ -4,7 +4,7 @@ import io.github.octaviusframework.driver.message.ServerErrorMessage
 
 /** What is wrong with the statement. */
 enum class StatementExceptionReason {
-    /** The statement contains a syntax error. */
+    /** The statement contains a syntax error, or a NUL character, which is refused before it is sent. */
     SYNTAX_ERROR,
     /**
      * A quote, dollar-quoted body or comment the driver's parser found unclosed; `position` is where it began.
@@ -12,7 +12,7 @@ enum class StatementExceptionReason {
     UNCLOSED_TOKEN,
     /** An object's definition or current state does not permit what was asked of it. */
     INVALID_DEFINITION,
-    /** The statement references a table, column, function or type that does not exist. */
+    /** The statement references a table, column, function or type that does not exist, or a `$n` given no value. */
     UNDEFINED_OBJECT,
     /** The statement creates an object under a name that is already taken. */
     DUPLICATE_OBJECT,

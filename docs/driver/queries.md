@@ -98,7 +98,8 @@ val senators: List<Senator> = session.createNativeQuery("SELECT * FROM senators"
 val total: Long = session.createNativeQuery("SELECT count(*) FROM legions").fetchFieldStrict()
 ```
 
-How columns find their way onto constructor parameters is in [Type System](type-system.md), and a query can carry
+How columns find their way onto constructor parameters is in
+[Composites and Reflective Mapping](composites-reflection.md#rows-onto-data-classes), and a query can carry
 [converters of its own](#per-query-converters).
 
 ## Reading a `Row`
@@ -138,7 +139,7 @@ The rest of the surface is metadata, for when the shape of the result is not kno
 |:-----------------------|:----------------------------------------------------------------------------------|
 | `columnNames`          | Every column name, in order.                                                      |
 | `getColumnIndex(name)` | The index for a name, or `MappingException(COLUMN_NOT_FOUND)`.                    |
-| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by raising.    |
+| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by throwing.    |
 | `getRaw(index)`        | The decoded value *before* conversion: `Int`, `String`, `PgComposite`, `PgArray`. |
 | `getOid(index)`        | The PostgreSQL OID of that column's type.                                         |
 | `metadata`             | `RowMetadata`: what the result says about its own columns.                        |
@@ -156,7 +157,8 @@ val asClass: Senator = row.get(0)     // same bytes, not decoded again
 > [!NOTE]
 > **A duplicated column name resolves to the first one.** `SELECT s.id, p.id FROM senators s JOIN provinces p …`
 > produces two columns called `id`, and `row.get<Int>("id")` returns the first without complaining, as JDBC's
-> `findColumn` does. Alias the columns in the SQL (`p.id AS province_id`) when you need both, or read them by index.
+> `findColumn` does. A data class and a `Map` take the first as well, a `NULL` in it included. Alias the columns in the
+> SQL (`p.id AS province_id`) when you need both, or read them by index.
 
 ### What a column says about itself
 
@@ -200,7 +202,7 @@ it, so it fails the same way every time.
 > **A domain column is described by the type underneath it.** PostgreSQL resolves a domain to its base type before
 > describing a column, so `type` is never a `PgType.Domain`: a column declared over a domain of `numeric` arrives as
 > `numeric`, and only `origin` still says which column it was. Inside an array or a composite, converters see a domain
-> [the same way](type-system.md#how-a-converter-gets-chosen).
+> [the same way](type-system.md#custom-converters).
 
 ## Nullability and the Strict variants
 
@@ -216,7 +218,7 @@ rows came back**; how you type `T` governs **whether a value was there at all**.
 | One row, value is `NULL`, `T` not nullable | `MappingException(REQUIRED_ATTRIBUTE_MISSING)`     | `MappingException(REQUIRED_ATTRIBUTE_MISSING)`     |
 
 **`T`'s nullability covers both ways a value can be absent, and treats them the same.** A row that never matched and a
-row carrying SQL `NULL` give no `String` either way, so both raise `REQUIRED_ATTRIBUTE_MISSING` for a non-nullable
+row carrying SQL `NULL` give no `String` either way, so both throw `REQUIRED_ATTRIBUTE_MISSING` for a non-nullable
 `T`. If the lookup may find nothing, say so: `fetchField<String?>()`, and the same for `fetchFields<String?>()`. The
 `Strict` suffix counts rows and nothing else, so `fetchFieldStrict<String?>()` still refuses an empty result with
 `INCORRECT_RESULT_SIZE`.
@@ -269,12 +271,11 @@ statement from the first batch to the last, and whatever your block does happens
 **The session is busy for the duration.** Your block runs while the driver is still reading the result, so it must not
 touch that same session; see [below](#do-not-re-enter-the-session-while-rows-are-being-read).
 
-**An exception from your block is wrapped.** Anything that is not an `OctaviusException`, a `CancellationException` or
-an `InterruptedException` arrives as `MappingException(BLOCK_FAILED)` with your exception as its `cause`, and the
-wrapper carries the query context. See [Error Handling](exceptions.md#errors-raised-during-row-mapping) if you need your
-own exception type to survive. The two signals to stop pass as they are: a coroutine cancelled inside the block, through
-`ensureActive()` for one, ends cancelled rather than failed, and a thread interrupted while the block waited, under
-`runInterruptible` among others, gets its `InterruptedException` back.
+**An exception from your block comes back as it was.** The driver reads the rest of the result off the connection
+first, so the session stays usable, and then throws what the block threw, ahead of any error the server sent in the
+meantime. An `IOException` from a write that broke off reaches a handler waiting for one, a coroutine cancelled inside
+the block, through `ensureActive()` for one, ends cancelled rather than failed, and a thread interrupted while the block
+waited, under `runInterruptible` among others, gets its `InterruptedException` back.
 
 ## Do not re-enter the session while rows are being read
 
@@ -313,7 +314,7 @@ session.createNativeQuery("CREATE INDEX idx_senators_province ON senators (provi
 
 A row-returning statement handed to `execute()` throws `InvalidOperationException(UNEXPECTED_RESULT)` rather than
 being dropped in silence. Where the SQL is a script written elsewhere and a `SELECT` in it is meant,
-`execute(ignoreRows = true)` drops the rows without raising. A `COPY … FROM STDIN` or `COPY … TO STDOUT` raises the
+`execute(ignoreRows = true)` drops the rows without throwing. A `COPY … FROM STDIN` or `COPY … TO STDOUT` throws the
 same exception from every terminal, `ignoreRows` or not: it runs through [`session.copy`](copy.md#error-handling).
 
 > [!IMPORTANT]
@@ -372,7 +373,7 @@ and the built-ins put a value, so `fetchField<Unit?>()` reads either.
 PostgreSQL picks a function's overload by the types of its arguments, and a value goes out under the type its Kotlin
 class maps to, so the class is what picks it. A `Double` passed to a function taking `numeric` finds no function at
 all, which is `StatementException(UNDEFINED_OBJECT)`: pass a `BigDecimal`. Declaring the `Double` with
-`withPgType("numeric")` does not convert it and raises `MappingException(NO_CONVERTER_FOUND)`.
+`withPgType("numeric")` does not convert it and throws `MappingException(NO_CONVERTER_FOUND)`.
 
 A `null` has no class to go by, so it goes out with no type and leaves the choice to the server. Between `int` and
 `bigint` the server refuses with `StatementException(AMBIGUOUS_OBJECT)`, and between `int` and `text` it takes
@@ -437,4 +438,4 @@ session.createNativeQuery("SELECT * FROM tabulae WHERE id = $1")
 ```
 
 A converter registered here is checked before the session's and is invisible to every other query.
-[Type System](type-system.md) covers registering converters for the whole session instead.
+[Type System](type-system.md#custom-converters) covers registering converters for the whole database instead.

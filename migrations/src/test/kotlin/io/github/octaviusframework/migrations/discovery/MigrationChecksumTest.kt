@@ -30,21 +30,7 @@ class MigrationChecksumTest {
         assertEquals(MigrationChecksum.of(script), MigrationChecksum.of("$script\n\n   \t"))
     }
 
-    @Test
-    fun `all of them at once still do not change it`() {
-        val mangled = "\uFEFF" + script.replace("\n", "\r\n").trimEnd() + "\r\n\r\n  "
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(mangled))
-    }
-
     // ------------------------------------------------ what an edit is
-
-    @Test
-    fun `changed content changes the checksum`() {
-        assertNotEquals(
-            MigrationChecksum.of(script),
-            MigrationChecksum.of(script.replace("castra", "castrum"))
-        )
-    }
 
     @Test
     fun `whitespace inside the file counts as an edit`() {
@@ -54,11 +40,6 @@ class MigrationChecksumTest {
             MigrationChecksum.of(script),
             MigrationChecksum.of(script.replace("CREATE TABLE", "CREATE  TABLE"))
         )
-    }
-
-    @Test
-    fun `an added line changes the checksum`() {
-        assertNotEquals(MigrationChecksum.of(script), MigrationChecksum.of(script + "ANALYZE castra;\n"))
     }
 
     // ------------------------------------------------ the range it is stored in

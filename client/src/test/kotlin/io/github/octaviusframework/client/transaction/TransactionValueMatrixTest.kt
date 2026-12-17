@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 /**
  * Every kind of [TransactionValue] against every shape of result a step terminal can produce.
  *
- * A handle reaches one thing, `value()`, typed as its terminal declared it, and everything read out of a
+ * A handle stands for one thing, the result typed as its terminal declared it, and everything read out of a
  * result is read in `map { }` over that type. What is pinned here is what runs: that each shape resolves, that
  * the driver can then send it, and what happens where it cannot. Reaching for a column of something that has
  * none does not compile, so it is not among these.
@@ -91,13 +91,13 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         return db.executeTransactionPlan(plan)[sink]
     }
 
-    // --- value(), by what the terminal produced ----------------------------------------------------
+    // --- The handle, by what the terminal produced -------------------------------------------------
 
     @Test
     fun `value carries a scalar from fetchFieldStrict`() {
         val out: Int = throughParameter(
             producer = { select("amount").from("tv_probe").where("id = 1").asStep().fetchFieldStrict<Int>() },
-            use = { it.value() }
+            use = { it }
         )
         assertEquals(300, out)
     }
@@ -109,7 +109,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
                 update("tv_probe").setValues(listOf("amount")).where("true")
                     .asStep().executeUpdate("amount" to 1)
             },
-            use = { it.value() }
+            use = { it }
         )
         assertEquals(3L, out)
     }
@@ -119,7 +119,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val out: Long = throughParameter(
             producer = { select("amount").from("tv_probe").orderBy("id").asStep().fetchFields<Int>() },
             sql = "SELECT count(*) FROM unnest(@v) AS x",
-            use = { it.value() }
+            use = { it }
         )
         assertEquals(3L, out)
     }
@@ -129,7 +129,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val thrown = assertFailsWith<OctaviusException> {
             throughParameter<Any?, Row>(
                 producer = { probeOne(this).fetchRowStrict() },
-                use = { it.value() }
+                use = { it }
             )
         }
         assertTrue(
@@ -143,7 +143,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val thrown = assertFailsWith<OctaviusException> {
             throughParameter<Any?, Map<String, Any?>>(
                 producer = { probeOne(this).fetchObjectStrict<Map<String, Any?>>() },
-                use = { it.value() }
+                use = { it }
             )
         }
         assertTrue(
@@ -157,7 +157,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val thrown = assertFailsWith<OctaviusException> {
             throughParameter<Any?, Probe>(
                 producer = { probeOne(this).fetchObjectStrict<Probe>() },
-                use = { it.value() }
+                use = { it }
             )
         }
         assertTrue(thrown.getDetailedMessage()!!.contains("Probe"), thrown.getDetailedMessage()!!)
@@ -167,24 +167,24 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `value on an object step binds once that class is a registered composite`() {
         // The other half of the test above, and the reason its name says "the registry knows" rather than
         // "nothing can bind": what stops an object being sent is having no composite to be sent as, not being
-        // an object. Register one and value() carries the whole thing to the next step.
+        // an object. Register one and the handle carries the whole thing to the next step.
         db.execute { typeManager.registerAutoComposite<Probe>("tv_probe_t", "public") }
 
         val out: String = throughParameter(
             producer = { probeOne(this).fetchObjectStrict<Probe>() },
             sql = "SELECT (@v).name AS v",
-            use = { it.value() }
+            use = { it }
         )
         assertEquals("Gallia", out)
     }
 
     @Test
     fun `map is how an object result becomes something bindable`() {
-        // Which is what Transformed is for: value() reaches the object, map() takes the part that can be sent.
+        // Which is what Transformed is for: the handle reaches the object, map() takes the part that can be sent.
         // The handle carries Probe, so the property is read without a cast anywhere.
         val out: String = throughParameter(
             producer = { probeOne(this).fetchObjectStrict<Probe>() },
-            use = { handle -> handle.value().map { probe -> probe.name } }
+            use = { handle -> handle.map { probe -> probe.name } }
         )
         assertEquals("Gallia", out)
     }
@@ -195,7 +195,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `map takes a column of a fetchRowStrict result`() {
         val out: String = throughParameter(
             producer = { probeOne(this).fetchRowStrict() },
-            use = { handle -> handle.value().map { row -> row.get<String>("name") } }
+            use = { handle -> handle.map { row -> row.get<String>("name") } }
         )
         assertEquals("Gallia", out)
     }
@@ -204,7 +204,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `map takes a column of a fetchRow result, which says in its type that there may be none`() {
         val out: String = throughParameter(
             producer = { probeOne(this).fetchRow() },
-            use = { handle -> handle.value().map { row -> row!!.get<String>("name") } }
+            use = { handle -> handle.map { row -> row!!.get<String>("name") } }
         )
         assertEquals("Gallia", out)
     }
@@ -213,7 +213,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `map indexes into a fetchRows result`() {
         val out: String = throughParameter(
             producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.value().map { rows -> rows[2].get<String>("name") } }
+            use = { handle -> handle.map { rows -> rows[2].get<String>("name") } }
         )
         assertEquals("Britannia", out)
     }
@@ -225,7 +225,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val out: Long = throughParameter(
             producer = { probeAll(this).fetchRows() },
             sql = "SELECT count(*) FROM tv_probe WHERE id = ANY(@v)",
-            use = { handle -> handle.value().map { rows -> rows.map { row -> row.get<Int>("id") } } }
+            use = { handle -> handle.map { rows -> rows.map { row -> row.get<Int>("id") } } }
         )
         assertEquals(3L, out)
     }
@@ -234,7 +234,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `map can collapse a result to a scalar`() {
         val out: Int = throughParameter(
             producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.value().map { rows -> rows.size } }
+            use = { handle -> handle.map { rows -> rows.size } }
         )
         assertEquals(3, out)
     }
@@ -243,7 +243,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `map nests`() {
         val out: Int = throughParameter(
             producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.value().map { rows -> rows.size }.map { size -> size * 10 } }
+            use = { handle -> handle.map { rows -> rows.size }.map { size -> size * 10 } }
         )
         assertEquals(30, out)
     }
@@ -256,7 +256,26 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to source.value().spread())
+                .asStep().executeUpdate(source.spread())
+        }
+        db.executeTransactionPlan(plan)
+
+        assertEquals(
+            Probe(1, "Gallia", 300),
+            db.select("id", "name", "amount").from("tv_sink").fetchObjectStrict<Probe>()
+        )
+    }
+
+    @Test
+    fun `two spreads in one step each bring their own entries`() {
+        // Each spread files itself under a key of its own, so neither takes the other's place.
+        val plan = TransactionPlan()
+        val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
+        with(plan) {
+            insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
+                source.map { mapOf("name" to it["name"]) }.spread(),
+                source.map { mapOf("amount" to it["amount"]) }.spread()
+            )
         }
         db.executeTransactionPlan(plan)
 
@@ -274,7 +293,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
-                "ignored" to source.value().map { row -> row - "id" + ("amount" to 7) }.spread()
+                source.map { row -> row - "id" + ("amount" to 7) }.spread()
             )
         }
         db.executeTransactionPlan(plan)
@@ -286,12 +305,32 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `an entry and another parameter under one name go to the one written later`() {
+        val plan = TransactionPlan()
+        val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
+        val dearer = source.map { row -> row + ("amount" to 900) }
+        with(plan) {
+            fun sink() = insertInto("tv_sink").values(listOf("name", "amount")).asStep()
+            sink().executeUpdate(source.spread(), "amount" to 7)
+            sink().executeUpdate("amount" to 7, source.spread())
+            sink().executeUpdate(source.spread(), dearer.spread())
+            sink().executeUpdate(dearer.spread(), source.spread())
+        }
+        db.executeTransactionPlan(plan)
+
+        assertEquals(
+            listOf(7, 300, 900, 300),
+            db.select("amount").from("tv_sink").orderBy("id").fetchFields<Int>()
+        )
+    }
+
+    @Test
     fun `spread comes after map, which is also how a row other than the first is spread`() {
         val plan = TransactionPlan()
         val source = probeAll(plan).fetchObjects<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to source.value().map { rows -> rows[2] }.spread())
+                .asStep().executeUpdate(source.map { rows -> rows[2] }.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -311,7 +350,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("ignored" to source.value().spread())
+                .asStep().executeUpdate(source.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -356,7 +395,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("tv_shapes").values(listOf("rank", "doc"))
-                .asStep().executeUpdate("ignored" to source.value().spread())
+                .asStep().executeUpdate(source.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -379,7 +418,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = with(plan) { select("doc").from("tv_shapes").asStep().fetchRowStrict() }
         val kind = with(plan) {
             rawQuery("SELECT @v AS v").asStep()
-                .fetchFieldStrict<String>("v" to source.value().map { it.get<Any?>("doc")!!::class.simpleName })
+                .fetchFieldStrict<String>("v" to source.map { it.get<Any?>("doc")!!::class.simpleName })
         }
 
         assertTrue(
@@ -397,7 +436,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         val sink = with(plan) {
             rawQuery("SELECT @v + 1 AS v").asStep()
-                .fetchFieldStrict<Int>("v" to source.value().map { it.get<Any?>("amount") })
+                .fetchFieldStrict<Int>("v" to source.map { it.get<Any?>("amount") })
         }
         assertEquals(301, db.executeTransactionPlan(plan)[sink])
     }
@@ -410,7 +449,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.value().map { it.get<String>("name").toInt() })
+                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
         }
 
         val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
@@ -428,7 +467,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.value().map { it.get<String>("name").toInt() })
+                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
         }
 
         // MappingException is a caller bug, so the boundary rethrows it rather than returning it - which is
@@ -442,7 +481,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("amount")).asStep().executeUpdate(
-                "amount" to source.value().map<Row, Any?> {
+                "amount" to source.map<Row, Any?> {
                     throw InvalidOperationException(
                         InvalidOperationExceptionReason.INVALID_ARGUMENT,
                         details = "raised by the caller's own code"
@@ -465,7 +504,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("name" to source.value().map { it.get<String>("tribute") })
+                .asStep().executeUpdate("name" to source.map { it.get<String>("tribute") })
         }
 
         val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
@@ -479,7 +518,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("amount")).asStep().executeUpdate(
-                "amount" to source.value().map { it.get<Int>("amount") }.map { listOf<Int>()[it] }
+                "amount" to source.map { it.get<Int>("amount") }.map { listOf<Int>()[it] }
             )
         }
 
@@ -498,7 +537,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val plan = TransactionPlan()
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("name" to stranger.value().map { it.get<String>("name") })
+                .asStep().executeUpdate("name" to stranger.map { it.get<String>("name") })
         }
 
         val thrown = assertFailsWith<InvalidOperationException> { db.executeTransactionPlan(plan) }
@@ -517,7 +556,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val plan = TransactionPlan()
         with(plan) {
             insertInto("tv_sink").values(listOf("name")).asStep().executeUpdate(
-                "name" to stranger.value().map { it.get<String>("name") }.map { it.uppercase() }
+                "name" to stranger.map { it.get<String>("name") }.map { it.uppercase() }
             )
         }
 
@@ -535,7 +574,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val plan = TransactionPlan()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to stranger.value().spread())
+                .asStep().executeUpdate(stranger.spread())
         }
 
         val thrown = assertFailsWith<OctaviusException> { db.executeTransactionPlan(plan) }
@@ -570,7 +609,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.value().map { it.get<String>("name").toInt() })
+                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
         }
 
         val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
@@ -593,8 +632,8 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
             return assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }.details
         }
 
-        val firstThrows = detailsOf { it.value().map { row -> row.get<String>("name").toInt() }.map { n -> n + 1 } }
-        val secondThrows = detailsOf { it.value().map { row -> row.get<Int>("amount") }.map { n -> listOf<Int>()[n] } }
+        val firstThrows = detailsOf { it.map { row -> row.get<String>("name").toInt() }.map { n -> n + 1 } }
+        val secondThrows = detailsOf { it.map { row -> row.get<Int>("amount") }.map { n -> listOf<Int>()[n] } }
 
         assertTrue(firstThrows.contains("map #1"), firstThrows)
         assertTrue(secondThrows.contains("map #2"), secondThrows)
@@ -608,7 +647,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("name" to source.value().map { it.get<String>("tribute") })
+                .asStep().executeUpdate("name" to source.map { it.get<String>("tribute") })
         }
 
         val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
@@ -626,7 +665,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(tail).fetchRowStrict()
         with(tail) {
             insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.value().map { it.get<String>("name").toInt() })
+                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
         }
 
         // The source is step 0 of tail; after this merge it is step 2 of head.
@@ -651,7 +690,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
                 "name" to "Roma",
-                "amount" to source.value().map { it.get<Int>("amount") }.map { it * 2 }
+                "amount" to source.map { it.get<Int>("amount") }.map { it * 2 }
             )
         }
 
@@ -666,17 +705,17 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `describe names a spread and says the name it was filed under is dropped`() {
+    fun `describe shows a spread as one, without the key it was filed under`() {
         val plan = TransactionPlan()
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("anything" to source.value().map { it - "id" }.spread())
+                .asStep().executeUpdate(source.map { it - "id" }.spread())
         }
 
         val described = plan.describe()
 
-        assertTrue(described.contains("@anything <- spread of step 0.map(#1), this name dropped"), described)
+        assertTrue(described.contains("spread <- step 0.map(#1)") && !described.contains("@spread"), described)
     }
 
     @Test
@@ -693,7 +732,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         // give: only a plan says where a step is.
         val other = TransactionPlan()
         val stray = probeOne(other).fetchRowStrict()
-        val strayAmount = stray.value().map { it.get<Int>("amount") }
+        val strayAmount = stray.map { it.get<Int>("amount") }
 
         val plan = TransactionPlan()
         with(plan) { insertInto("tv_sink").values(listOf("amount")).asStep().executeUpdate("amount" to strayAmount) }
@@ -726,7 +765,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
 
     @Test
     fun `a row-shaped step still answers value when nothing needs to bind it`() {
-        // value() on a fetchRowStrict is only unusable as a *parameter*; as the plan's own result it is fine.
+        // The handle of a fetchRowStrict is only unusable as a *parameter*; as the plan's own result it is fine.
         val plan = TransactionPlan()
         val source = probeOne(plan).fetchRowStrict()
         val results = db.executeTransactionPlan(plan)

@@ -35,8 +35,10 @@ internal object MacAddrCodec : TypeCodec<String> {
     override val kotlinClass = String::class
     override val isDefaultForKotlinType = false
 
-    override val fromBinary: (ByteArray, Int, Int) -> String = { data, offset, _ -> formatMac(data, offset, 6) }
-    override val toBinary: (String, PgByteWriter) -> Unit = { value, writer -> parseMac(value, 6, writer) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String = formatMac(data, offset, 6)
+    override fun toBinary(value: String, writer: PgByteWriter) {
+        parseMac(value, 6, writer)
+    }
 }
 
 internal object MacAddr8Codec : TypeCodec<String> {
@@ -46,8 +48,10 @@ internal object MacAddr8Codec : TypeCodec<String> {
     override val kotlinClass = String::class
     override val isDefaultForKotlinType = false
 
-    override val fromBinary: (ByteArray, Int, Int) -> String = { data, offset, _ -> formatMac(data, offset, 8) }
-    override val toBinary: (String, PgByteWriter) -> Unit = { value, writer -> parseMac(value, 8, writer) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String = formatMac(data, offset, 8)
+    override fun toBinary(value: String, writer: PgByteWriter) {
+        parseMac(value, 8, writer)
+    }
 }
 
 internal abstract class NetworkCodec(
@@ -59,7 +63,7 @@ internal abstract class NetworkCodec(
     override val kotlinClass = String::class
     override val isDefaultForKotlinType = false
 
-    override val fromBinary: (ByteArray, Int, Int) -> String = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String {
         val family = data[offset].toInt()
         val bits = data[offset + 1].toInt() and 0xFF
         val isCidrFlag = data[offset + 2].toInt()
@@ -69,14 +73,14 @@ internal abstract class NetworkCodec(
         val address = InetAddress.getByAddress(addressBytes).hostAddress
 
         val maxBits = if (nb == 4) 32 else 128
-        if (bits == maxBits && !isCidr) {
+        return if (bits == maxBits && !isCidr) {
             address
         } else {
             "$address/$bits"
         }
     }
 
-    override val toBinary: (String, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: String, writer: PgByteWriter) {
         val parts = value.split("/")
         val address = InetAddress.getByName(parts[0]).address
         

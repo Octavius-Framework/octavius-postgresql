@@ -212,18 +212,17 @@ would make priority differ between builds; see
 
 ## Why nothing is created behind your back
 
-The library issues no DDL you did not ask for. `dynamic_dto` is a type you install: in a migration, which is
-the reading this project prefers, or through an explicit `install()` call. No type is created on first use, and
-no schema is inspected and quietly corrected. The one table the library creates is the migrator's history, when
-you call `migrate()`.
+The library issues no DDL you did not ask for. `dynamic_dto` is a type you create, from the `DYNAMIC_DTO_DDL` it
+ships, in a migration or wherever else you run DDL. No type is created on first use, and no schema is inspected
+and quietly corrected. The one table the library creates is the migrator's history, when you call `migrate()`.
 
 The reason is that a library which writes to your schema has taken a decision that belongs to whoever owns the
 migration history, and it takes it at a moment nobody is watching, on whichever connection happened to be
 first, possibly in production, possibly concurrently with a deploy. The failure modes of that are not worth the
 line of setup it saves.
 
-What it costs is that every setup step is a call you make: `install()`, the scan, and the migrator, which is a
-library you embed rather than a command that runs itself.
+What it costs is that every setup step is a call you make: the type's DDL, the scan, and the migrator, which is
+a library you embed rather than a command that runs itself.
 
 ## Why the class asked for is enough to read but not to write
 
@@ -316,7 +315,7 @@ where in a nested structure it happened, and the query context travels with it, 
 `catch (e: ConstraintViolationException)` is a precise thing to write and the message is worth reading when nothing
 catches it. See [Exceptions](docs/driver/exceptions.md).
 
-A failure of the driver's leaves Spring the same way: `OctaviusTemplate` and `OctaviusJdbcTransactionManager` raise
+A failure of the driver's leaves Spring the same way: `OctaviusTemplate` and `OctaviusJdbcTransactionManager` throw
 it as it is, with no `DataAccessException` around it. A single wrapper descending from `DataAccessException` would
 bring none of Spring's taxonomy, being neither a `DuplicateKeyException` nor anything `Transient`, and every handler
 would have to unwrap it. Mapping each failure onto the taxonomy would work, and buy nothing here: that hierarchy

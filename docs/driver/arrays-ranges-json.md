@@ -5,396 +5,179 @@ the boundary stone that had to declare whether the line itself belonged to the f
 register could have anticipated. Arrays, ranges and JSON are those same three, and this page is about what each of them
 looks like at the call site.*
 
-The machinery behind them is in [Type System](type-system.md). Composites have
-[a page of their own](composites-reflection.md) and appear here only inside one of the three. Ranges come with the
-driver's own `Range<T>`, because `ClosedRange` cannot express an exclusive bound, an infinite one, or an empty range.
+How a value gets from a column to a class is in [Type System](type-system.md), and composites have
+[a page of their own](composites-reflection.md).
 
 Contents:
 * [Arrays](#arrays)
 * [Ranges and multiranges](#ranges-and-multiranges)
 * [JSON and JSONB](#json-and-jsonb)
-* [Practical rules and gotchas](#practical-rules-and-gotchas)
 
 ## Arrays
 
 ### Reading
 
-Ask for the collection you want and the array arrives as one:
+Ask for a collection, and for nullable elements where the array may hold a `NULL`:
 
 ```kotlin
-val row = session.createNativeQuery("SELECT ARRAY[1, 2, 3] AS legions").fetchRowStrict()
+val row = session.createNativeQuery("SELECT ARRAY[1, NULL, 3] AS legions").fetchRowStrict()
 
-val legions: List<Int> = row.get("legions")   // [1, 2, 3]
+val legions: List<Int?> = row.get("legions")   // [1, null, 3]
+val wrong: List<Int> = row.get("legions")      // MappingException(REQUIRED_ATTRIBUTE_MISSING), path [1]
 ```
 
-Any collection type an `ArrayList` or a `LinkedHashSet` fits is an accepted target: `List`, `Collection`, `Iterable`
-and `ArrayList` get an `ArrayList`, and `Set`, `HashSet` and `LinkedHashSet` a `LinkedHashSet`, which deduplicates on
-the way, so an `int[]` of `{1,2,2,3}` becomes a three-element set. So are `Array<T>` and the primitive arrays,
-`IntArray` and the rest. `LinkedList`, `TreeSet` and anything else that has to be built its own way are not.
+`List`, `Collection`, `Iterable` and `ArrayList` will do, and so will `Set`, `HashSet` and `LinkedHashSet`, which drop
+the duplicates. `Array<T>` and the primitive arrays, `IntArray` and the rest, do too. A collection that has to be built
+in a way of its own, a `LinkedList` or a `TreeSet`, does not.
 
-Element types follow the same rules as columns, so an array of anything the driver can decode works without extra
-setup, including arrays of your own registered composites and enums, which come back as `List<Senator>` and
-`List<LegioStatus>`.
-
-### Nulls in the array
-
-PostgreSQL arrays may contain `NULL`, and Kotlin's type system is what decides whether that is acceptable. State it in
-the element type:
-
-```kotlin
-val row = session.createNativeQuery("SELECT ARRAY[1, NULL, 3] AS spotty").fetchRowStrict()
-
-val ok: List<Int?> = row.get("spotty")    // [1, null, 3]
-val bad: List<Int> = row.get("spotty")    // MappingException(REQUIRED_ATTRIBUTE_MISSING)
-```
-
-The failure is not a surprise on purpose: a `List<Int>` promising no nulls and holding one would push the problem into
-your code and turn up somewhere less obvious. The exception's `path` names the offending index (`[1]`). An `IntArray`
-or any other primitive array has no way to hold a `NULL` and fails the same way.
+An element can be whatever a column can: an enum you registered, or a data class with nothing registered at all.
 
 ### Multidimensional arrays
 
-PostgreSQL arrays can have more than one dimension, and nested Kotlin collections map onto them in both directions:
+Nested collections are the dimensions, both ways:
 
 ```kotlin
-val grid: List<List<Int>> = session
-    .createNativeQuery("SELECT ARRAY[[1,2,3],[4,5,6]]")
-    .fetchRowStrict().get(0)                     // [[1, 2, 3], [4, 5, 6]]
+val grid: List<List<Int>> = session.createNativeQuery("SELECT ARRAY[[1,2,3],[4,5,6]]").fetchField()
 
-val back: List<List<Int>> = session
-    .createNativeQuery("SELECT $1")
-    .fetchRowStrict(listOf(listOf(1, 2), listOf(3, 4))).get(0)
+session.createNativeQuery("SELECT $1").fetchField<List<List<Int>>>(listOf(listOf(1, 2), listOf(3, 4)))
 ```
 
-Each level of nesting is one dimension, and each level can be any of the targets above: `List<IntArray>` and
-`Array<List<Int>>` read `ARRAY[[1,2],[3,4]]` as well, and a list of `IntArray`s goes out as a two-dimensional `int4[]`.
-A `ByteArray` is the one that does not nest: it is a `bytea` value, so a `List<ByteArray>` goes out as a
-one-dimensional `bytea[]`.
+A `List<IntArray>` does for two dimensions as well. A `List<ByteArray>` does not: a `ByteArray` is one `bytea`, so the
+list is a `bytea[]`.
 
-A Kotlin type shallower than the array fails rather than flattening it: `List<Int>` against a two-dimensional array
-throws `MappingException(NO_CONVERTER_FOUND)` with path `[0]`, and `IntArray` throws `CONVERSION_ERROR`.
-
-Note PostgreSQL's own rule underneath this: a multidimensional array is rectangular, so the inner lists must all be the
-same length. Ragged nesting is not a shape the type can hold, so it is refused on the way out with
-`MappingException(CONVERSION_ERROR)`, the `path` naming the first entry out of shape.
+Nothing is flattened. A `List<Int>` asked of two dimensions fails with `MappingException`, and so do inner lists of
+different lengths on the way out, since PostgreSQL's arrays are rectangular.
 
 ### Writing
 
-A Kotlin collection becomes an array parameter with nothing declared:
+A collection goes out as an array of what its first non-null element goes out as: a `List<Int>` as `int4[]`, a
+`List<String>` as `text[]`.
 
 ```kotlin
 session.createNativeQuery("INSERT INTO provinces (id, legion_ids) VALUES ($1, $2)")
     .executeUpdate(7, listOf(9, 10, 13))
 ```
 
-The element type is inferred from the first non-null element: `List<Int>` goes out as `int4[]`, `List<String>` as
-`text[]`. Usually that is the end of it, including when the column is wider than what you sent: a `List<Int>` inserted
-into a `bigint[]` column is widened by PostgreSQL's own assignment cast, with nothing needed on the Kotlin side.
+PostgreSQL widens it where the column is a `bigint[]`. Where it does not convert by itself, [cast in the
+SQL](bulk-writes.md#when-a-cast-earns-its-place).
 
-Where you do have to intervene, [`withPgType`](type-system.md#pgtyped) is not a cast: it names what you are sending
-and picks the codec by it, so it cannot widen anything:
-
-```kotlin
-// MappingException(NO_CONVERTER_FOUND), path [0] - it asks the int8 codec to encode Int values
-listOf(1, 2, 3).withPgType(PgStandardType.INT8_ARRAY)
-
-// Fine - int4[] goes out, PostgreSQL widens it
-session.createNativeQuery("SELECT $1::int8[]").fetchRowStrict(listOf(1, 2, 3))
-```
-
-`withPgType` is for a collection the driver cannot type at all,
-[an empty one on its own](#an-empty-collection-on-its-own-needs-its-type-stated).
-A cast in SQL is for what has to become something else on the server, and [When a cast earns its
-place](bulk-writes.md#when-a-cast-earns-its-place) draws that boundary for arrays.
+A list is also how you write an `IN` clause, as [`= ANY($1)`](bulk-writes.md#deleting-and-the-in-clause), and how you
+insert [many rows in one statement](bulk-writes.md), with `UNNEST`.
 
 ### An empty collection on its own needs its type stated
 
-An array parameter takes its type from its first non-null element, and where it has none, from whatever declares its
-element type: the `T` an `Array<T>` keeps at runtime, the attribute of the
-[composite it sits in](composites-reflection.md#nested-values-take-their-oid-from-the-catalog), or the property
-[`toDataMap`](composites-reflection.md#a-class-as-named-parameters-todatamap) read it from. So `emptyArray<String>()`
-goes out as `text[]`, and `arrayOfNulls<LegioStatus>(3)` as `legio_status[]` once the enum is registered. An
-`emptyList()` passed on its own has neither, and erasure means there is nothing else to look at:
-
-```kotlin
-session.createNativeQuery("SELECT * FROM UNNEST($1)").fetchFields<Int>(emptyList<Int>())
-// TypeException(TYPE_NOT_FOUND)
-```
-
-A list holding nothing but nulls fails the same way, and so does an empty one whose declaration names a class that
-settles no type without its type arguments: `emptyArray<List<Int>>()` keeps `List`, and an empty
-`List<Range<Int>>` from `toDataMap` keeps `Range`, whose range type needs the `Int`. The fix is to say what it is:
+With no element to go by, the driver goes by whatever declares one: the attribute of the
+[composite it sits in](composites-reflection.md#writing-a-whole-object-as-one-parameter), the property
+[`toDataMap`](composites-reflection.md#a-class-as-named-parameters-todatamap) read it from, the `T` of an `Array<T>`.
+An `emptyList()` passed on its own has none of these, and neither has a list of nothing but nulls. Both are refused with
+`TypeException(TYPE_NOT_FOUND)`, so say what the list is:
 
 ```kotlin
 import io.github.octaviusframework.driver.type.PgStandardType
 import io.github.octaviusframework.driver.type.withPgType
 
-session.createNativeQuery("SELECT * FROM UNNEST($1)")
-    .fetchFields<Int>(emptyList<Int>().withPgType(PgStandardType.INT4_ARRAY))   // -> []
+emptyList<Int>().withPgType(PgStandardType.INT4_ARRAY)
+emptyList<LegioStatus>().withPgType("legio_status", isArray = true)
 ```
 
-`PgStandardType` covers the built-in array types; `withPgType("legio_status", isArray = true)` names one of yours. If an
-empty batch simply means "no work", guarding with `if (list.isEmpty()) return` is just as good.
+Or return early, where an empty list means there is nothing to do.
 
-### The raw form: `PgArray`
+### `PgArray`
 
-Every array decodes to a `PgArray` before any converter sees it, and you can ask for that directly when the collection
-shape is not what you want:
-
-```kotlin
-val raw: PgArray = row.get("legions")
-
-raw.elements        // flat List<Any?>, all dimensions concatenated
-raw.dimensions      // List<ArrayDimension>(size, lowerBound) - one per axis, empty for an empty array
-raw.elementOid      // the OID of the element type
-raw.get<Int>(0)     // one element, type-checked
-```
-
-`elements` is deliberately flat: the dimensions describe how to fold it, which is what the collection converter does for
-you. Reach for `PgArray` when you need the dimension metadata or PostgreSQL's non-1 lower bounds, and for nothing else.
-
-Everything in `elements` is what the **codec** for `elementOid` produced, with no converter having run over it: an
-`int4[]` holds `Int`s, but an array of a composite holds `PgComposite`s and an array of an enum holds its labels as
-`String`s. That is what the rule above rests on: a raw container is the converter layer's input, not its output.
-Inside a converter you have a `DeserializationContext` to push each element through the chain; outside one,
-`row.get<List<T>>("legions")` has already done exactly that.
-
-### Arrays as a query tool
-
-Two uses of arrays have nothing to do with array *columns*, and are the ones you will reach for most:
-
-```kotlin
-// An IN clause, as one parameter instead of N placeholders
-session.createNativeQuery("SELECT * FROM senators WHERE province_id = ANY($1)")
-    .fetchObjects<Senator>(provinceIds)
-
-// A whole batch of rows in a single statement
-session.createNativeQuery("INSERT INTO senators (id, cognomen) SELECT * FROM UNNEST($1, $2)")
-    .executeUpdate(ids, cognomina)
-```
-
-Both are covered in [Bulk Writes](bulk-writes.md), the first under [the `IN` clause](bulk-writes.md#deleting-and-the-in-clause),
-the second as the replacement for JDBC batching.
+Where PostgreSQL's own shape matters, a lower bound other than 1 for one, `row.get<PgArray>("legions")` has the
+`dimensions`. Its `elements` are one flat list, as the codec left them: an enum is still a `String`, a composite a
+`PgComposite`.
 
 ## Ranges and multiranges
 
-PostgreSQL's range types (`int4range`, `numrange`, `tsrange`, `tstzrange`, `daterange`, and any you declare with
-`CREATE TYPE ... AS RANGE`) map to the driver's own `Range<T>`, and their multirange counterparts to `MultiRange<T>`.
-Both live in `io.github.octaviusframework.driver.type.range`.
-
-### Reading
+A range reads and writes as the driver's `Range<T>`, and a multirange as `MultiRange<T>`, from
+`io.github.octaviusframework.driver.type.range`. Kotlin's `ClosedRange` has no exclusive bound, no infinite one and no
+empty range.
 
 ```kotlin
-import io.github.octaviusframework.driver.type.range.Range
-
-val row = session.createNativeQuery("SELECT '[10,20)'::int4range AS term").fetchRowStrict()
-val term: Range<Int> = row.get("term")
+val term: Range<Int> = session.createNativeQuery("SELECT '[10,20)'::int4range").fetchField()
 
 term.lowerBound         // 10
-term.upperBound         // 20
-term.isLowerInclusive   // true
 term.isUpperInclusive   // false
 term.isUpperInfinite    // false
 term.isEmpty            // false
 ```
 
-A range over a date is read exactly the same way (`Range<LocalDate>` from a `daterange`, `Range<Instant>` from a
-`tstzrange`), and a range over a registered composite works too, since the bound type goes through the ordinary
-converter chain.
-
-### Writing
-
-`rangeOf()` builds one, and the element type is enough for the driver to work out which PostgreSQL range type it is,
-with no cast required:
-
 ```kotlin
-import io.github.octaviusframework.driver.type.range.rangeOf
+rangeOf(lowerBound = 5, upperBound = 15)                            // [5,15)
+rangeOf(lowerBound = 5, upperBound = 15, isUpperInclusive = true)   // [5,15]
+rangeOf(lowerBound = 5)                                             // [5,), no upper bound
+Range.empty<Int>()
 
-val censusPeriod = rangeOf(lowerBound = 5, upperBound = 15)              // [5,15)
-val openEnded = rangeOf(lowerBound = 5)                               // [5,∞)
-val closed = rangeOf(lowerBound = 5, upperBound = 15, isUpperInclusive = true)   // [5,15]
-val nothing = Range.empty<Int>()                                    // 'empty'
-
-session.createNativeQuery("INSERT INTO censuses (id, period) VALUES ($1, $2)")
-    .executeUpdate(1, censusPeriod)
+multiRangeOf(rangeOf(1, 5), rangeOf(lowerBound = 10))               // ranges, sorted and merged by the server
 ```
-
-The default bounds are PostgreSQL's own convention (lower inclusive, upper exclusive), and omitting a bound makes that
-side infinite. An infinite side is never inclusive, in any range type: the lower side is inclusive by default only where
-it has a bound, and the server drops the flag from an infinite side that asks for it. `Range<T>` carries the element class (that is what `rangeOf`'s `reified` parameter captures), and the
-driver resolves the range type from it: `Int` → `int4range`.
-
-> [!WARNING]
-> **A custom range type over a built-in subtype takes over every unqualified range of that element type.** Resolution
-> goes by subtype, and a subtype maps to exactly one range type, so `CREATE TYPE tenure_range AS RANGE (subtype = int4)`
-> leaves two candidates for `Int`, and the one that wins is whichever the catalog loaded last, which is the higher OID,
-> which is always yours rather than the built-in.
->
-> Once such a type exists, `rangeOf(lowerBound = 5, upperBound = 15)` goes out as `tenure_range` rather than
-> `int4range`, in every session on that database, since the registry is shared. Nothing warns you, and it is the
-> *other* ranges that break rather than the new one.
->
-> Reading is unaffected: a column's own OID picks its codec, so `int4range` columns still come back as `Range<Int>`.
-> Only outbound parameters are ambiguous. Pin them where it matters:
->
-> ```kotlin
-> session.createNativeQuery("INSERT INTO censuses (period) VALUES ($1)")
->     .executeUpdate(censusPeriod.withPgType("int4range"))
-> ```
->
-> The same applies to a second custom range over the same subtype: the highest OID wins, which means the most recently
-> created one.
 
 > [!IMPORTANT]
-> **PostgreSQL normalizes ranges over discrete types, and what you read back will not always match what you wrote.** For
-`int4range`, `int8range` and `daterange` (types with a well-defined "next value") the server rewrites every range into
-> the canonical `[)` form:
->
-> | Written        | Stored and read back |
-> |:---------------|:---------------------|
-> | `[1,5]`        | `[1,6)`              |
-> | `(1,5)`        | `[2,5)`              |
-> | `(10,∞)`       | `[11,∞)`             |
->
-> So a `rangeOf(lowerBound = 5, upperBound = 15, isUpperInclusive = true)` comes back as `[5,16)`, `upperBound == 16`
-> and `isUpperInclusive == false`. Nothing was lost and the two describe the same set of integers, but comparing the
-> returned object field-by-field against the one you sent will not match. Continuous types (`numrange`, `tsrange`,
-`tstzrange`) have no canonical form and are stored as written, apart from an infinite side asked to be inclusive.
+> **What you read back may not be what you wrote.** PostgreSQL keeps ranges of `int4`, `int8` and `date` in one form,
+> with the lower bound in and the upper one out, so `[5,15]` comes back as `[5,16)` and `(10,)` as `[11,)`. They are the
+> same numbers, but not equal as objects. Ranges of the other built-in types stay as written.
 
-### Multiranges
+### Which range type it goes out as
 
-A multirange is an ordered set of non-overlapping ranges, and PostgreSQL merges and sorts them for you:
+The built-in one over the class of its bounds, `int4range` for an `Int`. A `CREATE TYPE ... AS RANGE` of your own is
+found by itself only over a subtype that has none built in, such as `text` or a composite, and only if it is the one
+such type. Two of them are refused with `TypeException(TYPE_NOT_FOUND)`, naming both. In any other case, name it:
 
 ```kotlin
-import io.github.octaviusframework.driver.type.range.multiRangeOf
-import io.github.octaviusframework.driver.type.range.MultiRange
-
-val campaigns = multiRangeOf(
-    rangeOf(lowerBound = 1, upperBound = 5),
-    rangeOf(lowerBound = 10)
-)
-
-val back: MultiRange<Int> = session.createNativeQuery("SELECT $1")
-    .fetchRowStrict(campaigns).get(0)
-
-back.ranges       // List<Range<Int>>, normalized and ordered by the server
+// CREATE TYPE tenure_range AS RANGE (subtype = int4)
+session.createNativeQuery("INSERT INTO magistracies (tenure) VALUES ($1)")
+    .executeUpdate(rangeOf(5, 15).withPgType("tenure_range"))
 ```
 
-`MultiRange.empty<Int>()` builds the empty one. The same normalization caveat applies to every range inside it.
+A multirange is named by its own type, `tenure_multirange`. Reading needs none of this, since the column says what it
+is.
 
 ## JSON and JSONB
 
-`json` and `jsonb` columns surface as [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization)
-elements. The library comes with the driver as an `api` dependency, so there is nothing extra to add to your build.
-
-### Reading
+Both read as [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) elements, which come with the
+driver:
 
 ```kotlin
-import kotlinx.serialization.json.*
-
-val row = session.createNativeQuery("SELECT data FROM dossiers WHERE id = $1").fetchRowStrict(1)
-
-val data: JsonObject = row.get("data")
-val status = (data["status"] as JsonPrimitive).content
+val data: JsonObject = session.createNativeQuery("SELECT data FROM dossiers WHERE id = $1").fetchField(1)
+val status = data["status"]?.jsonPrimitive?.content
 ```
 
-`JsonElement`, `JsonObject`, `JsonArray` and `JsonPrimitive` are all accepted targets, read from `json` and `jsonb`
-only; JSON kept in `text` needs a `::jsonb` cast in the SQL. Ask for the one the column holds, since a `JsonObject`
-cannot come out of a stored array. Asked for `Any`, a `json`/`jsonb` column yields a `JsonElement` too, which is
-what makes a jsonb attribute inside a `Map<String, Any?>` usable.
+`JsonArray` and `JsonPrimitive` are there to ask for too, and `JsonElement` where the document may be any of them. Asked
+for one kind and holding another, a column fails with `MappingException(CONVERSION_ERROR)`. A `String` has the text as
+it stands. JSON in a `text` column needs `::jsonb` in the SQL to be read as an element.
 
-The raw text is always available too: the codec decodes both types to `String` before any converter runs, so
-`row.get<String>("data")` hands you the document verbatim for feeding to a parser of your own.
-
-### Writing
-
-A `JsonElement` parameter needs nothing declared, because the converter states its own target type:
+An element goes out as `jsonb`, with nothing declared:
 
 ```kotlin
 val dossier = buildJsonObject {
-    put("status", JsonPrimitive("active"))
-    put("province", JsonPrimitive(7))
+    put("status", "active")
+    put("province", 7)
 }
 
 session.createNamedQuery("INSERT INTO dossiers (id, data) VALUES (@id, @data)")
     .executeUpdate("id" to 1, "data" to dossier)
 ```
 
-That goes out as **`jsonb`**, which is the right default for a column of either type. `jsonb` does not keep an
-object's key order; where the order the `JsonObject` was built in has to survive, declare `json`:
-
-```kotlin
-dossier.withPgType(PgStandardType.JSON)
-```
-
-Key order is all `json` keeps of a `JsonElement`: it is written compact, and a `JsonObject` is a map, so it has no
-duplicate keys. Whitespace and duplicates reach a `json` column only as text, in a `String` declared `json`:
-
-```kotlin
-Json { prettyPrint = true }.encodeToString(dossier).withPgType(PgStandardType.JSON)
-```
-
-A `List<JsonObject>` becomes a `jsonb[]` by the ordinary array inference, and reads back as `List<JsonObject>`.
+PostgreSQL turns it into `json` for a column of that type, but `jsonb` has lost the order of the keys by then. Where it
+matters, send `dossier.withPgType(PgStandardType.JSON)`.
 
 > [!WARNING]
-> **A `String` of JSON is not a JSON parameter.** A bare `String` is declared as `text`, and PostgreSQL will not assign
-> text to a `jsonb` column: the statement fails with `StatementException(DATA_TYPE_ERROR)` rather than storing anything:
->
-> ```kotlin
-> // Fails: the parameter is declared as text
-> session.createNativeQuery("INSERT INTO dossiers (id, data) VALUES (1, $1)")
->     .executeUpdate("""{"status":"active"}""")
->
-> // Works: the type is stated
-> session.createNativeQuery("INSERT INTO dossiers (id, data) VALUES (1, $1)")
->     .executeUpdate("""{"status":"active"}""".withPgType("jsonb"))
-> ```
->
-> This is the same class of problem as `stringtype=unspecified` in pgjdbc, addressed per value rather than per
-> connection; see [One default per Kotlin class](type-system.md#one-default-per-kotlin-class).
+> **A `String` of JSON is not JSON to PostgreSQL.** It goes out as `text`, which a `jsonb` column refuses with
+> `StatementException(DATA_TYPE_ERROR)`. Say what it is: `"""{"status":"active"}""".withPgType("jsonb")`.
 
 ### Your own DTOs
 
-Two ways to store a `@Serializable` class, and the choice is about how often you do it.
-
-**Once or twice**: serialize at the call site and state the type:
+Where a `@Serializable` class is stored in a place or two, do it there:
 
 ```kotlin
-@Serializable
-data class Dossier(val status: String, val province: Int)
-
 session.createNativeQuery("INSERT INTO dossiers (id, data) VALUES ($1, $2)")
     .executeUpdate(1, Json.encodeToString(dossier).withPgType("jsonb"))
 
 val loaded = Json.decodeFromString<Dossier>(row.get<String>("data"))
 ```
 
-The `Json` is yours either way, and so is one thing it will get wrong unasked: a `BigDecimal` property has no
-serializer at all, and a date holding `infinity` is written as the year 999999999, which `::date` refuses.
-Mark those `@Contextual` and build the `Json` with `octaviusSerializersModule` from `pg-model`;
-[What JSON Does Not Carry](../client/dynamic-dto.md#what-json-does-not-carry) is the same question asked about
-`dynamic_dto` payloads, and the answer is the same here.
+Where it is everywhere, [register a pair of converters](type-system.md#custom-converters) and pass the class itself.
 
-**Everywhere**: register a converter pair once at startup and pass the DTO directly, with `getDefaultTypeName()`
-supplying `jsonb` the same way the built-in one does. [Custom converters](type-system.md#custom-converters) has the pair
-for this same `Dossier`.
-
-Storing a JSON document inside a composite attribute works in both directions as well, provided the conversion recurses
-through the context rather than being done by hand:
-`context.convert(source.get("metadata"), typeOf<JsonObject>(), source.getAttributeOid("metadata"))` inside a custom
-converter is the shape.
-
-## Practical rules and gotchas
-
-* **Nullable elements go in the element type.** `List<Int?>` for an array that may hold `NULL`; `List<Int>` throws
-  `REQUIRED_ATTRIBUTE_MISSING` when one turns up.
-* **An empty collection on its own needs `withPgType`.** Read the `cause` when one slips through: the outer exception
-  is a `MappingException`, the useful one under it is a `TypeException`.
-* **Discrete ranges come back normalized.** `[1,5]` is stored as `[1,6)`. Compare ranges by what they contain, not field
-  by field.
-* **A custom range type over a built-in subtype hijacks unqualified parameters** of that element type, database-wide.
-  Pin those with `withPgType`.
-* **A JSON `String` needs its type stated; a `JsonElement` does not.** The converter declares `jsonb` on its own.
-* **`= ANY($1)` is how a list reaches an `IN` clause**: one parameter, one plan, any length.
-  See [Bulk Writes](bulk-writes.md#deleting-and-the-in-clause).
-* **Reach for `PgArray` only for dimension metadata.** Everything else is easier as a `List`.
+Either way the `Json` is yours, and a `BigDecimal` or an infinite date needs a serializer it does not have by default:
+mark the property `@Contextual` and build the `Json` with `octaviusSerializersModule`; see
+[What JSON Does Not Carry](../client/dynamic-dto.md#what-json-does-not-carry).

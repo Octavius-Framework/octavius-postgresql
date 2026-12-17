@@ -29,7 +29,7 @@ import kotlinx.serialization.encoding.Encoder
  *
  * ```kotlin
  * @Serializable
- * @DynamicallyMappable("tribute_assessment")
+ * @PgDynamicType("tribute_assessment")
  * data class TributeAssessment(
  *     val province: String,
  *     @Serializable(with = BigDecimalAsNumberSerializer::class)

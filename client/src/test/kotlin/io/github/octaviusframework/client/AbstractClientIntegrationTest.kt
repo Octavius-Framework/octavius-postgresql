@@ -11,8 +11,8 @@ import org.junit.jupiter.api.BeforeAll
  *
  * The pool is opened after the database has been emptied, so the first connection reads the types [schema]
  * created. `dynamic_dto` is not installed: a class that needs it puts
- * [DYNAMIC_DTO_DDL][io.github.octaviusframework.client.dynamic.DYNAMIC_DTO_DDL] in its [schema], or calls
- * `install()` where installing is what it tests.
+ * [DYNAMIC_DTO_DDL][io.github.octaviusframework.client.dynamic.DYNAMIC_DTO_DDL] in its [schema], or runs it where
+ * creating the type after the pool opened is what it tests.
  */
 abstract class AbstractClientIntegrationTest : AbstractIntegrationTest() {
 

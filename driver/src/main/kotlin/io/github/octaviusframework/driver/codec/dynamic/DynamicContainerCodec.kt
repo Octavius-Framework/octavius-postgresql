@@ -18,11 +18,10 @@ internal class DynamicContainerCodec<T : PgContainer>(
     override val isDefaultForKotlinType = false
 
     @Suppress("UNCHECKED_CAST")
-    override val fromBinary: (ByteArray, Int, Int) -> T = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): T =
         ContainerCodec.parseContainer(data, offset, oid, scope) as T
-    }
 
-    override val toBinary: (T, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: T, writer: PgByteWriter) {
         ContainerCodec.serializeContainer(value, writer, scope)
     }
 }

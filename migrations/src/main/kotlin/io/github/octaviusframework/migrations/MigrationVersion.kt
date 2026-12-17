@@ -59,29 +59,24 @@ class MigrationVersion private constructor(
          * @throws MigrationException `INVALID_MIGRATION` where [text] is empty, holds a part that is not a
          * number, or holds one too large for a `Long`.
          */
-        fun parse(text: String): MigrationVersion = parse(text, text)
+        fun parse(text: String): MigrationVersion = parse(text) { throw invalidMigration(text, it) }
 
-        internal fun parse(text: String, origin: String): MigrationVersion {
-            if (text.isEmpty()) throw invalidMigration(origin, "the version is empty.")
+        /** As the public one, with [refuse] throwing what a [text] that is not a version is refused with. */
+        internal fun parse(text: String, refuse: (problem: String) -> Nothing): MigrationVersion {
+            if (text.isEmpty()) refuse("the version is empty.")
 
             val parts = text.split('.', '_').map { part ->
                 if (part.isEmpty()) {
-                    throw invalidMigration(
-                        origin,
-                        "the version \"$text\" has an empty part - two separators in a row, or one at an end."
-                    )
+                    refuse("the version \"$text\" has an empty part - two separators in a row, or one at an end.")
                 }
                 if (part.any { it < '0' || it > '9' }) {
-                    throw invalidMigration(
-                        origin,
+                    refuse(
                         "\"$part\" in the version \"$text\" is not a number. A version is digits separated by " +
                             "'.' or '_', and nothing else."
                     )
                 }
-                part.toLongOrNull() ?: throw invalidMigration(
-                    origin,
-                    "\"$part\" in the version \"$text\" is too large to be a version part."
-                )
+                part.toLongOrNull()
+                    ?: refuse("\"$part\" in the version \"$text\" is too large to be a version part.")
             }
 
             return MigrationVersion(withoutTrailingZeroes(parts), text)

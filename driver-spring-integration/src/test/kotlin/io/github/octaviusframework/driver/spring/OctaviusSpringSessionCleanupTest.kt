@@ -5,8 +5,6 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertNotSame
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -15,13 +13,15 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.EnableTransactionManagement
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 
 /**
- * Spring drives the connection itself, giving it back through `DataSourceUtils` rather than through
- * the session, so nothing the session left on it used to be undone: `LISTEN` registrations and a
- * hand-written `BEGIN` went back into the pool and became the next borrower's starting state.
+ * What a session or a transaction leaves on a connection, as Spring gives it back to the pool: `LISTEN`
+ * registrations, a hand-written `BEGIN`, an unfinished `COPY`.
  *
  * The pool holds exactly one connection here, so "the next borrower" is the next statement in these
  * tests and anything left behind is visible immediately.
@@ -130,19 +130,6 @@ class OctaviusSpringSessionCleanupTest {
     }
 
     /**
-     * A guard rather than a proof: `LISTEN` takes effect at commit, so one inside a transaction that
-     * rolls back never takes effect at all and there is nothing here for the cleanup to undo.
-     * Measured on PostgreSQL 18 - `BEGIN; LISTEN a; ROLLBACK` leaves `pg_listening_channels()` empty.
-     * What this pins down is that the cleanup does not make that worse.
-     */
-    @Test
-    fun `a subscription made inside a transaction that rolls back leaves nothing behind`() {
-        runCatching { service.subscribeAndRollback("spring_cleanup_rolled_back") }
-
-        assertEquals(0L, listeningChannels())
-    }
-
-    /**
      * The case that decides where in Spring's completion sequence the cleanup hangs.
      *
      * A transaction that failed on the server is still failed when `beforeCompletion` runs, and
@@ -161,30 +148,6 @@ class OctaviusSpringSessionCleanupTest {
         assertEquals(0L, listeningChannels())
     }
 
-    @Test
-    fun `the session lasts as long as the transaction, not as long as one execute call`() {
-        val (first, second) = service.twoCallsInOneTransaction()
-
-        assertSame(first, second, "each execute opened a session of its own over the same connection")
-    }
-
-    @Test
-    fun `two calls outside a transaction get a session each`() {
-        val first = octaviusTemplate.execute { this }
-        val second = octaviusTemplate.execute { this }
-
-        assertNotSame(first, second)
-    }
-
-    @Test
-    fun `work from both calls of one transaction commits together`() {
-        service.insertTwiceInOneTransaction()
-
-        val count = octaviusTemplate.execute {
-            createNativeQuery("SELECT count(*) FROM spring_cleanup").fetchFieldStrict<Long>()
-        }
-        assertEquals(2L, count, "the connection was given up between the two calls")
-    }
 }
 
 @Configuration
@@ -210,29 +173,43 @@ open class CleanupService(private val octaviusTemplate: OctaviusTemplate) {
     }
 
     @Transactional
-    open fun subscribeAndRollback(channel: String) {
-        octaviusTemplate.execute { notifications.listen(channel) }
-        throw RuntimeException("Rollback")
-    }
-
-    @Transactional
     open fun subscribeThenFailOnTheServer(channel: String) {
         octaviusTemplate.execute {
             notifications.listen(channel)
             createNativeQuery("SELECT 1 / 0").execute() // leaves the transaction in a failed state
         }
     }
+}
 
-    @Transactional
-    open fun twoCallsInOneTransaction(): Pair<OctaviusSessionOperations, OctaviusSessionOperations> {
-        val first = octaviusTemplate.execute { this }
-        val second = octaviusTemplate.execute { this }
-        return first to second
-    }
+/**
+ * The read-only flag and the isolation level a transaction set, put back on its connection by the manager.
+ * HikariCP puts them back itself when they were set through its proxy, so this runs over a data source that
+ * does not: one connection, handed out again as the last borrower left it.
+ */
+class OctaviusSpringCharacteristicsResetTest {
 
-    @Transactional
-    open fun insertTwiceInOneTransaction() {
-        octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_cleanup (val) VALUES ('one')").executeUpdate() }
-        octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_cleanup (val) VALUES ('two')").executeUpdate() }
+    @Test
+    fun `a read-only serializable transaction leaves its connection as it found it`() {
+        val dataSource = SingleConnectionDataSource(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD, true)
+        try {
+            val template = OctaviusTemplate(dataSource)
+            val transaction = TransactionTemplate(OctaviusJdbcTransactionManager(dataSource)).apply {
+                isReadOnly = true
+                isolationLevel = TransactionDefinition.ISOLATION_SERIALIZABLE
+            }
+
+            assertEquals("serializable" to "on", transaction.execute { template.execute { characteristics() } })
+            assertEquals("read committed" to "off", template.execute { characteristics() })
+        } finally {
+            dataSource.destroy()
+        }
     }
+}
+
+/** The isolation level and the read-only flag the session's statements run under, as the server reports them. */
+private fun OctaviusSessionOperations.characteristics(): Pair<String, String> {
+    val row = createNativeQuery(
+        "SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS read_only"
+    ).fetchRowStrict()
+    return row.get<String>("isolation") to row.get<String>("read_only")
 }

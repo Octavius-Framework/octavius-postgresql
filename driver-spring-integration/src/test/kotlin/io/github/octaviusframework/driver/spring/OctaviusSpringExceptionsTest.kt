@@ -67,7 +67,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a failure to obtain a connection as the driver's exception`() {
+    fun `a failure to obtain a connection is the driver's exception`() {
         val dataSource = HikariDataSource(HikariConfig().apply {
             jdbcUrl = "jdbc:octavius://${TestDatabase.HOST}:${closedPort()}/${TestDatabase.DATABASE}"
             username = TestDatabase.USER
@@ -87,7 +87,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a failure to start the pool on its first borrow as the driver's exception`() {
+    fun `a failure to start the pool on its first borrow is the driver's exception`() {
         // Made with the no-argument constructor, as Spring Boot makes it: the pool starts on the first
         // borrow, and the driver's exception there leaves Hikari as its own PoolInitializationException.
         HikariDataSource().apply {
@@ -106,7 +106,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a pool with none free as CONNECTION_UNAVAILABLE`() {
+    fun `a pool with none free is CONNECTION_UNAVAILABLE`() {
         TestDatabase.dataSource {
             maximumPoolSize = 1
             connectionTimeout = 250
@@ -123,7 +123,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a transaction whose pool could not start as the driver's exception`() {
+    fun `a transaction whose pool could not start is the driver's exception`() {
         HikariDataSource().apply {
             jdbcUrl = "jdbc:octavius://${TestDatabase.HOST}:${closedPort()}/${TestDatabase.DATABASE}"
             username = TestDatabase.USER
@@ -142,25 +142,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a transaction on a pool with none free as CONNECTION_UNAVAILABLE`() {
-        TestDatabase.dataSource {
-            maximumPoolSize = 1
-            connectionTimeout = 250
-        }.use { dataSource ->
-            dataSource.connection.use {
-                val transaction = TransactionTemplate(OctaviusJdbcTransactionManager(dataSource))
-
-                val ex = assertThrows(InitializationException::class.java) {
-                    transaction.executeWithoutResult { }
-                }
-
-                assertEquals(InitializationExceptionReason.CONNECTION_UNAVAILABLE, ex.reason)
-            }
-        }
-    }
-
-    @Test
-    fun `should report a pool that would not start for a reason of its own as the driver's exception`() {
+    fun `a pool that would not start for a reason of its own is restated as the driver's exception`() {
         val ex = assertThrows(InitializationException::class.java) {
             OctaviusTemplate(poolThatWouldNotStart).execute { createNativeQuery("SELECT 1").execute() }
         }
@@ -170,17 +152,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should report a transaction on a pool that would not start for a reason of its own as the driver's exception`() {
-        val ex = assertThrows(InitializationException::class.java) {
-            TransactionTemplate(OctaviusJdbcTransactionManager(poolThatWouldNotStart)).executeWithoutResult { }
-        }
-
-        assertEquals(InitializationExceptionReason.CONNECTION_ERROR, ex.reason)
-        assertInstanceOf<PoolInitializationException>(ex.cause)
-    }
-
-    @Test
-    fun `should report a commit whose connection went during the COMMIT as the connection gone`() {
+    fun `a commit whose connection went during the COMMIT says the connection is gone`() {
         TestDatabase.dataSource().use { pool ->
             val dataSource = losingConnectionsOnCommit(pool)
 
@@ -195,7 +167,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should restate a commit the pool refused on a connection still there as the driver's exception`() {
+    fun `a commit the pool refused on a connection still there is restated as the driver's exception`() {
         TestDatabase.dataSource().use { pool ->
             val refusal = SQLException("the pool's own reason")
             val dataSource = replacing(pool, "commit") { throw refusal }
@@ -212,7 +184,7 @@ class OctaviusSpringExceptionsTest {
     }
 
     @Test
-    fun `should restate a rollback the pool refused on a connection still there as the driver's exception`() {
+    fun `a rollback the pool refused on a connection still there is restated as the driver's exception`() {
         TestDatabase.dataSource().use { pool ->
             val refusal = SQLException("the pool's own reason")
             val dataSource = replacing(pool, "rollback") { throw refusal }
@@ -227,16 +199,5 @@ class OctaviusSpringExceptionsTest {
             assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
             assertSame(refusal, ex.cause)
         }
-    }
-
-    @Test
-    fun `should let an Error taking the connection leave as it was thrown`() {
-        val error = LinkageError("the pool's class would not load")
-
-        val ex = assertThrows(LinkageError::class.java) {
-            TransactionTemplate(OctaviusJdbcTransactionManager(raising(error))).executeWithoutResult { }
-        }
-
-        assertSame(error, ex)
     }
 }

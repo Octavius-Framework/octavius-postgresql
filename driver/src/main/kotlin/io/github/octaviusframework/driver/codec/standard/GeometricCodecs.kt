@@ -13,14 +13,12 @@ internal object PointCodec : TypeCodec<PgPoint> {
     override val kotlinClass = PgPoint::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgPoint = { data, offset, _ ->
-        PgPoint(
-            x = data.getDoubleBE(offset),
-            y = data.getDoubleBE(offset + 8)
-        )
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgPoint = PgPoint(
+        x = data.getDoubleBE(offset),
+        y = data.getDoubleBE(offset + 8)
+    )
 
-    override val toBinary: (PgPoint, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgPoint, writer: PgByteWriter) {
         writer.writeDouble(value.x)
         writer.writeDouble(value.y)
     }
@@ -33,14 +31,12 @@ internal object LsegCodec : TypeCodec<PgLseg> {
     override val kotlinClass = PgLseg::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgLseg = { data, offset, _ ->
-        PgLseg(
-            p1 = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
-            p2 = PgPoint(data.getDoubleBE(offset + 16), data.getDoubleBE(offset + 24))
-        )
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgLseg = PgLseg(
+        p1 = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
+        p2 = PgPoint(data.getDoubleBE(offset + 16), data.getDoubleBE(offset + 24))
+    )
 
-    override val toBinary: (PgLseg, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgLseg, writer: PgByteWriter) {
         writer.writeDouble(value.p1.x)
         writer.writeDouble(value.p1.y)
         writer.writeDouble(value.p2.x)
@@ -55,14 +51,12 @@ internal object BoxCodec : TypeCodec<PgBox> {
     override val kotlinClass = PgBox::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgBox = { data, offset, _ ->
-        PgBox(
-            high = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
-            low = PgPoint(data.getDoubleBE(offset + 16), data.getDoubleBE(offset + 24))
-        )
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgBox = PgBox(
+        high = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
+        low = PgPoint(data.getDoubleBE(offset + 16), data.getDoubleBE(offset + 24))
+    )
 
-    override val toBinary: (PgBox, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgBox, writer: PgByteWriter) {
         writer.writeDouble(value.high.x)
         writer.writeDouble(value.high.y)
         writer.writeDouble(value.low.x)
@@ -77,15 +71,13 @@ internal object LineCodec : TypeCodec<PgLine> {
     override val kotlinClass = PgLine::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgLine = { data, offset, _ ->
-        PgLine(
-            a = data.getDoubleBE(offset),
-            b = data.getDoubleBE(offset + 8),
-            c = data.getDoubleBE(offset + 16)
-        )
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgLine = PgLine(
+        a = data.getDoubleBE(offset),
+        b = data.getDoubleBE(offset + 8),
+        c = data.getDoubleBE(offset + 16)
+    )
 
-    override val toBinary: (PgLine, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgLine, writer: PgByteWriter) {
         writer.writeDouble(value.a)
         writer.writeDouble(value.b)
         writer.writeDouble(value.c)
@@ -99,14 +91,12 @@ internal object CircleCodec : TypeCodec<PgCircle> {
     override val kotlinClass = PgCircle::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgCircle = { data, offset, _ ->
-        PgCircle(
-            center = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
-            radius = data.getDoubleBE(offset + 16)
-        )
-    }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgCircle = PgCircle(
+        center = PgPoint(data.getDoubleBE(offset), data.getDoubleBE(offset + 8)),
+        radius = data.getDoubleBE(offset + 16)
+    )
 
-    override val toBinary: (PgCircle, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgCircle, writer: PgByteWriter) {
         writer.writeDouble(value.center.x)
         writer.writeDouble(value.center.y)
         writer.writeDouble(value.radius)
@@ -120,7 +110,7 @@ internal object PathCodec : TypeCodec<PgPath> {
     override val kotlinClass = PgPath::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgPath = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgPath {
         val closed = data[offset].toInt() != 0
         val npts = data.getIntBE(offset + 1)
         val points = ArrayList<PgPoint>(npts)
@@ -129,10 +119,10 @@ internal object PathCodec : TypeCodec<PgPath> {
             points.add(PgPoint(data.getDoubleBE(pos), data.getDoubleBE(pos + 8)))
             pos += 16
         }
-        PgPath(closed, points)
+        return PgPath(closed, points)
     }
 
-    override val toBinary: (PgPath, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgPath, writer: PgByteWriter) {
         writer.writeByte(if (value.closed) 1.toByte() else 0.toByte())
         writer.writeInt(value.points.size)
         for (p in value.points) {
@@ -149,7 +139,7 @@ internal object PolygonCodec : TypeCodec<PgPolygon> {
     override val kotlinClass = PgPolygon::class
     override val isDefaultForKotlinType = true
 
-    override val fromBinary: (ByteArray, Int, Int) -> PgPolygon = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): PgPolygon {
         val npts = data.getIntBE(offset)
         val points = ArrayList<PgPoint>(npts)
         var pos = offset + 4
@@ -157,10 +147,10 @@ internal object PolygonCodec : TypeCodec<PgPolygon> {
             points.add(PgPoint(data.getDoubleBE(pos), data.getDoubleBE(pos + 8)))
             pos += 16
         }
-        PgPolygon(points)
+        return PgPolygon(points)
     }
 
-    override val toBinary: (PgPolygon, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: PgPolygon, writer: PgByteWriter) {
         writer.writeInt(value.points.size)
         for (p in value.points) {
             writer.writeDouble(p.x)

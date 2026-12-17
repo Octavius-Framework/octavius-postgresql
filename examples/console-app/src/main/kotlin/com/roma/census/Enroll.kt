@@ -45,7 +45,7 @@ data class Enroll(
                 ORDER BY s.n
                 RETURNING id, nomen
                 """
-            ).asStep().fetchObjects<Enrolled>("sons" to sons, "father_id" to father.value())
+            ).asStep().fetchObjects<Enrolled>("sons" to sons, "father_id" to father)
         }
 
         val result = db.executeTransactionPlan(plan)

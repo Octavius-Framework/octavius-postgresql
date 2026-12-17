@@ -25,28 +25,30 @@ internal fun resolveParams(
     val resolved = LinkedHashMap<String, Any?>(raw.size)
     for ((name, value) in raw) {
         when (value) {
-            is SpreadParameters -> resolved.putAll(spreadOf(value, results, name, stepIndex, stepIndices))
-            is TransactionValue<*> -> resolved[name] = resolveOne(value, results, name, stepIndex, stepIndices)
+            is SpreadParameters -> resolved.putAll(spreadOf(value, results, stepIndex, stepIndices))
+            is TransactionValue<*> ->
+                resolved[name] = resolveOne(value, results, "parameter '$name'", stepIndex, stepIndices)
             else -> resolved[name] = value
         }
     }
     return resolved
 }
 
+/** @param where What the value is among the step's parameters, as a failure names it: `parameter 'x'`, `spread`. */
 private fun resolveOne(
     value: TransactionValue<*>,
     results: Map<StepHandle<*>, Any?>,
-    paramName: String,
+    where: String,
     stepIndex: Int,
     stepIndices: Map<StepHandle<*>, Int>
 ): Any? = when (value) {
     is TransactionValue.Value -> value.value
 
     // Already in results: validatePlan admitted only handles of steps ahead of this one.
-    is TransactionValue.FromStep -> results[value.handle]
+    is StepHandle<*> -> results[value]
 
     is TransactionValue.Transformed<*, *> -> {
-        val input = resolveOne(value.source, results, paramName, stepIndex, stepIndices)
+        val input = resolveOne(value.source, results, where, stepIndex, stepIndices)
         @Suppress("UNCHECKED_CAST")
         val transform = value.transform as (Any?) -> Any?
         // The caller's own code: anything from outside the driver's hierarchy is wrapped, or the result style
@@ -57,12 +59,12 @@ private fun resolveOne(
             // Rethrown as itself, so a retry still matches its type, with the map and the parameter on its path.
             // The executor adds the step.
             e.path.add("map #${value.position}")
-            e.path.add("parameter '$paramName'")
+            e.path.add(where)
             throw e
         } catch (e: Exception) {
             throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
-                details = "Step $stepIndex of the plan, parameter '$paramName': map #${value.position} over " +
+                details = "Step $stepIndex of the plan, $where: map #${value.position} over " +
                     "${describeValue(value.source, stepIndices)} threw ${e::class.simpleName}: ${e.message}",
                 cause = e
             )
@@ -70,23 +72,22 @@ private fun resolveOne(
     }
 }
 
-/** The entries a [SpreadParameters] contributes, which stand in for the name it was filed under. */
+/** The entries a [SpreadParameters] contributes, which stand in for the made-up key it was filed under. */
 @Suppress("UNCHECKED_CAST")
 private fun spreadOf(
     spread: SpreadParameters,
     results: Map<StepHandle<*>, Any?>,
-    paramName: String,
     stepIndex: Int,
     stepIndices: Map<StepHandle<*>, Int>
 ): Map<String, Any?> =
-    when (val resolved = resolveOne(spread.source, results, paramName, stepIndex, stepIndices)) {
+    when (val resolved = resolveOne(spread.source, results, "spread", stepIndex, stepIndices)) {
         // Checked as far as erasure allows: the keys are String by the type spread() takes.
         is Map<*, *> -> resolved as Map<String, Any?>
 
         // Out of reach from Kotlin, spread() taking a non-null map: only erasure or a Java caller gets here.
         else -> throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
-            details = "Step $stepIndex of the plan spreads ${resolved?.let { it::class.simpleName } ?: "null"} " +
-                "under '$paramName', which is not a Map."
+            details = "Step $stepIndex of the plan spreads ${resolved?.let { it::class.simpleName } ?: "null"}, " +
+                "which is not a Map."
         )
     }

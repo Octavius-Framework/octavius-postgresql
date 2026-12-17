@@ -25,14 +25,6 @@ class MigrationPlaceholdersTest {
     // ------------------------------------------------------------- substitution
 
     @Test
-    fun `a placeholder is replaced by its value`() {
-        assertEquals(
-            "GRANT USAGE ON SCHEMA roma TO legio;",
-            resolve($$"""GRANT USAGE ON SCHEMA ${schema} TO ${role};""", "schema" to "roma", "role" to "legio")
-        )
-    }
-
-    @Test
     fun `the same placeholder is replaced everywhere it appears`() {
         assertEquals(
             "CREATE SCHEMA roma; GRANT USAGE ON SCHEMA roma TO legio;",

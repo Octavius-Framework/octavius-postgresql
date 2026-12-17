@@ -10,8 +10,18 @@ A failure is thrown or handed back as a value. What binds them is that **a failu
 being a throw**, and a transaction that only rolls back on a throw carries on past one as though nothing had
 happened.
 
-> Savepoints, manual `begin`/`commit`, transaction state and the isolation levels themselves are the driver's
+> Savepoints, `commit()` and `rollback()` by hand, transaction state and the isolation levels are the driver's,
 > and are unchanged here. See [Transaction Management](../driver/transactions.md).
+
+Contents:
+- [Which Session Am I On](#which-session-am-i-on)
+- [Querying From Inside a Result](#querying-from-inside-a-result)
+- [Propagation](#propagation)
+- [Isolation, Read-Only, Timeouts and a Snapshot](#isolation-read-only-timeouts-and-a-snapshot)
+- [Thrown or Returned](#thrown-or-returned)
+- [Where the Boundary Goes](#where-the-boundary-goes)
+- [The Combination That Misleads](#the-combination-that-misleads)
+- [`SessionProvider`](#sessionprovider)
 
 ## Which Session Am I On
 
@@ -118,7 +128,7 @@ uncommitted rows.
 **Two connections at once means the pool has to have two.** Where it has not, the outer transaction holds its
 connection while the inner one waits for a second that only the outer could release, and what ends the wait is
 the pool's `connectionTimeout`: [`InitializationException(CONNECTION_UNAVAILABLE)`](../driver/exceptions.md#4-initializationexception),
-an exception about connecting raised by code that was starting a transaction. Its `details` carry the pool's
+an exception about connecting thrown by code that was starting a transaction. Its `details` carry the pool's
 own census, which is the part that says so. This is the one place in the client where a connection per
 level is the design rather than an accident, so it is the one place to size a pool for: work that goes
 `REQUIRES_NEW` `D` levels deep needs `D` connections to itself.
@@ -198,7 +208,7 @@ the same one thrown past a boundary that was asked to catch it is the surprise.
 **A `fetch*Strict` that found no row is thrown**, and that is the whole point of the suffix. `Strict` asserts
 that exactly one row is there, so a run that finds none has falsified something the calling code claimed. The
 same reading covers a non-nullable `T` over a `NULL`. Absence that is expected says so in the type instead:
-`fetchRow` returns `Row?`, `fetchField<String?>` returns `null`, and neither raises.
+`fetchRow` returns `Row?`, `fetchField<String?>` returns `null`, and neither throws.
 
 **A routine's own assertion is on the left for the same reason.** `INTO STRICT` and `ASSERT` are that claim
 written in PL/pgSQL rather than in Kotlin, so `RoutineAssertionException` is read as a defect in the routine.
@@ -228,7 +238,7 @@ val outcome: DataResult<Int> = dbResult { db.transaction { … } }
 the same boundary with the same split.
 
 `DataResult` carries the driver's own `OctaviusException` rather than a parallel hierarchy, so a
-`ConstraintViolationException` caught here is the one the driver raised, constraint name and query context
+`ConstraintViolationException` caught here is the one the driver threw, constraint name and query context
 intact. It has `map`, `onSuccess`, `onFailure`, `getOrNull`, `getOrThrow` and `getOrElse`.
 
 ## The Combination That Misleads

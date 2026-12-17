@@ -26,6 +26,11 @@ abstract class RunnableQuery<T : RunnableQuery<T>> internal constructor(
     /** Renders the SQL. Called once per terminal call, so a builder may put off assembling it until here. */
     internal abstract fun querySql(): String
 
+    /**
+     * Returns an independent copy, clauses and converters included, so that variants can be built from a shared base.
+     */
+    abstract fun copy(): T
+
     // Null until something is registered, so a query that registers nothing allocates no lists.
     internal var queryResultConverters: MutableList<ResultConverter<*, *>>? = null
 
@@ -65,7 +70,7 @@ abstract class RunnableQuery<T : RunnableQuery<T>> internal constructor(
         return this as T
     }
 
-    /** Carries registered converters into a builder's `copy()`, alongside whatever clauses it copies. */
+    /** Carries registered converters into a [copy], alongside whatever clauses it copies. */
     internal fun copyConvertersFrom(other: RunnableQuery<*>) {
         other.queryResultConverters?.let { queryResultConverters = it.toMutableList() }
         other.queryParameterConverters?.let { queryParameterConverters = it.toMutableList() }

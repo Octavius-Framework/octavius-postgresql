@@ -3,6 +3,7 @@ package io.github.octaviusframework.migrations
 import io.github.octaviusframework.driver.jdbc.OctaviusDataSource
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.testsupport.TestDatabase
+import java.nio.file.Path
 
 /**
  * The database the integration tests here run against, and the schema they are allowed to make a mess of.
@@ -39,3 +40,10 @@ internal object MigrationTestDatabase {
         session().use { it.createNativeQuery("""DROP SCHEMA IF EXISTS "$SCHEMA" CASCADE""").execute() }
     }
 }
+
+/** A configuration reading `.sql` migrations from [dir], with its history in the test schema. */
+internal fun migrationConfig(dir: Path) = MigratorConfig(
+    sqlLocations = listOf("filesystem:$dir"),
+    historySchema = MigrationTestDatabase.SCHEMA,
+    historyTable = "history"
+)

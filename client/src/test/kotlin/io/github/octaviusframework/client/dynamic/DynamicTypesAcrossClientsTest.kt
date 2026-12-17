@@ -2,6 +2,7 @@ package io.github.octaviusframework.client.dynamic
 
 import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.registry.GlobalCatalogStore
 import io.github.octaviusframework.serializer.octaviusJson
 import io.github.octaviusframework.serializer.octaviusSnakeCaseJson
@@ -19,8 +20,8 @@ import kotlin.test.assertTrue
 /**
  * Covers `dynamic_dto` registrations made through more than one client on the same database.
  *
- * The names are the database's: every client on it reads the ones any of them registered, and each class keeps
- * the terms it was registered on whichever client the query goes through. Every test starts from a dropped
+ * The names are the database's, and so is the Json their payloads go through: every client on it reads the
+ * names any of them registered, with the Json any of them set last. Every test starts from a dropped
  * registry and drops it again on the way out, since the registry lives in the driver's catalog and would
  * otherwise carry one test's registrations into the next.
  */
@@ -44,13 +45,10 @@ class DynamicTypesAcrossClientsTest : AbstractIntegrationTest() {
     }
 
     /** Runs [block] with two clients on the same database, each on a pool of its own. */
-    private fun withTwoClients(
-        firstJson: Json = octaviusSnakeCaseJson,
-        block: (OctaviusClient, OctaviusClient) -> Unit
-    ) {
+    private fun withTwoClients(block: (OctaviusClient, OctaviusClient) -> Unit) {
         TestDatabase.dataSource().use { dsA ->
             TestDatabase.dataSource().use { dsB ->
-                OctaviusClient.fromDataSource(dsA, dynamicJson = firstJson).use { a ->
+                OctaviusClient.fromDataSource(dsA).use { a ->
                     OctaviusClient.fromDataSource(dsB).use { b -> block(a, b) }
                 }
             }
@@ -141,32 +139,50 @@ class DynamicTypesAcrossClientsTest : AbstractIntegrationTest() {
         }
     }
 
-    // --- The terms travel with the class ----------------------------------------------------------
+    // --- One Json per database --------------------------------------------------------------------
+
+    private val camelCaseStipend =
+        "SELECT dynamic_dto('stipend', jsonb_build_object('provinceName', 'Aegyptus', 'annualAmount', 500))"
 
     @Test
-    fun `a payload is read with the Json its class was registered with, whichever client reads it`() {
-        // b's own Json keys in snake_case, so only a's can read this payload.
-        withTwoClients(firstJson = octaviusJson) { a, b ->
-            a.dynamicTypes.register<Stipend>("stipend")
-            b.dynamicTypes.register<Citation>("citation")
+    fun `the Json one client sets reads payloads through the other`() {
+        // Under the default snake_case keys this payload does not decode at all.
+        withTwoClients { a, b ->
+            a.dynamicTypes.useJson(octaviusJson)
+            b.dynamicTypes.register<Stipend>("stipend")
 
-            val payload = "jsonb_build_object('provinceName', 'Aegyptus', 'annualAmount', 500)"
+            assertEquals(Stipend("Aegyptus", 500), b.rawQuery(camelCaseStipend).fetchFieldStrict<Any>())
+        }
+    }
+
+    @Test
+    fun `the Json set last is the one in use`() {
+        withTwoClients { a, b ->
+            a.dynamicTypes.register<Stipend>("stipend")
+            a.dynamicTypes.useJson(octaviusJson)
+            b.dynamicTypes.useJson(octaviusSnakeCaseJson)
+
+            assertFailsWith<MappingException> { a.rawQuery(camelCaseStipend).fetchFieldStrict<Stipend>() }
             assertEquals(
                 Stipend("Aegyptus", 500),
-                b.rawQuery("SELECT dynamic_dto('stipend', $payload)").fetchFieldStrict<Any>()
+                a.rawQuery(
+                    "SELECT dynamic_dto('stipend', jsonb_build_object('province_name', 'Aegyptus', 'annual_amount', 500))"
+                ).fetchFieldStrict<Stipend>()
             )
         }
     }
 
-    // --- Reading without a registration -----------------------------------------------------------
-
     @Test
-    fun `the raw form reads a name nothing was registered under`() {
+    fun `a Json set before any class is registered applies to the classes registered after it`() {
+        // Setting it is what puts the converters on the database when it comes first, so a converter the first
+        // registration installed later cannot shadow it.
         withTwoClients { a, _ ->
-            a.dynamicTypes.register<Grant>("grant")
+            a.dynamicTypes.useJson(Json(octaviusSnakeCaseJson) { ignoreUnknownKeys = true })
+            a.dynamicTypes.register<Stipend>("stipend")
 
-            val raw = a.rawQuery("SELECT dynamic_dto('unregistered', '{}'::jsonb)").fetchFieldStrict<DynamicDto>()
-            assertEquals("unregistered", raw.typeName)
+            val withExtraKey = "SELECT dynamic_dto('stipend', " +
+                "jsonb_build_object('province_name', 'Aegyptus', 'annual_amount', 500, 'legacy', 1))"
+            assertEquals(Stipend("Aegyptus", 500), a.rawQuery(withExtraKey).fetchFieldStrict<Stipend>())
         }
     }
 }

@@ -11,7 +11,7 @@ Three things are worth internalizing before the details:
 
 * **The reason enum is a convenience layer, not a lossy one.** Most exceptions carry an enum identifying the exact reason for the failure, so you don't hand-parse `SQLSTATE` codes yourself. But nothing the server said is thrown away: `serverErrorMessage` still holds the complete parsed `ErrorResponse`.
 * **A rejected statement does not desynchronize the connection.** When the *server* reports an error, the driver keeps reading the protocol stream until `ReadyForQuery`, *then* throws, so the session is still usable afterwards. The exceptions are the two ways a connection ends: a `NetworkException` means the socket itself is gone, and a `SessionTerminatedException` means the server ended the session with a `FATAL`, which nothing follows but the close. Either way that connection is finished.
-* **Which type you catch depends on the door you came in through.** The native session API and Spring's `OctaviusTemplate` throw `OctaviusException` subclasses, the raw JDBC surface throws `SQLExceptionWrapper`. See [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring).
+* **Which type you catch depends on the door you came in through.** The native session API and Spring's `OctaviusTemplate` throw `OctaviusException` subclasses, the raw JDBC surface throws a `SQLException`. See [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring).
 
 Contents:
 * [The base class](#the-base-class)
@@ -22,7 +22,7 @@ Contents:
 * [Exception reference](#exception-reference)
 * [Catching at the right altitude](#catching-at-the-right-altitude)
 * [Crossing into JDBC and Spring](#crossing-into-jdbc-and-spring)
-* [Practical rules and gotchas](#practical-rules-and-gotchas)
+* [A timeout is two different failures](#a-timeout-is-two-different-failures)
 
 ## The base class
 
@@ -33,7 +33,7 @@ Every failure the driver reports is an `OctaviusException`, and every one carrie
 | `message`              | `String`              | The machine-readable identifier, `EXCEPTION_NAME[:REASON_ENUM]`, never prose.                               |
 | `sqlState`             | `String?`             | The five-character SQLSTATE. `null` for purely client-side failures that never reached the server.          |
 | `serverErrorMessage`   | `ServerErrorMessage?` | The complete parsed `ErrorResponse` from PostgreSQL. `null` when the error originated in the driver.        |
-| `queryContext`         | `QueryContext?`       | What *your application* executed: SQL, parameters, and their database-level forms. Attached on the way out. |
+| `queryContext`         | `QueryContext?`       | What *your application* executed: the SQL, its parameters, and the statement sent. Attached on the way out. |
 | `path`                 | `MutableList<String>` | Where the failure happened, innermost first; see [16](#16-mappingexception). Appended to on the way out.    |
 | `cause`                | `Throwable?`          | The underlying exception, where one exists (an `IOException` under a `NetworkException`, for example).      |
 | `getDetailedMessage()` | `String?`             | The human-readable explanation, assembled per subclass. The log block shows it under `EXCEPTION DETAILS`.   |
@@ -53,7 +53,7 @@ The hierarchy is flat: eighteen concrete subclasses directly under `OctaviusExce
 ### The server-side path
 
 An `ErrorResponse` is not thrown on arrival. The driver reads on to `ReadyForQuery` first, so the connection is left as
-clean as after a successful statement, and only then raises the exception the [routing table](#sqlstate-routing) picks;
+clean as after a successful statement, and only then throws the exception the [routing table](#sqlstate-routing) picks;
 the innermost frame that knows the SQL attaches the `queryContext` on the way out, and outer ones leave it be. An I/O
 failure halfway through cannot drain anything, and leaves a connection on which every later call fails at once.
 
@@ -75,12 +75,12 @@ and the failed write rides along as a suppressed exception. At login every refus
 > reported as gone, never as usable, so code that gives up a session on `SessionTerminatedException` should give it up
 > on `NetworkException` too.
 
-### Errors raised during row mapping
+### Errors thrown during row mapping
 
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
 * If the server *also* reported an error, the server's error wins.
-* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are wrapped too, but under their own reason: `MappingException(BLOCK_FAILED)`, with details `"Exception in block: ..."` and the original as `cause`. If you need your own exception type to escape a streaming block, catch and re-throw it outside the block, or make it an `OctaviusException`. A `CancellationException` or an `InterruptedException` from the block is not wrapped: it is thrown as it came, ahead of any error the server sent while the rest was drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it.
+* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are not wrapped. They are thrown as they came, once the rest of the result is drained and ahead of any error the server sent meanwhile: an `IOException` stays an `IOException`, a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it. The stack trace already points at the block's line, which is all a wrapper would have added.
 
 ## Message format and logging
 
@@ -146,14 +146,15 @@ PostgreSQL counted in.
 
 ## Query context
 
-`QueryContext` is what makes a failure reproducible: the SQL your application wrote and the parameters as you passed
-them, next to the statement actually sent (`dbSql`, the `$n` form of a named query) and the values actually bound. A
-failure decided before the SQL was rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no database-level
-form, and one raised outside a query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as
-nullable.
+`QueryContext` is what makes a failure reproducible: the SQL your application wrote (`sql`), the statement actually sent
+(`dbSql`, the `$n` form of a named query) and the `parameters`. Each parameter has its `value`, the `position` of the
+`$n` it was bound as, and its `name`, which is `null` in a positional query. A failure decided before the SQL was
+rewritten (an `UNCLOSED_TOKEN`, a `MISSING_NAMED_PARAMETER`) has no `dbSql` and no positions, and one thrown outside a
+query (connection setup, `commit()`, a savepoint) has no context at all, so treat it as nullable.
 
 The block prints the statement as you wrote it and each value beside its `$n`, the only name PostgreSQL has for it, as
-in `could not determine data type of parameter $1`. A value the statement does not use is marked `not bound`.
+in `could not determine data type of parameter $1`. A value the statement does not use has no `position`, and is marked
+`not bound`.
 
 Its rendering is bounded, [as in the log](logging.md#parameter-values-are-a-property-not-a-level), but bounded is not
 redacted: `logParameterValues=false` governs the driver's own log lines and nothing else, and an exception carries the
@@ -162,38 +163,41 @@ logger renders it. `QueryContext` is a data class, so that is one call:
 
 ```kotlin
 catch(e: OctaviusException) {
-    e.queryContext = e.queryContext?.copy(parameters = emptyMap(), dbParameters = null)
+    e.queryContext = e.queryContext?.copy(parameters = emptyList())
     logger.error(e) { "Census update failed" }
 }
 ```
 
-The statement survives, which is usually what makes the entry worth keeping; only the values go.
+The statement survives, which is usually what makes the entry worth keeping; only the values go. To hide one of them,
+filter it out of `parameters`: the others keep their positions.
 
 ## SQLSTATE routing
 
-`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`40002`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
+`ExceptionTranslator` is a single ordered `when` over the SQLSTATE string. Order matters: the first matching branch wins, which is how the specific codes (`08P01`, `42501`, `55P03`, `57014`) escape their class-wide defaults.
 
 **Severity comes first.** A `FATAL` or `PANIC` in an open session never reaches the table: whatever its code, the server has [ended the session](#a-fatal-the-server-ending-the-session), so it is `SessionTerminatedException`, with the reason taken from the code where it names one and `UNKNOWN` where it does not. A `FATAL 57P01` is an administrator ending the session, not a server in trouble, and a `FATAL 40001`, a standby ending a session over a recovery conflict, is not a serialization failure to retry on a session that no longer exists. The table is for every `ERROR`. A `FATAL` at login is the server refusing the connection, and is [`InitializationException`](#4-initializationexception) whatever its code.
 
-| #  | SQLSTATE                   | Becomes                                                               |
-|:---|:---------------------------|:----------------------------------------------------------------------|
-| 1  | `08*`                      | `NetworkException(CONNECTION_ERROR)`                                  |
-| 2  | `22*`                      | `DataException`, reason per code, see [2](#2-dataexception)           |
-| 3  | `21*`, `0A*`, `3D*`, `3F*` | `StatementException(INVALID_DEFINITION)`                              |
-| 4  | `23*`                      | `ConstraintViolationException`, reason per code                       |
-| 5  | `25*`, `3B*`               | `TransactionStateException`, reason per code                          |
-| 6  | `40002`                    | `ConstraintViolationException(UNKNOWN)`                               |
-| 7  | `40*` (everything else)    | `ConcurrencyException`: `40001`, `40P01`, else `UNKNOWN`              |
-| 8  | `42501`                    | `PermissionDeniedException`                                           |
-| 9  | `42*` (everything else)    | `StatementException`, reason per code, see [3](#3-statementexception) |
-| 10 | `54*`                      | `StatementException(SYNTAX_ERROR)`                                    |
-| 11 | `55P03`                    | `ConcurrencyException(LOCK_NOT_AVAILABLE)`                            |
-| 12 | `55*` (everything else)    | `DatabaseSystemException`                                             |
-| 13 | `57014`                    | `ExecutionAbortedException`                                           |
-| 14 | `57*`, `53*`, `58*`, `XX*` | `DatabaseSystemException`                                             |
-| 15 | `P0002`, `P0003`, `P0004`  | `RoutineAssertionException`, reason per code                          |
-| 16 | `P0*` (everything else)    | `RoutineRaiseException`                                               |
-| 17 | anything else              | `UncategorizedDatabaseException`                                      |
+| #  | SQLSTATE                         | Becomes                                                               |
+|:---|:---------------------------------|:----------------------------------------------------------------------|
+| 1  | `08P01` from `exec_bind_message` | `StatementException(UNDEFINED_OBJECT)`, a `$n` given no value         |
+| 2  | `08P01` (any other)              | `DataException(INVALID_FORMAT)`                                       |
+| 3  | `08*` (everything else)          | `DatabaseSystemException`                                             |
+| 4  | `22*`                            | `DataException`, reason per code, see [2](#2-dataexception)           |
+| 5  | `21*`, `0A*`, `3D*`, `3F*`       | `StatementException(INVALID_DEFINITION)`                              |
+| 6  | `23*`                            | `ConstraintViolationException`, reason per code                       |
+| 7  | `25*`, `3B*`                     | `TransactionStateException`, reason per code                          |
+| 8  | `40002`                          | `ConstraintViolationException(UNKNOWN)`                               |
+| 9  | `40001`, `40P01`                 | `ConcurrencyException`, reason per code                               |
+| 10 | `42501`                          | `PermissionDeniedException`                                           |
+| 11 | `42*` (everything else)          | `StatementException`, reason per code, see [3](#3-statementexception) |
+| 12 | `54*`                            | `StatementException(SYNTAX_ERROR)`                                    |
+| 13 | `55P03`                          | `ConcurrencyException(LOCK_NOT_AVAILABLE)`                            |
+| 14 | `55*` (everything else)          | `DatabaseSystemException`                                             |
+| 15 | `57014`                          | `ExecutionAbortedException`                                           |
+| 16 | `57*`, `53*`, `58*`, `XX*`       | `DatabaseSystemException`                                             |
+| 17 | `P0002`, `P0003`, `P0004`        | `RoutineAssertionException`, reason per code                          |
+| 18 | `P0*` (everything else)          | `RoutineRaiseException`                                               |
+| 19 | anything else                    | `UncategorizedDatabaseException`                                      |
 
 ## Exception reference
 
@@ -216,30 +220,31 @@ check the whole row. Match on `constraint` rather than parsing `dbMessage`.
 
 The SQL is fine and a value is not, usually a parameter the server could not take.
 
-| Reason (`DataExceptionReason`) | SQLSTATE                                             | Note                                                     |
-|:-------------------------------|:-----------------------------------------------------|:---------------------------------------------------------|
-| `DATA_TRUNCATION`              | `22001`, `22008`, `22015`                            |                                                          |
-| `NUMERIC_OUT_OF_RANGE`         | `22003`, `22022`                                     |                                                          |
-| `DIVISION_BY_ZERO`             | `22012`                                              |                                                          |
-| `INVALID_FORMAT`               | `22007`, `22P02`, `22P03`, `22018`                   |                                                          |
-| `ARRAY_SUBSCRIPT_ERROR`        | `2202E`                                              |                                                          |
-| `NULL_VALUE_NOT_ALLOWED`       | `22004`, `22002`                                     | Not a `NOT NULL` column, which is a constraint violation |
-| `JSON_ERROR`                   | `2203*`                                              |                                                          |
-| `XML_ERROR`                    | `2200L`, `2200M`, `2200N`, `2200S`, `2200T`          |                                                          |
-| `ESCAPE_CHARACTER_ERROR`       | `22019`, `2200D`, `22025`, `22P06`, `2200C`, `2200B` |                                                          |
-| `REGEX_ERROR`                  | `2201B`                                              |                                                          |
-| `UNKNOWN`                      | any other `22*`                                      |                                                          |
+| Reason (`DataExceptionReason`) | SQLSTATE                                             | Note                                                                                                       |
+|:-------------------------------|:-----------------------------------------------------|:-----------------------------------------------------------------------------------------------------------|
+| `DATA_TRUNCATION`              | `22001`, `22008`, `22015`                            |                                                                                                            |
+| `NUMERIC_OUT_OF_RANGE`         | `22003`, `22022`                                     |                                                                                                            |
+| `DIVISION_BY_ZERO`             | `22012`                                              |                                                                                                            |
+| `INVALID_FORMAT`               | `22007`, `22P02`, `22P03`, `22018`, `08P01`          | `22P03`, `08P01`: a binary value of too many or too few bytes, from a codec of your own or a binary `COPY` |
+| `ARRAY_SUBSCRIPT_ERROR`        | `2202E`                                              |                                                                                                            |
+| `NULL_VALUE_NOT_ALLOWED`       | `22004`, `22002`                                     | Not a `NOT NULL` column, which is a constraint violation                                                   |
+| `JSON_ERROR`                   | `2203*`                                              |                                                                                                            |
+| `XML_ERROR`                    | `2200L`, `2200M`, `2200N`, `2200S`, `2200T`          |                                                                                                            |
+| `ESCAPE_CHARACTER_ERROR`       | `22019`, `2200D`, `22025`, `22P06`, `2200C`, `2200B` |                                                                                                            |
+| `REGEX_ERROR`                  | `2201B`                                              |                                                                                                            |
+| `UNKNOWN`                      | any other `22*`                                      |                                                                                                            |
 
 ### 3. `StatementException`
 
-Every reason here points at the SQL, and `position` says where. A call that asked for something the statement cannot
-give (a parameter missing from the map, a row count the terminal forbids) is `InvalidOperationException` instead.
+The SQL is wrong, or names something that is not there. `position` is the character PostgreSQL points at, which it does
+for most errors in a query and for few in DDL; it is `null` otherwise. A call that asked for something the statement
+cannot give (a `@name` missing from the map, a row count the terminal forbids) is `InvalidOperationException` instead.
 
 | Reason (`StatementExceptionReason`) | SQLSTATE                                                                        | Note                                                                                                        |
 |:------------------------------------|:--------------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------|
-| `SYNTAX_ERROR`                      | `42601`, `42602`, `42622`, `42939`, `42000`, `54*`                              | `54*`: a program limit exceeded                                                                             |
+| `SYNTAX_ERROR`                      | `42601`, `42602`, `42622`, `42939`, `42000`, `54*`                              | `54*`: a program limit exceeded. No SQLSTATE: a NUL character in the SQL, refused before it is sent         |
 | `UNCLOSED_TOKEN`                    | none                                                                            | From the driver's own `@name` scan: a quote, dollar-quoted body or comment left open; `details` names which |
-| `UNDEFINED_OBJECT`                  | `42703`, `42883`, `42P01`, `42P02`, `42704`                                     |                                                                                                             |
+| `UNDEFINED_OBJECT`                  | `42703`, `42883`, `42P01`, `42P02`, `42704`, `08P01`                            | `08P01`: a `$n` given no value, with no `position`                                                          |
 | `DUPLICATE_OBJECT`                  | `42701`, `42723`, `42P03`, `42P04`, `42P05`, `42P06`, `42P07`, `42712`, `42710` |                                                                                                             |
 | `AMBIGUOUS_OBJECT`                  | `42702`, `42725`, `42P08`, `42P09`                                              |                                                                                                             |
 | `DATA_TYPE_ERROR`                   | `42804`, `42P18`, `42846`, `42P21`, `42P22`                                     |                                                                                                             |
@@ -275,8 +280,8 @@ opened, whatever its code), or a `DataSource` would not hand one over.
 
 Once this is thrown the connection is finished: every later call on it fails, on a broken one with `CONNECTION_ERROR`
 and how it broke in `details`, and it counts as closed, which is what makes a pool evict it rather than hand it on.
-The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error from the server arrives as
-`CONNECTION_ERROR` with the server's code.
+The SQLSTATE below is the driver's own, for a pool to read. A class-`08` `ERROR` from the server is never this: the
+session goes on after it, and the [routing table](#sqlstate-routing) says what it becomes.
 
 | Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
 |:----------------------------------|:---------|:----------------------------------------------------------------------------------|
@@ -286,15 +291,14 @@ The SQLSTATE below is the driver's own, for a pool to read; a class-`08` error f
 
 ### 6. `ConcurrencyException`
 
-The one category routinely worth retrying, around the frame that opened the transaction; see [Retrying concurrency
-failures](#retrying-concurrency-failures).
+The one category routinely worth retrying, whatever the reason, around the frame that opened the transaction; see
+[Retrying concurrency failures](#retrying-concurrency-failures).
 
-| Reason (`ConcurrencyExceptionReason`) | SQLSTATE    | Note                                      |
-|:--------------------------------------|:------------|:------------------------------------------|
-| `LOCK_NOT_AVAILABLE`                  | `55P03`     | `NOWAIT`, or `lock_timeout`               |
-| `DEADLOCK_DETECTED`                   | `40P01`     |                                           |
-| `SERIALIZATION_FAILURE`               | `40001`     | Under `REPEATABLE READ` or `SERIALIZABLE` |
-| `UNKNOWN`                             | other `40*` | `40002` is a constraint violation         |
+| Reason (`ConcurrencyExceptionReason`) | SQLSTATE | Note                                      |
+|:--------------------------------------|:---------|:------------------------------------------|
+| `LOCK_NOT_AVAILABLE`                  | `55P03`  | `NOWAIT`, or `lock_timeout`               |
+| `DEADLOCK_DETECTED`                   | `40P01`  |                                           |
+| `SERIALIZATION_FAILURE`               | `40001`  | Under `REPEATABLE READ` or `SERIALIZABLE` |
 
 ### 7. `ExecutionAbortedException`
 
@@ -356,14 +360,13 @@ falsified: a defect in the database code, as a `fetch*Strict` finding no row is 
 
 ### 13. `InvalidOperationException`
 
-Raised by the driver itself, so it has no `sqlState` and no `serverErrorMessage`; inside a query it still carries the
+Thrown by the driver itself, so it has no `sqlState` and no `serverErrorMessage`; inside a query it still carries the
 `queryContext`.
 
 | Reason (`InvalidOperationExceptionReason`) | When                                                                                                                                                                                                                                                                                              |
 |:-------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `AUTO_COMMIT_VIOLATION`                    | `commit()`, `rollback()` or a savepoint while auto-commit is on                                                                                                                                                                                                                                   |
 | `COMMIT_OF_FAILED_TRANSACTION`             | `commit()`, or auto-commit switched back on, in a transaction an earlier error aborted; nothing is sent, see [Transaction state](transactions.md#transaction-state)                                                                                                                               |
-| `INVALID_SAVEPOINT`                        | A savepoint the driver did not create, a `null` name, or the id asked of a named savepoint or the name of an unnamed one                                                                                                                                                                          |
 | `RESOURCE_CLOSED`                          | The session, statement, Large Object or `COPY` handle is closed; `details` names it, and the answer is a new one                                                                                                                                                                                  |
 | `INVALID_ARGUMENT`                         | An argument the call does not accept; `details` names the value                                                                                                                                                                                                                                   |
 | `MISSING_NAMED_PARAMETER`                  | A `@name` in the SQL with no value in the map                                                                                                                                                                                                                                                     |
@@ -391,26 +394,26 @@ on `ENCODING` it is the value as it was, and only its rendering is shortened: a 
 
 ### 16. `MappingException`
 
-Raised wherever a value is converted, on either side of the wire, and `path` says where. It is printed outermost first,
+Thrown wherever a value is converted, on either side of the wire, and `path` says where. It is printed outermost first,
 `PATH: consul -> province -> founded`, from the column, whichever route reached it, down to a container's own accessor;
 a record's fields, an array's elements and a multirange's ranges give a position (`[0]`), a range's bounds `lower` and
 `upper`. Inside a [transaction plan](../client/plans.md) the plan's segments come first:
 `PATH: step 3 -> parameter 'amount' -> map #1 -> founded`. `COLUMN_NOT_FOUND` adds no segment, a lookup that found
 nothing not being a location; the name asked for is in the message.
 
-| Reason (`MappingExceptionReason`) | When                                                                                                             |
-|:----------------------------------|:-----------------------------------------------------------------------------------------------------------------|
-| `COLUMN_NOT_FOUND`                | No column, composite attribute, record field or array element by that name or at that position                   |
-| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, for a non-nullable property, array element or map value; an attribute a written class lacks  |
-| `NO_CONVERTER_FOUND`              | No converter for that source and target, or for a parameter of a class no codec encodes                          |
-| `CONVERSION_ERROR`                | A conversion failed, or a converter returned a type other than the one asked for                                 |
-| `BLOCK_FAILED`                    | The block given to `forEachRow`, `forEachObject` or `forEachField` threw something of its own; it is the `cause` |
+| Reason (`MappingExceptionReason`) | When                                                                                                            |
+|:----------------------------------|:----------------------------------------------------------------------------------------------------------------|
+| `COLUMN_NOT_FOUND`                | No column, composite attribute, record field or array element by that name or at that position                  |
+| `REQUIRED_ATTRIBUTE_MISSING`      | `NULL`, or nothing, for a non-nullable property, array element or map value; an attribute a written class lacks |
+| `NO_CONVERTER_FOUND`              | No converter for that source and target, or for a parameter of a class no codec encodes                         |
+| `CONVERSION_ERROR`                | A conversion failed, or a converter returned a type other than the one asked for                                |
 
 ### 17. `DatabaseSystemException`
 
-The engine in trouble rather than the query wrong: out of memory, disk full, a configuration limit, an internal error:
-`53*`, `55*` but `55P03`, `57*` but `57014`, `58*` and `XX*`, as an `ERROR`. `details` holds the SQLSTATE and the
-server's message, and there is no reason enum.
+The engine in trouble rather than the query wrong: out of memory, disk full, a configuration limit, an internal error,
+or another server it could not reach, through `dblink`, `postgres_fdw` or a subscription: `08*` but `08P01`, `53*`,
+`55*` but `55P03`, `57*` but `57014`, `58*` and `XX*`, as an `ERROR`. `details` holds the SQLSTATE and the server's
+message, and there is no reason enum.
 
 ### 18. `UncategorizedDatabaseException`
 
@@ -453,7 +456,6 @@ fun <T> withRetry(attempts: Int = 3, block: () -> T): T {
         try {
             return block()
         } catch (e: ConcurrencyException) {
-            if (e.reason == ConcurrencyExceptionReason.UNKNOWN) throw e
             Thread.sleep(50L shl it) // back off: 50ms, 100ms, ...
         }
     }
@@ -475,33 +477,32 @@ Wrapping a `required { }` that merely *joined* an outer transaction retries noth
 
 The exception you catch depends on which door you came in through.
 
-| Entry point                                                                        | You catch                                                                                                                                                                                  |
-|:-----------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                                                  |
-| A raw `java.sql.Connection` (`dataSource.connection`)                              | `SQLExceptionWrapper` (a `java.sql.SQLException`), or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-is-explicitly-unsupported) |
-| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                                                      |
-| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                                                         |
+| Entry point                                                                        | You catch                                                                                                                                                             |
+|:-----------------------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `OctaviusSession`: `createNativeQuery`, `createNamedQuery`, `commit`, `rollback` … | `OctaviusException` subclasses, unchanged                                                                                                                             |
+| A raw `java.sql.Connection` (`dataSource.connection`)                              | `java.sql.SQLException`, or a bare `InvalidOperationException` from a method the driver [does not implement](octavius-vs-jdbc.md#what-throws-and-what-to-use-instead) |
+| Spring's `OctaviusTemplate` and `OctaviusJdbcTransactionManager`                   | `OctaviusException` subclasses, unchanged; see [Spring Integration](spring-integration.md#exceptions)                                                                 |
+| `HikariDataSource(config)`, building the pool itself                               | `HikariPool.PoolInitializationException`, Hikari's own; see [Initialization](initialization.md#adding-hikaricp-connection-pooling)                                    |
 
-### `SQLExceptionWrapper`
+### The `SQLException` of a raw connection
 
 The JDBC surface must throw `SQLException`, since a pool reads the SQLSTATE off it to decide what to evict, so the
-connection and the `Statement` it hands out wrap the driver's exception. The wrapper carries the `message` and the
-SQLSTATE and nothing else (`cause` is `null`, and it has no stack trace of its own), and the typed exception is
-`wrapper.wrappedException`.
+connection and the `Statement` it hands out throw one in place of the driver's exception. It carries the `message` and
+the SQLSTATE and nothing else (`cause` is `null`, and it has no stack trace of its own), and the typed exception behind
+it is `e.findOctaviusCause()`.
 
 A `SessionTerminatedException` keeps the server's SQLSTATE, and `25P04` or `57P05` is not one a pool reads as a lost
-connection, so that wrapper chains a next exception with `08006`: the first says why, the next that the connection is
-gone, and HikariCP evicts it at once rather than at its next validation.
+connection, so its `SQLException` chains a next exception with `08006`: the first says why, the next that the connection
+is gone, and HikariCP evicts it at once rather than at its next validation.
 
-**Session API users never see the wrapper.** The session's operations that go through the JDBC connection
+**Session API users never see that `SQLException`.** The session's operations that go through the JDBC connection
 (`autoCommit`, `commit()`, `rollback()`, `networkTimeout` and the rest) throw the driver's exception found in the chain,
 and a bare `SQLException` from a pool's proxy, over a connection it already evicted, as
 `NetworkException(CONNECTION_ERROR)` with it as the `cause`.
 
-## Practical rules and gotchas
+## A timeout is two different failures
 
-* **A timeout is two different failures.** `statement_timeout` cancels a statement:
-  `ExecutionAbortedException`, and the session goes on. `transaction_timeout`,
-  `idle_in_transaction_session_timeout` and `idle_session_timeout` end the session:
-  `SessionTerminatedException`, and the connection is gone. Code that retries a timed-out statement on the session it
-  holds is right for the first and wrong for the rest.
+`statement_timeout` cancels a statement: `ExecutionAbortedException`, and the session goes on. `transaction_timeout`,
+`idle_in_transaction_session_timeout` and `idle_session_timeout` end the session: `SessionTerminatedException`, and the
+connection is gone. Code that retries a timed-out statement on the session it holds is right for the first and wrong for
+the rest.

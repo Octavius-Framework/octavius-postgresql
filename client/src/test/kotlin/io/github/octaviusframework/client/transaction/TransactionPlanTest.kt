@@ -65,7 +65,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
             with(plan) {
                 insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
                     .asStep().executeUpdate(
-                        "edict_id" to edictId.value(),
+                        "edict_id" to edictId,
                         "province" to item.province,
                         "amount" to item.amount
                     )
@@ -100,7 +100,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         // Records the id the step above produced, so each run leaves proof of what it resolved.
         with(plan) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edict, "province" to "Cilicia", "amount" to itemId.value())
+                .asStep().executeUpdate("edict_id" to edict, "province" to "Cilicia", "amount" to itemId)
         }
 
         val first = db.executeTransactionPlan(plan)
@@ -118,6 +118,39 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         )
     }
 
+    // --- A step is fixed once added ---------------------------------------------------------------
+
+    @Test
+    fun `a builder changed after its step was added leaves that step as it was`() {
+        db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
+        val plan = TransactionPlan()
+
+        val (all, taxed) = with(plan) {
+            val edicts = select("title").from("plan_edicts").orderBy("title")
+            val all = edicts.asStep().fetchFields<String>()
+            edicts.where("tribute > 0")
+            all to edicts.asStep().fetchFields<String>()
+        }
+
+        val results = db.executeTransactionPlan(plan)
+        assertEquals(listOf("De Agris", "De Tributis"), results[all])
+        assertEquals(listOf("De Tributis"), results[taxed])
+    }
+
+    @Test
+    fun `a parameter map changed after its step was added leaves that step as it was`() {
+        db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
+        val params = mutableMapOf<String, Any?>("title" to "De Agris")
+        val plan = TransactionPlan()
+
+        val tribute = with(plan) {
+            select("tribute").from("plan_edicts").where("title = @title").asStep().fetchFieldStrict<Int>(params)
+        }
+        params["title"] = "De Tributis"
+
+        assertEquals(0, db.executeTransactionPlan(plan)[tribute])
+    }
+
     // --- Merging ----------------------------------------------------------------------------------
 
     @Test
@@ -132,11 +165,11 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         val tail = TransactionPlan()
         val itemId = with(tail) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount")).returning("id")
-                .asStep().fetchFieldStrict<Int>("edict_id" to edictId.value(), "province" to "Asia", "amount" to 90)
+                .asStep().fetchFieldStrict<Int>("edict_id" to edictId, "province" to "Asia", "amount" to 90)
         }
         with(tail) {
             update("plan_items").setValues(listOf("amount")).where("id = @id")
-                .asStep().executeUpdate("id" to itemId.value(), "amount" to 91)
+                .asStep().executeUpdate("id" to itemId, "amount" to 91)
         }
 
         head.addPlan(tail)
@@ -233,7 +266,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edictId.value(), "province" to "Gallia", "amount" to 300)
+                .asStep().executeUpdate("edict_id" to edictId, "province" to "Gallia", "amount" to 300)
         }
         // The foreign key holds, but the title does not: a second edict under a name already taken.
         with(plan) {
@@ -346,7 +379,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate(
-                "row" to missing.value().map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
+                missing.map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
             )
         }
 
@@ -371,7 +404,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         val tail = TransactionPlan()
         with(tail) {
             insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to edictId.value(), "province" to "Asia", "amount" to 90)
+                .asStep().executeUpdate("edict_id" to edictId, "province" to "Asia", "amount" to 90)
         }
         tail.addPlan(head)
 

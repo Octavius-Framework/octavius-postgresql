@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.exception
 
+import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.junit.jupiter.api.Test
@@ -135,6 +136,57 @@ class StatementExceptionTest : AbstractIntegrationTest() {
             }
             logger.error(exception) { "" }
             assertEquals(StatementExceptionReason.DATA_TYPE_ERROR, exception.reason)
+        }
+    }
+
+    @Test
+    fun `a placeholder given no value is UNDEFINED_OBJECT and the session goes on`() {
+        openSession().use { session ->
+            val calls = mapOf(
+                "a second one in a fetch" to { session.createNativeQuery("SELECT $1::int4 + $2::int4").fetchRows(1) },
+                "the only one in executeUpdate" to { session.createNativeQuery("DELETE FROM curia WHERE id = $1").executeUpdate() },
+                // Through the simple protocol PostgreSQL has another code for it
+                "in execute" to { session.createNativeQuery("DELETE FROM curia WHERE id = $1").execute() }
+            )
+            for ((call, run) in calls) {
+                val exception = assertFailsWith<StatementException>(call) { run() }
+                logger.error(exception) { "" }
+                assertEquals(StatementExceptionReason.UNDEFINED_OBJECT, exception.reason, call)
+                assertEquals(if (call == "in execute") "42P02" else "08P01", exception.sqlState, call)
+                assertNotNull(exception.serverErrorMessage, call)
+
+                assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>(), "after $call")
+            }
+        }
+    }
+
+    @Test
+    fun `SQL holding a NUL is refused before anything is sent, however it is run`() {
+        openSession().use { session ->
+            // A BEGIN waits on the first statement, and must not go out ahead of a refused one
+            session.autoCommit = false
+            val sql = "SELECT 1 \u0000"
+            val calls = mapOf(
+                "fetchRows" to { session.createNativeQuery(sql).fetchRows() },
+                "forEachRow" to { session.createNativeQuery(sql).forEachRow(fetchSize = 1) { } },
+                "a named query" to { session.createNamedQuery(sql).fetchRows(emptyMap()) },
+                "executeUpdate" to { session.createNativeQuery(sql).executeUpdate() },
+                "execute" to { session.createNativeQuery(sql).execute() },
+                "copyIn" to { session.copy.copyIn(sql) },
+                "copyOut" to { session.copy.copyOut(sql) }
+            )
+            for ((call, run) in calls) {
+                val exception = assertFailsWith<StatementException>(call) { run() }
+                logger.error(exception) { "" }
+                assertEquals(StatementExceptionReason.SYNTAX_ERROR, exception.reason, call)
+                assertEquals(10, exception.position, call)
+                assertNull(exception.serverErrorMessage, call)
+                // The server would have failed the transaction
+                assertEquals(TransactionState.IN_TRANSACTION, session.transactionState, call)
+
+                assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>(), "after $call")
+                session.rollback()
+            }
         }
     }
 }

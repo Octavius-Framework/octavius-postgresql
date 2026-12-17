@@ -116,8 +116,8 @@ Calling `commit()` or `rollback()` while auto-commit is on throws `InvalidOperat
 
 Savepoints undo part of a transaction without abandoning all of it. `nested { }` is the ergonomic wrapper; these are the primitives underneath, and they all require auto-commit to be off:
 
-- `session.setSavepoint()`: an unnamed savepoint, `octavius_savepoint_1`, `_2`, … on the server.
-- `session.setSavepoint(name)`: a named one. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
+- `session.setSavepoint()`: a savepoint the driver names: `octavius_savepoint_1`, `_2`, …
+- `session.setSavepoint(name)`: one you name. The name is quoted as a PostgreSQL identifier, so spaces and odd characters are safe.
 - `session.rollback(savepoint)`: undoes everything since that savepoint, leaving the transaction alive.
 - `session.releaseSavepoint(savepoint)`: drops the savepoint; it can no longer be rolled back to.
 
@@ -141,7 +141,7 @@ try {
 }
 ```
 
-An unnamed savepoint answers `getSavepointId()` and throws on `getSavepointName()`; a named one does the reverse, both with `InvalidOperationException(INVALID_SAVEPOINT)`.
+`savepoint.name` is what the savepoint is called, by you or by the driver. It comes back unquoted, so SQL of your own that refers to it takes [`savepoint.name.quoteAsPgIdentifier()`](queries.md#quoting-a-name-that-comes-from-outside).
 
 A savepoint the server no longer has (released, or set after one that was released or rolled back to) is refused by the server instead, as `TransactionStateException(MISPLACED_STATEMENT)`, and like any server error it leaves the transaction [aborted](#transaction-state).
 
@@ -174,7 +174,7 @@ session.transactionState                                  // IN_TRANSACTION agai
 
 Two ways out: `rollback()`, which discards the whole transaction and leaves the next statement to begin a fresh one, or, if you saw it coming, a `nested { }` block around the risky part, whose savepoint rollback clears the failure while keeping everything before it. That is the practical reason to reach for `nested` rather than `required`.
 
-**`commit()` is not a third.** PostgreSQL answers a `COMMIT` in an aborted transaction with a `ROLLBACK` and no error, so sent, it would report a commit that never happened: the work before the failure gone, and nobody told. The driver does not send it: `commit()` raises `InvalidOperationException(COMMIT_OF_FAILED_TRANSACTION)`, and so does switching `autoCommit` back on, which commits. It knows the state from the last `ReadyForQuery`, so the refusal costs no round trip. A `required { }` block that caught a failure and carried on meets the same refusal at its own commit, and rolls back as it would for any other throw.
+**`commit()` is not a third.** PostgreSQL answers a `COMMIT` in an aborted transaction with a `ROLLBACK` and no error, so sent, it would report a commit that never happened: the work before the failure gone, and nobody told. The driver does not send it: `commit()` throws `InvalidOperationException(COMMIT_OF_FAILED_TRANSACTION)`, and so does switching `autoCommit` back on, which commits. It knows the state from the last `ReadyForQuery`, so the refusal costs no round trip. A `required { }` block that caught a failure and carried on meets the same refusal at its own commit, and rolls back as it would for any other throw.
 
 ## Terms for one transaction
 

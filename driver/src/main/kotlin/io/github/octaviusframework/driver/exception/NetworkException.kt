@@ -1,13 +1,10 @@
 package io.github.octaviusframework.driver.exception
 
-import io.github.octaviusframework.driver.message.ServerErrorMessage
-
-
 /** What happened to the connection. */
 enum class NetworkExceptionReason {
     /**
-     * The connection broke, at this call or an earlier one: a read or a write failed, the server closed it or sent a
-     * class `08` error, or the session was set to something the driver cannot work with. `details` says which.
+     * The connection broke, at this call or an earlier one: a read or a write failed, the server closed it, or the
+     * session was set to something the driver cannot work with. `details` says which.
      */
     CONNECTION_ERROR,
     /** A read, the connect or the login timed out. */
@@ -22,8 +19,7 @@ class NetworkException(
     val details: String? = null,
     cause: Throwable? = null,
     sqlState: String? = "08006",
-    serverErrorMessage: ServerErrorMessage? = null,
-) : OctaviusException("NETWORK_EXCEPTION:${reason.name}", sqlState, serverErrorMessage, cause) {
+) : OctaviusException("NETWORK_EXCEPTION:${reason.name}", sqlState, cause = cause) {
     override fun getDetailedMessage(): String = buildString {
         appendLine("Reason: ${generateDeveloperMessage(reason)}")
         if (details != null) appendLine("Details: $details")

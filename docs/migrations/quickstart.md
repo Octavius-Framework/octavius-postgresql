@@ -7,6 +7,19 @@ it had come back round, the camp was not yet set for the night.*
 > **Note:** `migrations` is a layer over the [driver](../driver/README.md). If you have not connected yet, start
 > with the driver's [Quickstart](../driver/quickstart.md). Everything below assumes a working `DataSource`.
 
+Contents:
+- [Add it](#add-it)
+- [Put a migration somewhere](#put-a-migration-somewhere)
+- [Run it at startup](#run-it-at-startup)
+- [Point it somewhere else](#point-it-somewhere-else)
+- [Ask before doing](#ask-before-doing)
+- [On a session you already hold](#on-a-session-you-already-hold)
+- [What the first run leaves behind](#what-the-first-run-leaves-behind)
+- [A migration that creates a type](#a-migration-that-creates-a-type)
+- [In a Spring application](#in-a-spring-application)
+- [From Gradle](#from-gradle)
+- [Configuration reference](#configuration-reference)
+
 ## Add it
 
 ```kotlin
@@ -190,7 +203,7 @@ by whoever wrote it instead of by the first `migrate()` that gets there.
 | `classLoader`     | `null` (the scan's own)      | Where to look for classes and classpath resources, for an application whose own are not on the loader the scan would otherwise find: an OSGi container, a plugin host.                                                                                      |
 | `historySchema`   | `public`                     | Schema the history table lives in, created if it is not there.                                                                                                                                                                                              |
 | `historyTable`    | `octavius_migration_history` | What that table is called. Worth changing only where two applications keep separate histories in one database, and then they take separate locks too, the key being a CRC32 of `schema.table`.                                                              |
-| `lockTimeout`     | 30 seconds                   | How long to wait for the migration lock. Applied as the session's `lock_timeout` for that wait alone, so the migrations run under its own; running out is [`LOCK_NOT_ACQUIRED`](exceptions.md).                                                             |
+| `lockTimeout`     | 30 seconds                   | How long to wait for the migration lock. Applied as the session's `lock_timeout` for that wait alone, so the migrations run under its own; see [Two instances starting together](history-and-validation.md#two-instances-starting-together).                |
 | `outOfOrder`      | `false`                      | Whether to apply a migration whose version is below one already applied; see [`target` and `outOfOrder`](history-and-validation.md#target-and-outoforder).                                                                                                  |
 | `baselineVersion` | none                         | The version an existing database is taken to already be at, written once when this migrator first meets a database with no history table; see [Adopting a database that already exists](history-and-validation.md#adopting-a-database-that-already-exists). |
 | `target`          | none (all of them)           | The highest version to apply, for a release that ships the migrations before the code that needs them.                                                                                                                                                      |
@@ -203,4 +216,4 @@ Both empty is refused with `MigrationException(CONFIGURATION)`: there is nothing
 - [Writing Migrations](writing-migrations.md): the naming rules, and what to do about `CREATE INDEX CONCURRENTLY`
 - [History and Validation](history-and-validation.md): what stops a run, and how to adopt a database that already exists
 - [Logging](logging.md): what a run narrates at each level, and why a run that says nothing is not reassuring
-- [When a Run Is Refused](exceptions.md): the seven reasons, and which one a retry can do anything about
+- [When a Run Stops](exceptions.md): what the migrator refuses, and what comes from the database instead

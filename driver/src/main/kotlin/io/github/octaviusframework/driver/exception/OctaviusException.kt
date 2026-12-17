@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.exception
 
+import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
 import io.github.octaviusframework.driver.message.ServerErrorMessage
 import io.github.octaviusframework.driver.query.QueryContext
 
@@ -9,8 +10,8 @@ import io.github.octaviusframework.driver.query.QueryContext
  * @param message `EXCEPTION_NAME[:REASON]`, for filtering.
  * @property sqlState The server's SQLSTATE, where the server reported the failure.
  * @property serverErrorMessage The server's error report, where there was one.
- * @property path Where in a nested value or a plan this happened, innermost first, each layer appending its
- * segment as the exception unwinds. Rendered outermost first: `PATH: step 1 -> parameter 'name' -> map #1`.
+ * @property path Where in a nested value, a plan or a migration run this happened, innermost first, each layer
+ * appending its segment as the exception unwinds. Rendered outermost first: `PATH: step 1 -> parameter 'name' -> map #1`.
  */
 abstract class OctaviusException(
     message: String,
@@ -63,15 +64,15 @@ internal const val BLOCK_LINE = "-----------------------------------------------
 private const val MAX_CAUSE_DEPTH = 16
 
 /**
- * The driver's exception behind this throwable - itself, or one down its cause chain, unwrapped from a
- * [SQLExceptionWrapper] - or `null`. For a failure a pool or a framework has restated as its own.
+ * The driver's exception behind this throwable - itself, or one down its cause chain, or the one a `SQLException`
+ * of the JDBC connection stands for - or `null`. For a failure a pool or a framework has restated as its own.
  */
 fun Throwable.findOctaviusCause(): OctaviusException? {
     var current: Throwable? = this
     var depth = 0
     while (current != null && depth < MAX_CAUSE_DEPTH) {
         when (current) {
-            is SQLExceptionWrapper -> return current.wrappedException
+            is OctaviusSQLException -> return current.wrappedException
             is OctaviusException -> return current
         }
         current = current.cause

@@ -6,8 +6,9 @@ interface CopyOperation : AutoCloseable {
     val isActive: Boolean
 
     /**
-     * Abandons the transfer and returns the connection to use. A COPY IN keeps none of what was written. Does
-     * nothing once the transfer or the connection is over.
+     * Abandons the transfer and returns the connection to use. A COPY IN keeps none of what was written, and fails
+     * the transaction it ran in. A COPY OUT is read to its end and dropped. Does nothing once the transfer or the
+     * connection is over.
      */
     fun cancelCopy()
 

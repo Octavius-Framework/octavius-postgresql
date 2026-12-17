@@ -15,7 +15,6 @@ Contents:
 * [When a notification is actually delivered](#when-a-notification-is-actually-delivered)
 * [Receiving them](#receiving-them)
 * [Listener loop](#listener-loop)
-* [Practical rules](#practical-rules)
 
 ## Subscribing and emitting
 
@@ -69,6 +68,8 @@ coroutineScope.launch {
 
 Once there *is* a collector, the buffer sized by `notificationBufferCapacity` (default **256**) absorbs bursts. When it fills, the driver discards the oldest unprocessed notification to make room for the newest: a `DROP_OLDEST` strategy, so a slow collector loses history rather than blocking the connection. The capacity is set through the connection properties or the URL (`?notificationBufferCapacity=N`).
 
+So take a notification as a hint that something changed, and read what changed from its table. `LISTEN`/`NOTIFY` is not a durable queue.
+
 ### Notifications ride along with anything the connection reads
 
 The driver picks up notifications while reading *any* message from the server, which has a practical consequence worth knowing: **a session that keeps running queries needs no listener loop at all.** A plain `SELECT` on the listening session delivers whatever has arrived in the meantime.
@@ -88,7 +89,7 @@ job.cancelAndJoin()
 It does not start while a transaction is open on the connection: the loop holds the connection, so nothing could end that transaction, and nothing would ever arrive. It throws `InvalidOperationException(CONNECTION_BUSY)` instead and leaves the session as it was, so commit or roll back first. A session with auto-commit off that has run nothing since is not in a transaction yet as far as the server is concerned, and its loop receives as usual.
 
 > [!IMPORTANT]
-> A running loop **holds the connection for its entire duration.** A query issued on that same session from another thread blocks until the loop is canceled, which was measured at over two seconds against a loop that was simply left running. Give a listener its own session; do not share it with query traffic.
+> A running loop **holds the connection for its entire duration.** A query issued on that same session from another thread blocks until the loop is cancelled. Give a listener its own session; do not share it with query traffic.
 
 ### A connection that stops answering
 
@@ -99,11 +100,3 @@ launch { session.notifications.runListenerLoop(keepalive = 10.seconds) }
 ```
 
 `keepalive = null` turns the check off. The check is traffic as well, so a `keepalive` shorter than the idle timeout of whatever sits in between keeps the connection from being dropped in the first place.
-
-## Practical rules
-
-* **Give the listener its own session.** It holds the connection while it runs.
-* **Collect before you subscribe.** No collector means no delivery, with nothing queued and no error.
-* **Treat the payload as a pointer.** Under 8000 bytes, and the receiver should fetch the real data itself; the payload cannot be trusted to carry state that matters.
-* **Expect duplicates and gaps.** A dropped connection loses its subscription silently, and the buffer discards the oldest entries under load. `LISTEN`/`NOTIFY` is a hint that something changed, not a durable queue.
-* **Re-subscribe after reconnecting.** Subscriptions live on the connection, and a session that borrows a different physical connection is listening to nothing until it says so again.

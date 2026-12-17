@@ -34,8 +34,8 @@ internal fun validatePlan(steps: List<TransactionPlan.PlannedStep>): Map<StepHan
 
         for ((name, value) in step.params) {
             when (value) {
-                is TransactionValue<*> -> checkHandles(value, index, name, indexByHandle)
-                is SpreadParameters -> checkHandles(value.source, index, name, indexByHandle)
+                is TransactionValue<*> -> checkHandles(value, index, "'$name'", indexByHandle)
+                is SpreadParameters -> checkHandles(value.source, index, "its spread", indexByHandle)
             }
         }
     }
@@ -47,24 +47,24 @@ internal fun validatePlan(steps: List<TransactionPlan.PlannedStep>): Map<StepHan
 private fun checkHandles(
     value: TransactionValue<*>,
     stepIndex: Int,
-    paramName: String,
+    bound: String,
     indexByHandle: Map<StepHandle<*>, Int>
 ) {
     when (value) {
         is TransactionValue.Value -> Unit
-        is TransactionValue.Transformed<*, *> -> checkHandles(value.source, stepIndex, paramName, indexByHandle)
-        is TransactionValue.FromStep -> {
-            val source = indexByHandle[value.handle]
+        is TransactionValue.Transformed<*, *> -> checkHandles(value.source, stepIndex, bound, indexByHandle)
+        is StepHandle<*> -> {
+            val source = indexByHandle[value]
                 ?: throw InvalidOperationException(
                     InvalidOperationExceptionReason.INVALID_ARGUMENT,
-                    details = "Step $stepIndex binds '$paramName' to a handle that is not a step of this plan. A " +
+                    details = "Step $stepIndex binds $bound to a handle that is not a step of this plan. A " +
                         "handle is useful only inside the plan its step was added to, or a plan that one was " +
                         "merged into."
                 )
             if (source >= stepIndex) {
                 throw InvalidOperationException(
                     InvalidOperationExceptionReason.INVALID_ARGUMENT,
-                    details = "Step $stepIndex binds '$paramName' to step $source, which runs after it. A step " +
+                    details = "Step $stepIndex binds $bound to step $source, which runs after it. A step " +
                         "can only use results from steps ahead of it, so a plan using another plan's handles " +
                         "has to be merged in after that plan, not before it."
                 )

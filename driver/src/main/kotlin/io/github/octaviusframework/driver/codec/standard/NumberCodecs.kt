@@ -13,8 +13,10 @@ internal object SmallIntCodec : TypeCodec<Short> {
     override val oid: Int = 21
     override val kotlinClass = Short::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Short = { data, offset, _ -> data.getShortBE(offset) }
-    override val toBinary: (Short, PgByteWriter) -> Unit = { value, writer -> writer.writeShort(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Short = data.getShortBE(offset)
+    override fun toBinary(value: Short, writer: PgByteWriter) {
+        writer.writeShort(value)
+    }
 }
 
 internal object IntCodec : TypeCodec<Int> {
@@ -23,8 +25,10 @@ internal object IntCodec : TypeCodec<Int> {
     override val oid: Int = 23
     override val kotlinClass = Int::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Int = { data, offset, _ -> data.getIntBE(offset) }
-    override val toBinary: (Int, PgByteWriter) -> Unit = { value, writer -> writer.writeInt(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Int = data.getIntBE(offset)
+    override fun toBinary(value: Int, writer: PgByteWriter) {
+        writer.writeInt(value)
+    }
 }
 
 internal object BigIntCodec : TypeCodec<Long> {
@@ -33,8 +37,10 @@ internal object BigIntCodec : TypeCodec<Long> {
     override val oid: Int = 20
     override val kotlinClass = Long::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Long = { data, offset, _ -> data.getLongBE(offset) }
-    override val toBinary: (Long, PgByteWriter) -> Unit = { value, writer -> writer.writeLong(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Long = data.getLongBE(offset)
+    override fun toBinary(value: Long, writer: PgByteWriter) {
+        writer.writeLong(value)
+    }
 }
 
 internal object RealCodec : TypeCodec<Float> {
@@ -43,8 +49,10 @@ internal object RealCodec : TypeCodec<Float> {
     override val oid: Int = 700
     override val kotlinClass = Float::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Float = { data, offset, _ -> data.getFloatBE(offset) }
-    override val toBinary: (Float, PgByteWriter) -> Unit = { value, writer -> writer.writeFloat(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Float = data.getFloatBE(offset)
+    override fun toBinary(value: Float, writer: PgByteWriter) {
+        writer.writeFloat(value)
+    }
 }
 
 internal object DoubleCodec : TypeCodec<Double> {
@@ -53,8 +61,10 @@ internal object DoubleCodec : TypeCodec<Double> {
     override val oid: Int = 701
     override val kotlinClass = Double::class
     override val isDefaultForKotlinType = true
-    override val fromBinary: (ByteArray, Int, Int) -> Double = { data, offset, _ -> data.getDoubleBE(offset) }
-    override val toBinary: (Double, PgByteWriter) -> Unit = { value, writer -> writer.writeDouble(value) }
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Double = data.getDoubleBE(offset)
+    override fun toBinary(value: Double, writer: PgByteWriter) {
+        writer.writeDouble(value)
+    }
 }
 
 internal object NumericCodec : TypeCodec<BigDecimal> {
@@ -70,7 +80,7 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
     /** The most digits `numeric` holds before the decimal point, 4 for each weight up to `NUMERIC_WEIGHT_MAX`. */
     private const val MAX_INTEGER_DIGITS = 131_072
 
-    override val fromBinary: (ByteArray, Int, Int) -> BigDecimal = { data, offset, _ ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): BigDecimal {
         // Unsigned, as numeric_recv reads it: a numeric at its widest has 36864 base-10000 digits.
         val ndigits = data.getShortBE(offset + 0).toInt() and 0xFFFF
         val weight = data.getShortBE(offset + 2).toInt()
@@ -87,7 +97,7 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
             throw IllegalArgumentException("-Infinity is not supported by java.math.BigDecimal")
         }
 
-        if (ndigits == 0) {
+        return if (ndigits == 0) {
             BigDecimal.ZERO.setScale(dscale)
         } else {
             val parsedScale = -4 * (weight - ndigits + 1)
@@ -137,7 +147,7 @@ internal object NumericCodec : TypeCodec<BigDecimal> {
         }
     }
 
-    override val toBinary: (BigDecimal, PgByteWriter) -> Unit = { value, writer ->
+    override fun toBinary(value: BigDecimal, writer: PgByteWriter) {
         // Weight and dscale go out as 16 bits, so a value past either limit would reach the server as another number.
         require(value.scale() <= MAX_SCALE) {
             "numeric holds at most $MAX_SCALE digits after the decimal point, this BigDecimal has ${value.scale()}"

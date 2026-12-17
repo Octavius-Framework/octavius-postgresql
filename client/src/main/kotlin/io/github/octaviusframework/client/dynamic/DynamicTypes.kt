@@ -1,6 +1,6 @@
 package io.github.octaviusframework.client.dynamic
 
-import io.github.octaviusframework.annotation.DynamicallyMappable
+import io.github.octaviusframework.annotation.PgDynamicType
 import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterConverter
@@ -15,7 +15,6 @@ import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeLookup
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.isKnownOid
-import io.github.octaviusframework.serializer.octaviusSnakeCaseJson
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
@@ -43,7 +42,7 @@ private val installLock = ReentrantLock()
 
 /**
  * The statements that create the `dynamic_dto` type and its constructors, harmless to run twice. Put them in a
- * migration, or run them with [DynamicTypes.install].
+ * migration.
  */
 const val DYNAMIC_DTO_DDL: String = $$"""
 DO $do$
@@ -79,14 +78,14 @@ $fn$ LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE"""
 /**
  * The discriminator [kClass] declares, for the overloads that take no name.
  *
- * @throws InvalidOperationException `INVALID_ARGUMENT` where the class carries no [DynamicallyMappable].
+ * @throws InvalidOperationException `INVALID_ARGUMENT` where the class carries no [PgDynamicType].
  */
 @PublishedApi
 internal fun declaredTypeNameOf(kClass: KClass<*>): String =
-    kClass.annotations.filterIsInstance<DynamicallyMappable>().firstOrNull()?.typeName
+    kClass.annotations.filterIsInstance<PgDynamicType>().firstOrNull()?.name
         ?: throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
-            details = "${kClass.simpleName} carries no @DynamicallyMappable and was registered without a " +
+            details = "${kClass.simpleName} carries no @PgDynamicType and was registered without a " +
                 "type name; one or the other has to say what the database calls it."
         )
 
@@ -96,11 +95,10 @@ internal fun declaredTypeNameOf(kClass: KClass<*>): String =
  * A `dynamic_dto` carrying a registered name reads as that class, several names read as the supertype asked for,
  * and an instance of a registered class is written as a `dynamic_dto` as it is. A class registered as a composite
  * too is refused where nothing declares which of the two it goes in as; `withPgType` names one. The name is
- * stated at registration or by [DynamicallyMappable], never derived from the class: it is stored in the data, and
+ * stated at registration or by [PgDynamicType], never derived from the class: it is stored in the data, and
  * a renamed class must still read it.
  *
  * ```kotlin
- * db.dynamicTypes.install()                      // or put DYNAMIC_DTO_DDL in a migration
  * db.dynamicTypes.register<LandGrant>("land_grant")
  * db.dynamicTypes.register<MilitaryPension>("military_pension")
  *
@@ -111,22 +109,9 @@ internal fun declaredTypeNameOf(kClass: KClass<*>): String =
  * ```
  *
  * A registration belongs to the database, not to this client, so it is done at startup: every client on the
- * database reads the same names, and a class registered here is written and read with this client's [json]
- * whichever client runs the query.
- *
- * @property json How payloads of classes registered here are read and written. The default,
- * [octaviusSnakeCaseJson][io.github.octaviusframework.serializer.octaviusSnakeCaseJson], is strict, keys each
- * property by its name in `snake_case` as the driver does a column, and carries the serializers a
- * `@Contextual BigDecimal` or date needs. A payload keyed by the Kotlin property names is read with
- * [octaviusJson][io.github.octaviusframework.serializer.octaviusJson].
+ * database reads the same names, and every payload goes through the one [Json] set by [useJson].
  */
-class DynamicTypes internal constructor(
-    private val client: OctaviusClient,
-    val json: Json = octaviusSnakeCaseJson
-) {
-
-    /** [json] with the driver's enum serializers folded in, which is what everything here actually encodes with. */
-    private val enumAwareJson = EnumAwareJson(json)
+class DynamicTypes internal constructor(private val client: OctaviusClient) {
 
     /**
      * A read handle on the driver's type catalog, taken the first time something here needs one. Detached, so it
@@ -142,22 +127,13 @@ class DynamicTypes internal constructor(
     private fun catalog(): TypeCatalog =
         (typeLookupHandle ?: client.execute { typeManager.detached() }.also { typeLookupHandle = it }).catalog
 
-    /**
-     * Creates the `dynamic_dto` type where the database lacks it, and reloads the driver's type catalog, which
-     * no fresh connection would. Where migrations manage the schema, put [DYNAMIC_DTO_DDL] in one instead.
-     */
-    fun install() {
-        client.rawQuery(DYNAMIC_DTO_DDL).execute()
-        client.execute { reloadTypes() }
-    }
-
     /** Registers [T], which has to be `@Serializable`, under [typeName]. */
     inline fun <reified T : Any> register(typeName: String) {
         register(T::class, serializer<T>(), typeName)
     }
 
     /**
-     * Registers [T], which has to be `@Serializable`, under the name its [DynamicallyMappable] declares. The
+     * Registers [T], which has to be `@Serializable`, under the name its [PgDynamicType] declares. The
      * overloads taking a name ignore the annotation.
      */
     inline fun <reified T : Any> register() {
@@ -178,20 +154,43 @@ class DynamicTypes internal constructor(
             )
         }
 
-        val registration = Registration(typeName, kClass, serializer, enumAwareJson)
+        val registration = Registration(typeName, kClass, serializer)
+        updateRegistry { it.with(registration) }
+    }
+
+    /**
+     * Sets the [Json] every `dynamic_dto` payload on this database is written and read with, for every client on
+     * it and every class, registered before or after. The last call wins, as with any registration in the
+     * driver's type catalog.
+     *
+     * Until it is called, that is
+     * [octaviusSnakeCaseJson][io.github.octaviusframework.serializer.octaviusSnakeCaseJson]: strict, keying each
+     * property by its name in `snake_case` as the driver does a column, and carrying the serializers a
+     * `@Contextual BigDecimal` or date needs. Build another on it, or on
+     * [octaviusJson][io.github.octaviusframework.serializer.octaviusJson] for keys that are the Kotlin property
+     * names, so those serializers stay. One query can bring its own through [resultConverter].
+     */
+    fun useJson(json: Json) {
+        updateRegistry { it.withJson(json) }
+    }
+
+    /**
+     * Replaces the database's registry with what [change] makes of it. The converters go in once per database,
+     * ahead of the registry they read, so nothing is ever registered with nothing to answer for it. The lock keeps
+     * two first changes from installing two pairs; it is taken inside the session, so nothing holding it waits on
+     * a pool.
+     */
+    private fun updateRegistry(change: (DynamicRegistry) -> DynamicRegistry) {
         client.execute {
             // Primed while a session is open anyway.
             this@DynamicTypes.typeLookupHandle = typeManager.detached()
 
-            // The converters go in once per database, ahead of the registry they read, so no name is ever
-            // registered with nothing to answer for it. The lock keeps two first registrations from installing
-            // two pairs; it is taken inside the session, so nothing holding it waits on a pool.
             installLock.withLock {
                 if (typeManager.catalog.attachment(DynamicRegistry::class) == null) {
                     typeManager.registerResultConverter(DynamicDtoResultConverter(null))
                     typeManager.registerParameterConverter(DynamicDtoParameterConverter(null))
                 }
-                typeManager.attach(DynamicRegistry::class) { (it ?: DynamicRegistry.EMPTY).with(registration) }
+                typeManager.attach(DynamicRegistry::class) { change(it ?: DynamicRegistry.EMPTY) }
             }
         }
     }
@@ -203,13 +202,13 @@ class DynamicTypes internal constructor(
         register(kClass as KClass<Any>, serializer, typeName)
     }
 
-    /** Registers [kClass], which has to be `@Serializable`, under the name its [DynamicallyMappable] declares. */
+    /** Registers [kClass], which has to be `@Serializable`, under the name its [PgDynamicType] declares. */
     fun register(kClass: KClass<*>) {
         register(kClass, declaredTypeNameOf(kClass))
     }
 
     /**
-     * A read converter for the registered types that decodes payloads with [json] instead of each class's own,
+     * A read converter for the registered types that decodes payloads with [json] instead of the one [useJson] set,
      * for a query whose payloads are shaped differently - built with `jsonb_build_object`, or by another service.
      * Register it on that query alone with
      * [registerResultConverter][io.github.octaviusframework.client.query.RunnableQuery.registerResultConverter].
@@ -245,12 +244,12 @@ class DynamicTypes internal constructor(
      * when it is read, so take it once startup has registered them all. Reading it may open a session.
      */
     val enumSerializers: SerializersModule
-        get() = enumAwareJson.module(catalog())
+        get() = catalog().let { (it.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY).json.module(it) }
 }
 
 /**
- * Writes a registered class, or a [DynamicDto], as the `dynamic_dto` composite. Builds the `PgComposite` directly
- * rather than through the driver's reflective path, which would allocate a map per parameter.
+ * Writes a registered class as the `dynamic_dto` composite. Builds the `PgComposite` directly rather than through
+ * the driver's reflective path, which would allocate a map per parameter.
  */
 private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConverter<Any> {
 
@@ -260,51 +259,47 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
     override val supportedClass: KClass<Any> = Any::class
 
     override fun canConvert(sourceClass: KClass<*>, expectedOid: Int, context: SerializationContext): Boolean {
+        // A composite is already what this would make, so one read earlier goes back as it came.
+        if (sourceClass == PgComposite::class) return false
+
         // A known destination type - a composite attribute, an array element, a PgTyped value - decides.
         if (expectedOid.isKnownOid) {
             val target = context.types.dictionary.getPgType(expectedOid)
             return target.name == DYNAMIC_DTO_NAME && target.schema == DYNAMIC_DTO_SCHEMA
         }
 
-        // With none declared, the raw form read earlier goes back as it came, and a registered class is claimed.
-        // One registered as a composite too is claimed as well, so convert refuses it naming both types, rather
-        // than the composite path taking it on a guess.
-        if (sourceClass == DynamicDto::class) return true
+        // With none declared, a registered class is claimed. One registered as a composite too is claimed as well,
+        // so convert refuses it naming both types, rather than the composite path taking it on a guess.
         return context.types.catalog.attachment(DynamicRegistry::class)?.forClass(sourceClass) != null
     }
 
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
-        val typeName: String
-        val payload: String
+        val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
+        // Reached only where dynamic_dto is declared: with no type declared, canConvert claims registered classes.
+        val registration = registry.forClass(source::class)
+            ?: throw MappingException(
+                MappingExceptionReason.NO_CONVERTER_FOUND,
+                details = "${source::class.simpleName} cannot be written as $DYNAMIC_DTO_SCHEMA.$DYNAMIC_DTO_NAME, " +
+                    "which takes an instance of a registered dynamic type or a PgComposite read earlier. A class of " +
+                    "your own meant to go there is registered at startup with dynamicTypes.register."
+            )
 
-        if (source is DynamicDto) {
-            typeName = source.typeName
-            payload = source.dataPayload
-        } else {
-            val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forClass(source::class)
-                ?: throw MappingException(
-                    MappingExceptionReason.CONVERSION_ERROR,
-                    details = "${source::class.simpleName} is not a registered dynamic type; call " +
-                        "dynamicTypes.register<${source::class.simpleName}>(\"…\") at startup."
-                )
-            val composite =
-                if (expectedOid.isKnownOid) null else context.types.catalog.registeredComposites[source::class]
-            if (composite != null) {
-                throw MappingException(
-                    MappingExceptionReason.CONVERSION_ERROR,
-                    details = "${source::class.simpleName} is registered both as the composite $composite and as " +
-                        "the dynamic type '${registration.name}', and nothing declares which this value goes in " +
-                        "as: name it with withPgType(\"${composite.name}\", \"${composite.schema}\") or " +
-                        "withPgType(\"$DYNAMIC_DTO_NAME\", \"$DYNAMIC_DTO_SCHEMA\")."
-                )
-            }
-            typeName = registration.name
-            payload = registration.encode(source, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
+        val alsoComposite =
+            if (expectedOid.isKnownOid) null else context.types.catalog.registeredComposites[source::class]
+        if (alsoComposite != null) {
+            throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "${source::class.simpleName} is registered both as the composite $alsoComposite and as " +
+                    "the dynamic type '${registration.name}', and nothing declares which this value goes in " +
+                    "as: name it with withPgType(\"${alsoComposite.name}\", \"${alsoComposite.schema}\") or " +
+                    "withPgType(\"$DYNAMIC_DTO_NAME\", \"$DYNAMIC_DTO_SCHEMA\")."
+            )
         }
 
         val composite = context.types.containers.createComposite(DYNAMIC_DTO_NAME, DYNAMIC_DTO_SCHEMA)
-        composite[TYPE_NAME_ATTRIBUTE] = typeName
-        composite[DATA_PAYLOAD_ATTRIBUTE] = payload
+        composite[TYPE_NAME_ATTRIBUTE] = registration.name
+        composite[DATA_PAYLOAD_ATTRIBUTE] =
+            registration.encode(source, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
         return composite
     }
 }
@@ -329,7 +324,7 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
     ): Boolean {
         if (sourceType.name != DYNAMIC_DTO_NAME || sourceType.schema != DYNAMIC_DTO_SCHEMA) return false
         val kClass = expectedType.classifier as? KClass<*> ?: return false
-        if (kClass == DynamicDto::class || kClass.isData) return true
+        if (kClass.isData) return true
         return context.types.catalog.attachment(DynamicRegistry::class)?.anyFits(kClass) ?: false
     }
 
@@ -346,17 +341,23 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(TYPE_NAME_ATTRIBUTE)
             )
 
-        val payload = source.get<Any?>(DATA_PAYLOAD_ATTRIBUTE) as? String
-            ?: throw MappingException(
+        val payload = when (val raw = source.get<Any?>(DATA_PAYLOAD_ATTRIBUTE)) {
+            is String -> raw
+            null -> throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
-                details = "The dynamic_dto named '$typeName' carried no readable data_payload.",
+                details = "The dynamic_dto named '$typeName' carried no data_payload.",
                 path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
             )
+            else -> throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "The data_payload of the dynamic_dto named '$typeName' came as ${raw::class.simpleName}, " +
+                    "where its JSON text was expected; the codec registered for jsonb decides what it comes as.",
+                path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
+            )
+        }
 
-        val expectedClass = expectedType.classifier as? KClass<*>
-        if (expectedClass == DynamicDto::class) return DynamicDto(typeName, payload)
-
-        val registration = context.types.catalog.attachment(DynamicRegistry::class)?.forName(typeName)
+        val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
+        val registration = registry.forName(typeName)
             ?: throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
                 details = "No class is registered for the dynamic type '$typeName'. Register it at startup with " +
@@ -364,17 +365,8 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(TYPE_NAME_ATTRIBUTE)
             )
 
-        val decoded = try {
-            registration.decode(payload, (enumAwareJson ?: registration.json).resolve(context.types.catalog))
-        } catch (e: Exception) {
-            throw MappingException(
-                MappingExceptionReason.CONVERSION_ERROR,
-                details = "The payload of dynamic type '$typeName' does not fit " +
-                    "${registration.kClass.simpleName}.",
-                cause = e
-            )
-        }
-
+        // The class is known from the name alone, so a row of the wrong class is refused before its payload is read.
+        val expectedClass = expectedType.classifier as? KClass<*>
         if (expectedClass != null && expectedClass != Any::class && !registration.kClass.isSubclassOf(expectedClass)) {
             throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
@@ -383,6 +375,15 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
             )
         }
 
-        return decoded
+        return try {
+            registration.decode(payload, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
+        } catch (e: Exception) {
+            throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "The payload of dynamic type '$typeName' does not fit " +
+                    "${registration.kClass.simpleName}.",
+                cause = e
+            )
+        }
     }
 }

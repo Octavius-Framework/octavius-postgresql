@@ -17,7 +17,7 @@ package io.github.octaviusframework.type
  *
  * ```kotlin
  * @Serializable
- * @DynamicallyMappable("tribute_assessment")
+ * @PgDynamicType("tribute_assessment")
  * data class TributeAssessment(
  *     val province: String,
  *     @Contextual val denarii: BigDecimal

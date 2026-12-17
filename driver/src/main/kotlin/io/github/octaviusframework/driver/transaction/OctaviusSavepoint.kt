@@ -5,53 +5,23 @@ import io.github.octaviusframework.driver.exception.InvalidOperationExceptionRea
 import io.github.octaviusframework.driver.identifier.quoteAsPgIdentifier
 import java.sql.Savepoint
 
-/** A savepoint, either numbered by the driver or named. */
+/** A savepoint of the current transaction. */
 interface OctaviusSavepoint {
-    /**
-     * The number of an unnamed savepoint.
-     *
-     * @throws InvalidOperationException `INVALID_SAVEPOINT` if the savepoint is named.
-     */
-    fun getSavepointId(): Int
-
-    /**
-     * The name of a named savepoint.
-     *
-     * @throws InvalidOperationException `INVALID_SAVEPOINT` if the savepoint is unnamed.
-     */
-    fun getSavepointName(): String
+    /** The name it was set with, or the one the driver generated. Not quoted. */
+    val name: String
 }
 
-/** The [OctaviusSavepoint] that is also a JDBC [Savepoint]. */
-internal class OctaviusSavepointImpl : OctaviusSavepoint, Savepoint {
-    private val savepointId: Int
-    private val savepointName: String?
+/**
+ * The [OctaviusSavepoint] that is also a JDBC [Savepoint]. A PostgreSQL savepoint has a name and no number, so
+ * [getSavepointName] answers for every one and [getSavepointId] for none.
+ */
+internal class OctaviusSavepointImpl(override val name: String) : OctaviusSavepoint, Savepoint {
 
-    val pgName: String
+    /** [name] as SQL. */
+    val pgName: String = name.quoteAsPgIdentifier()
 
-    constructor(id: Int) {
-        this.savepointId = id
-        this.savepointName = null
-        this.pgName = "octavius_savepoint_$id"
-    }
+    override fun getSavepointName(): String = name
 
-    constructor(name: String) {
-        this.savepointId = -1
-        this.savepointName = name
-        this.pgName = name.quoteAsPgIdentifier()
-    }
-
-    override fun getSavepointId(): Int {
-        if (savepointName != null) {
-            throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_SAVEPOINT, "Savepoint is named")
-        }
-        return savepointId
-    }
-
-    override fun getSavepointName(): String {
-        return savepointName ?: throw InvalidOperationException(
-            InvalidOperationExceptionReason.INVALID_SAVEPOINT,
-            "Savepoint is un-named"
-        )
-    }
+    override fun getSavepointId(): Int =
+        throw InvalidOperationException(InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED)
 }

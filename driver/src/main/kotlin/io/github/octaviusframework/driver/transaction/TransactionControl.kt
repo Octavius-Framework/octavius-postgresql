@@ -148,7 +148,7 @@ internal class TransactionControl(private val stream: PgStream, private val quer
 
     fun setSavepoint(): Savepoint {
         if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
-        val sp = OctaviusSavepointImpl(savepointIdCounter++)
+        val sp = OctaviusSavepointImpl("octavius_savepoint_${savepointIdCounter++}")
         queryExecutor.execute("SAVEPOINT ${sp.pgName}")
         logger.debug { "$pid Savepoint ${sp.pgName} set" }
         return sp
@@ -156,7 +156,7 @@ internal class TransactionControl(private val stream: PgStream, private val quer
 
     fun setSavepoint(name: String?): Savepoint {
         if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
-        if (name == null) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_SAVEPOINT, "Savepoint name cannot be null")
+        if (name == null) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Savepoint name cannot be null")
         val sp = OctaviusSavepointImpl(name)
         queryExecutor.execute("SAVEPOINT ${sp.pgName}")
         logger.debug { "$pid Savepoint ${sp.pgName} set" }
@@ -165,14 +165,14 @@ internal class TransactionControl(private val stream: PgStream, private val quer
 
     fun rollback(savepoint: Savepoint?) {
         if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot rollback to a savepoint when auto-commit is enabled")
-        if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_SAVEPOINT, "Unsupported savepoint")
+        if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Not a savepoint of this driver: $savepoint")
         queryExecutor.control("ROLLBACK TO SAVEPOINT ${savepoint.pgName}")
         logger.debug { "$pid Rolled back to savepoint ${savepoint.pgName}" }
     }
 
     fun releaseSavepoint(savepoint: Savepoint?) {
         if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot release a savepoint when auto-commit is enabled")
-        if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_SAVEPOINT, "Unsupported savepoint")
+        if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Not a savepoint of this driver: $savepoint")
         queryExecutor.control("RELEASE SAVEPOINT ${savepoint.pgName}")
         logger.debug { "$pid Savepoint ${savepoint.pgName} released" }
     }

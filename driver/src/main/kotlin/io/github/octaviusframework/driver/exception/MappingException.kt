@@ -9,9 +9,7 @@ enum class MappingExceptionReason {
     /** A converter failed, or a value is not of the type asked for. */
     CONVERSION_ERROR,
     /** A `NULL` where a non-nullable type was asked for, or an attribute a written class has no property for. */
-    REQUIRED_ATTRIBUTE_MISSING,
-    /** The block handed to a streaming terminal threw; what it threw is the `cause`. */
-    BLOCK_FAILED
+    REQUIRED_ATTRIBUTE_MISSING
 }
 
 /**
@@ -37,7 +35,6 @@ private fun generateDeveloperMessage(reason: MappingExceptionReason): String =
         MappingExceptionReason.COLUMN_NOT_FOUND -> "The requested column, attribute, field or element was not found under that name or position."
         MappingExceptionReason.CONVERSION_ERROR -> "An error occurred during type conversion or casting."
         MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING -> "A required non-nullable attribute is missing or null."
-        MappingExceptionReason.BLOCK_FAILED -> "The block handed to a streaming terminal threw; see the cause."
     }
 
 /**

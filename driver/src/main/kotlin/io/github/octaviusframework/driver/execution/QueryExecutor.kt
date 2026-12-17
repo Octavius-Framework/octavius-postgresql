@@ -13,7 +13,6 @@ import io.github.octaviusframework.driver.util.formatDiagnosticValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.Locale
 import kotlin.concurrent.withLock
-import kotlin.coroutines.cancellation.CancellationException
 
 private val logger = KotlinLogging.logger {}
 
@@ -100,6 +99,19 @@ internal class QueryExecutor(
         if (executionError != null) throw executionError
     }
 
+    /**
+     * Refuses [sql] holding a NUL, which would end it on the wire and leave the rest to be read as other fields. Called
+     * before anything is written, a waiting `BEGIN` included.
+     */
+    fun refuseNul(sql: String) {
+        val index = sql.indexOf('\u0000')
+        if (index >= 0) throw StatementException(
+            StatementExceptionReason.SYNTAX_ERROR,
+            details = "SQL cannot contain the NUL (\\0) character. Nothing was sent.",
+            position = index + 1
+        )
+    }
+
     //--------------------------------------------------WAITING BEGIN---------------------------------------------------
     /** Whether a statement that finds the server idle sends `BEGIN` first; on while auto-commit is off. */
     var beginsTransactions: Boolean = false
@@ -183,6 +195,7 @@ internal class QueryExecutor(
 
     /** The body of [execute] and [control], inside their exchange. */
     private fun simpleQuery(sql: String, ignoreRows: Boolean, beginFirst: Boolean) {
+        refuseNul(sql)
         val startedAt = traceStart(sql, emptyArray())
 
         val beginMessages = if (beginFirst) sendWaitingBegin() else 0
@@ -229,7 +242,7 @@ internal class QueryExecutor(
 
     /**
      * Serializes the parameters, then writes a waiting `BEGIN`, `Parse`, `Bind` and `Describe`; the caller writes
-     * the `Execute`s. A parameter that cannot be encoded leaves nothing written.
+     * the `Execute`s. A parameter that cannot be encoded, or a NUL in [sql], leaves nothing written.
      *
      * @return What [sendWaitingBegin] returned, for [receiveBegin] once the caller has flushed.
      */
@@ -238,6 +251,7 @@ internal class QueryExecutor(
         params: Array<out Any?>,
         parameterSerializer: ParameterSerializer?
     ): Int {
+        refuseNul(sql)
         val paramTypes = parameterSerializer?.serializeAll(params, parameterWriter) ?: IntArray(0)
         val paramValues = if (parameterSerializer != null) parameterWriter.data else ByteArray(0)
         val paramValuesLength = if (parameterSerializer != null) parameterWriter.position else 0
@@ -392,9 +406,9 @@ internal class QueryExecutor(
 
     /**
      * Runs a query and hands each row through [transform] to [block], fetching [fetchSize] rows at a time, or all
-     * of them under `0`. A [CancellationException] or an [InterruptedException] from [block] is rethrown as it came,
-     * once the result is drained, so a coroutine cancelled inside the block ends cancelled rather than failed, and an
-     * interrupted thread still learns of it. The interrupt flag is not set again: on a virtual thread it would close
+     * of them under `0`. Anything [block] throws that is not an [OctaviusException] is rethrown as it came, once the
+     * result is drained: an `IOException` stays one, a coroutine cancelled inside the block ends cancelled rather than
+     * failed, and an interrupted thread still learns of it. The interrupt flag is not set again: on a virtual thread it would close
      * the socket at the next read or write, the rollback after this failure among them.
      *
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [fetchSize] is negative.
@@ -424,8 +438,9 @@ internal class QueryExecutor(
             var rowMetadata: RowMetadata? = null
             var errorResponse: ErrorOrNoticeMessage? = null
             var executionError: OctaviusException? = null
-            // A CancellationException or an InterruptedException: a signal to stop, which a wrapper would hide.
-            var cancellation: Exception? = null
+            // What the caller's block threw that is not the driver's: an IOException, a signal to stop. It is the
+            // caller's own, so it goes back as it came, which the stack trace already ties to the block's line.
+            var blockFailure: Exception? = null
             // Counted whatever the log level: cheaper than a branch per row.
             var rowCount = 0L
 
@@ -467,18 +482,8 @@ internal class QueryExecutor(
                             } catch (e: OctaviusException) {
                                 executionError = e
                                 break@fetchLoop
-                            } catch (e: CancellationException) {
-                                cancellation = e
-                                break@fetchLoop
-                            } catch (e: InterruptedException) {
-                                cancellation = e
-                                break@fetchLoop
                             } catch (e: Exception) {
-                                executionError = MappingException(
-                                    MappingExceptionReason.BLOCK_FAILED,
-                                    "Exception in block: ${e.message}",
-                                    e
-                                )
+                                blockFailure = e
                                 break@fetchLoop
                             }
                         }
@@ -513,8 +518,8 @@ internal class QueryExecutor(
                 }
             }
 
-            // Ahead of an error the server sent meanwhile: whoever cancelled has given up on the result.
-            if (cancellation != null) throw cancellation
+            // Ahead of an error the server sent meanwhile: a block that threw has given up on the result.
+            if (blockFailure != null) throw blockFailure
 
             raiseFailure(beginRefusal, errorResponse, executionError)
 

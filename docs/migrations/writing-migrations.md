@@ -7,6 +7,15 @@ asked. The name was the record.*
 A migration's name is its identity. Its version, its description and whether it runs once or every time are all
 read out of the name, and out of nothing else.
 
+Contents:
+- [The naming rule](#the-naming-rule)
+- [In SQL](#in-sql)
+- [The migration that cannot run in a transaction](#the-migration-that-cannot-run-in-a-transaction)
+- [In Kotlin](#in-kotlin)
+- [Repeatable migrations](#repeatable-migrations)
+- [Placeholders](#placeholders)
+- [What is deliberately absent](#what-is-deliberately-absent)
+
 ## The naming rule
 
 ```

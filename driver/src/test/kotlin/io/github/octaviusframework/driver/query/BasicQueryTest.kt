@@ -8,6 +8,7 @@ import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +27,21 @@ class BasicQueryTest : AbstractIntegrationTest() {
             assertEquals(session.createNativeQuery(sql).fetchObject<FetchedSenator>(), row.toObject<FetchedSenator>())
             assertEquals(FetchedSenator(7, "Cicero"), row.toObject<FetchedSenator>())
             assertEquals(mapOf("id" to 7, "cognomen" to "Cicero"), row.toObject<Map<String, Any?>>())
+        }
+    }
+
+    @Test
+    fun `of two columns with one name the first is read, by name, into a class and into a map`() {
+        openSession().use { session ->
+            val row = session.createNativeQuery("SELECT 7 AS id, 'Cicero' AS cognomen, 12 AS id").fetchRowStrict()
+            assertEquals(7, row.get<Int>("id"))
+            assertEquals(FetchedSenator(7, "Cicero"), row.toObject<FetchedSenator>())
+            assertEquals(mapOf("id" to 7, "cognomen" to "Cicero"), row.toObject<Map<String, Any?>>())
+
+            // A NULL in the first is its value, not a gap for the second to fill
+            val absent = session.createNativeQuery("SELECT NULL::int4 AS id, 12 AS id").fetchRowStrict()
+            assertEquals(null, absent.get<Int?>("id"))
+            assertEquals(mapOf<String, Any?>("id" to null), absent.toObject<Map<String, Any?>>())
         }
     }
 
@@ -136,18 +152,32 @@ class BasicQueryTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `an exception from a streaming block comes back as BLOCK_FAILED carrying the original`() {
+    fun `an exception from a streaming block comes back as itself, and the session goes on`() {
         openSession().use { session ->
-            val failure = assertFailsWith<MappingException> {
+            // The block's own failure, a write that broke off, not a mapping one: a handler waiting for an
+            // IOException has to get one.
+            val broken = IOException("the aqueduct is dry")
+            val failure = assertFailsWith<IOException> {
                 session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
-                    .forEachRow(fetchSize = 3) { throw IllegalStateException("the aqueduct is dry") }
+                    .forEachRow(fetchSize = 3) { throw broken }
             }
 
-            // Wrapped rather than let through, because the result has to be drained before anything can be
-            // rethrown - so the reason says it was the block, and the original is still reachable.
-            assertEquals(MappingExceptionReason.BLOCK_FAILED, failure.reason)
-            assertEquals("the aqueduct is dry", failure.cause?.message)
-            assertEquals(IllegalStateException::class, failure.cause!!::class)
+            assertSame(broken, failure)
+            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
+        }
+    }
+
+    @Test
+    fun `an exception from a streaming block wins over an error the server sends after it`() {
+        openSession().use { session ->
+            val broken = IOException("the aqueduct is dry")
+            // As with a cancellation below: the third row divides by zero while the result is drained.
+            val failure = assertFailsWith<IOException> {
+                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                    .forEachRow(fetchSize = 0) { throw broken }
+            }
+
+            assertSame(broken, failure)
         }
     }
 

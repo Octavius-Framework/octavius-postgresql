@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.query
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.OctaviusException
+import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.execution.QueryExecutor
 
 import io.github.octaviusframework.driver.row.Row
@@ -11,20 +12,23 @@ import io.github.octaviusframework.driver.registry.TypeManager
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
-/** A query with positional parameters, `$1`, `$2`, bound in the order the values are given. The SQL goes as written. */
+/**
+ * A query with positional parameters, `$1`, `$2`, bound in the order the values are given. The SQL goes as written.
+ *
+ * A `$n` the statement uses but the values do not reach raises [StatementException] `UNDEFINED_OBJECT`.
+ */
 class NativeQuery internal constructor(
     sql: String,
     queryExecutor: QueryExecutor,
     typeManager: TypeManager
 ) : Query<NativeQuery>(sql, queryExecutor, typeManager) {
 
-    /** Runs [block] with a [QueryContext] keying the values by their `$n`. */
+    /** Runs [block] with a [QueryContext] whose values have a position and no name. */
     internal inline fun <R> withPositionalContext(params: Array<out Any?>, block: () -> R): R =
         withQueryContext(
             sql,
-            { params.mapIndexed { i, p -> (i + 1).toString() to p }.toMap() },
+            { params.mapIndexed { i, value -> QueryContext.Parameter(name = null, position = i + 1, value) } },
             { sql },
-            { params.toList() },
             block
         )
 
@@ -69,8 +73,7 @@ class NativeQuery internal constructor(
      * of them under `0`. The iteration is one running statement: `statement_timeout` covers [block], and [block]
      * must not query this session.
      *
-     * @throws MappingException `BLOCK_FAILED` wrapping anything [block] throws other than an [OctaviusException], a
-     * `CancellationException` or an [InterruptedException], which pass as they are.
+     * Whatever [block] throws comes back as it was, once the rest of the result has been drained.
      */
     fun forEachRow(vararg params: Any?, fetchSize: Int, block: (Row) -> Unit) {
         val execution = beginExecution()

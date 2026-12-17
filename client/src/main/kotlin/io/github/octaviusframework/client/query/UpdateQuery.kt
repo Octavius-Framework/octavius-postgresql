@@ -66,8 +66,7 @@ class UpdateQuery internal constructor(
         returningColumns = columns.joinToString(", ")
     }
 
-    /** Returns an independent copy, so that variants can be built from a shared base. */
-    fun copy(): UpdateQuery = UpdateQuery(queryProvider, table).also {
+    override fun copy(): UpdateQuery = UpdateQuery(queryProvider, table).also {
         it.copyConvertersFrom(this)
         it.cte.copyFrom(cte)
         it.assignments.putAll(assignments)

@@ -1,7 +1,7 @@
 package io.github.octaviusframework.driver.spring
 
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.DataException
+import io.github.octaviusframework.driver.exception.findOctaviusCause
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Test
@@ -12,6 +12,7 @@ import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import javax.sql.DataSource
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -34,34 +35,32 @@ class OctaviusScriptPopulatorTest : AbstractIntegrationTest() {
     private fun <T> withConnection(block: (Connection) -> T): T =
         DriverManager.getConnection(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD).use(block)
 
-    private fun populator(continueOnError: Boolean) =
-        ResourceDatabasePopulator(ByteArrayResource(script.toByteArray(), "legio.sql")).apply {
-            setContinueOnError(continueOnError)
-        }
+    private fun populator() = ResourceDatabasePopulator(ByteArrayResource(script.toByteArray(), "legio.sql"))
 
     @Test
-    fun `continue on error carries on past a statement the server rejects`() {
+    fun `a failed statement is named, and the driver's exception kept`() {
         withConnection { connection ->
             connection.createStatement().execute("DROP TABLE IF EXISTS legio")
-            populator(continueOnError = true).populate(connection)
-
-            val rows = TestDatabase.openSession().use {
-                it.createNativeQuery("SELECT count(*) FROM legio").fetchFieldStrict<Long>()
-            }
-            assertEquals(1L, rows)
+            val failure = assertFailsWith<ScriptStatementFailedException> { populator().populate(connection) }
+            assertContains(failure.message.orEmpty(), "statement #2")
+            assertEquals("22P02", assertIs<SQLException>(failure.cause).sqlState)
+            assertIs<DataException>(failure.findOctaviusCause())
         }
     }
 
     @Test
-    fun `without it the failure names its statement and keeps the driver's exception`() {
+    fun `a script with a SELECT among its statements runs through`() {
+        val seeding = """
+            CREATE TABLE turma (id serial PRIMARY KEY, numerus int);
+            SELECT setval('turma_id_seq', 100);
+            INSERT INTO turma (numerus) VALUES (10);
+        """.trimIndent()
         withConnection { connection ->
-            connection.createStatement().execute("DROP TABLE IF EXISTS legio")
-            val failure = assertFailsWith<ScriptStatementFailedException> { populator(continueOnError = false).populate(connection) }
-            assertContains(failure.message.orEmpty(), "statement #2")
-            val wrapper = assertIs<SQLExceptionWrapper>(failure.cause)
-            assertIs<DataException>(wrapper.wrappedException)
-            assertEquals("22P02", wrapper.sqlState)
+            ResourceDatabasePopulator(ByteArrayResource(seeding.toByteArray(), "turma.sql")).populate(connection)
         }
+
+        val id = TestDatabase.openSession().use { it.createNativeQuery("SELECT id FROM turma").fetchFieldStrict<Int>() }
+        assertEquals(101, id)
     }
 
     /** Runs [sql] the way `@Sql` runs a script in a `@Transactional` test: on the connection `DataSourceUtils` finds. */

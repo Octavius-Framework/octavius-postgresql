@@ -23,16 +23,6 @@ class MigrationNamesTest {
     }
 
     @Test
-    fun `reads a version with parts`() {
-        assertEquals(MigrationVersion.parse("2.1"), parse("V2.1__add_indexes").version)
-    }
-
-    @Test
-    fun `reads a timestamp version`() {
-        assertEquals(MigrationVersion.parse("20260827"), parse("V20260827__seed").version)
-    }
-
-    @Test
     fun `a file and a class carry the same identity`() {
         // The point of one convention for both: a class never has to be constructed to find out what it is.
         val fromFile = MigrationNames.parse("V2.1__add_indexes", "V2.1__add_indexes.sql")

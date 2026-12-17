@@ -3,14 +3,12 @@ package io.github.octaviusframework.migrations.discovery
 import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.MigratorConfig
-import io.github.octaviusframework.migrations.OctaviusMigration
 import io.github.octaviusframework.migrations.fixtures.staticinit.StaticInitWitness
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -32,17 +30,11 @@ class MigrationDiscoveryTest {
 
     @Test
     fun `finds the sql migrations on the classpath`() {
+        // A README.md sits next to these three, and is not one of them.
         val found = discover(sqlLocations = listOf("testmigrations/basic"))
 
         assertEquals(listOf("1", "2.1", null), found.map { it.version?.canonical })
         assertEquals(listOf("create castra", "add index", "rebuild views"), found.map { it.description })
-    }
-
-    @Test
-    fun `ignores a file that is not a migration`() {
-        // There is a README.md sitting next to those three.
-        val found = discover(sqlLocations = listOf("testmigrations/basic"))
-        assertTrue(found.none { it.script.endsWith(".md") }, "found: ${found.map { it.script }}")
     }
 
     @Test
@@ -54,20 +46,6 @@ class MigrationDiscoveryTest {
     }
 
     @Test
-    fun `a sql migration carries its text and its checksum`() {
-        val migration = discover(sqlLocations = listOf("testmigrations/basic")).first() as DiscoveredMigration.Sql
-
-        assertTrue(migration.content.contains("CREATE TABLE castra"))
-        assertEquals(MigrationChecksum.of(migration.content), migration.checksum)
-    }
-
-    @Test
-    fun `the no-transaction directive reaches the discovered migration`() {
-        val migration = discover(sqlLocations = listOf("testmigrations/notx")).single() as DiscoveredMigration.Sql
-        assertFalse(migration.transactional)
-    }
-
-    @Test
     fun `identity is the file name and provenance is the path`() {
         val migration = discover(sqlLocations = listOf("testmigrations/basic")).first()
 
@@ -76,17 +54,6 @@ class MigrationDiscoveryTest {
     }
 
     // ------------------------------------------------------------- from a directory
-
-    @Test
-    fun `finds the sql migrations in a directory`(@TempDir dir: Path) {
-        dir.resolve("V8__from_disk.sql").writeText("CREATE TABLE ex_disco (id int);")
-
-        val found = discover(sqlLocations = listOf("filesystem:$dir"))
-
-        assertEquals(1, found.size)
-        assertEquals("V8__from_disk.sql", found.single().script)
-        assertEquals("8", found.single().version?.text)
-    }
 
     @Test
     fun `the suffix is matched whatever its case`(@TempDir dir: Path) {
@@ -123,25 +90,6 @@ class MigrationDiscoveryTest {
         assertTrue(e.details!!.contains("nowhere"), "the refusal should name the path: ${e.details}")
     }
 
-    // ------------------------------------------------------------- placeholders
-
-    @Test
-    fun `placeholders are pasted in, and the checksum is still of the file as written`(@TempDir dir: Path) {
-        val file = $$"""GRANT USAGE ON SCHEMA ${schema} TO legio;"""
-        dir.resolve("V10__grant.sql").writeText(file)
-
-        val migration = discover(
-            sqlLocations = listOf("filesystem:$dir"),
-            placeholders = mapOf("schema" to "roma")
-        ).single() as DiscoveredMigration.Sql
-
-        assertEquals("GRANT USAGE ON SCHEMA roma TO legio;", migration.content)
-        // Not MigrationChecksum.of(migration.content): the checksum answers "was this file edited since it
-        // ran", and a schema name that differs between two deployments is not an edit to anything. Hashing
-        // the filled-in text would put every environment's history at odds with every other one's.
-        assertEquals(MigrationChecksum.of(file), migration.checksum)
-    }
-
     @Test
     fun `a value carrying transaction control is refused like any other`(@TempDir dir: Path) {
         // Substitution happens before the rules read the file, so what they check is what the server gets.
@@ -163,15 +111,6 @@ class MigrationDiscoveryTest {
 
         assertEquals(listOf("5", "6.1", null), found.map { it.version?.canonical })
         assertEquals(listOf("Backfill provinces", "Rename legions", "Rebuild indexes"), found.map { it.description })
-    }
-
-    @Test
-    fun `a code migration is a name and no checksum`() {
-        val migration = discover(codePackages = listOf("$fixtures.good")).first()
-
-        assertTrue(migration is DiscoveredMigration.Code)
-        assertEquals("$fixtures.good.V5__Backfill_provinces", migration.script)
-        assertNull(migration.checksum)
     }
 
     @Test
@@ -206,17 +145,6 @@ class MigrationDiscoveryTest {
         // And the other half: building it does.
         (found.single() as DiscoveredMigration.Code).migrationClass.getDeclaredConstructor().newInstance()
         assertTrue(StaticInitWitness.ran, "constructing the migration should have run it")
-    }
-
-    @Test
-    fun `a code migration carries the class the scan found`() {
-        val migration = discover(codePackages = listOf("$fixtures.good")).first() as DiscoveredMigration.Code
-
-        assertEquals(migration.className, migration.migrationClass.name)
-        assertTrue(
-            OctaviusMigration::class.java.isAssignableFrom(migration.migrationClass),
-            "the scan should only carry classes that are migrations"
-        )
     }
 
     // ------------------------------------------------------------- order

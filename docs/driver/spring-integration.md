@@ -239,8 +239,8 @@ with the driver's reason where there was one underneath and `CONNECTION_UNAVAILA
 Exceptions of your own thrown inside the block leave unchanged.
 
 The transaction manager does the same. It reports a connection it could not obtain as above, where Spring's own
-`JdbcTransactionManager` raises `CannotCreateTransactionException`, and a commit, rollback or savepoint that failed in
-the driver raises the driver's exception.
+`JdbcTransactionManager` throws `CannotCreateTransactionException`, and a commit, rollback or savepoint that failed in
+the driver throws the driver's exception.
 
 So a handler names the driver's type:
 
@@ -271,20 +271,20 @@ A connection can go in the middle of a transaction: the driver aborts one whose 
 `COPY`, `session.abort()` does it on request, and the server ends one at a `transaction_timeout`, on
 `pg_terminate_backend()` or at a shutdown. The manager answers differently at the two ends of a transaction:
 
-| Path         | What happens                                                                                                                                                                                                 |
-|:-------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Commit**   | Raises the server's reason, `SessionTerminatedException`, where the server ended the session, and `NetworkException(CONNECTION_CLOSED)` where the connection had already left, or left during the `COMMIT`.  |
-| **Rollback** | Stays quiet, including when the rollback is what found the connection gone. The server discarded the transaction along with the connection, so there is nothing to do.                                       |
+| Path         | What happens                                                                                                                                                                                                |
+|:-------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Commit**   | Throws the server's reason, `SessionTerminatedException`, where the server ended the session, and `NetworkException(CONNECTION_CLOSED)` where the connection had already left, or left during the `COMMIT`. |
+| **Rollback** | Stays quiet, including when the rollback is what found the connection gone. The server discarded the transaction along with the connection, so there is nothing to do.                                      |
 
 A commit that did not happen has to be reported, or the caller is told its work is durable when it is not. A rollback
-has already got what it asked for, and raising there would replace the exception that caused it.
+has already got what it asked for, and throwing there would replace the exception that caused it.
 
-A `NESTED` method's savepoint follows the same rules. A method that returned releases its savepoint, which raises
+A `NESTED` method's savepoint follows the same rules. A method that returned releases its savepoint, which throws
 `NetworkException(CONNECTION_CLOSED)` on a connection that is gone: what it did went with the connection. A method that
 threw rolls back to its savepoint quietly, so its own exception is what leaves it. One begun on a connection already
-gone raises before it runs.
+gone throws before it runs.
 
-A commit that raises, for any reason, is followed by Spring's rollback, whatever
+A commit that throws, for any reason, is followed by Spring's rollback, whatever
 `spring.transaction.rollback-on-commit-failure` says: a `TransactionSynchronization` hears of the transaction as rolled
 back, and an `@TransactionalEventListener(phase = AFTER_ROLLBACK)` runs. Where the connection went while the `COMMIT`
 waited for its answer, say with `NetworkException(CONNECTION_TIMEOUT)` from a `socketTimeout` shorter than a commit held
@@ -295,18 +295,18 @@ connection can tell.
 
 `driver-spring-integration` depends on `spring-boot-starter-jdbc`, so Boot creates `JdbcTemplate` and `JdbcClient` beans
 as well. They exist but do not work: they bind parameters through `PreparedStatement` and read rows through `ResultSet`,
-and Octavius implements neither; see [Octavius vs Legacy JDBC](octavius-vs-jdbc.md).
+and Octavius implements neither; see [Octavius and JDBC](octavius-vs-jdbc.md).
 
-| Feature                                                    | Works | Notes                                                                                        |
-|:-----------------------------------------------------------|:------|:---------------------------------------------------------------------------------------------|
-| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                          |
-| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).           |
-| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()`. Leave `connection-test-query` unset: `SELECT 1` throws. |
-| `spring.sql.init` (`schema.sql` and `data.sql`)            | Yes   | Those scripts run through a plain `Statement`, which Octavius implements.                    |
-| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()`, so `DOWN` whenever `connection-test-query` is set.                 |
-| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                    |
-| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                           |
-| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                       |
+| Feature                                                    | Works | Notes                                                                                                           |
+|:-----------------------------------------------------------|:------|:----------------------------------------------------------------------------------------------------------------|
+| `OctaviusTemplate`, `@Transactional`, `Propagation.NESTED` | Yes   | The supported path.                                                                                             |
+| `OctaviusClient`                                           | Yes   | Through a [`SessionProvider`](../client/transactions-failures.md#sessionprovider).                              |
+| HikariCP and `spring.datasource.hikari.*`                  | Yes   | Validation runs through `isValid()` while `connection-test-query` is unset.                                     |
+| `spring.sql.init` (`schema.sql` and `data.sql`)            | Yes   | Through a plain `Statement`, which drops the rows of a `SELECT` in a script.                                    |
+| Actuator's `db` health indicator                           | Yes   | Checked with `isValid()`, and `DOWN` with `connection-test-query` set: Boot runs that through `executeQuery()`. |
+| `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                                       |
+| Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                                              |
+| Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                                          |
 
 Something from the `No` rows fails with the raw `InvalidOperationException(FEATURE_NOT_SUPPORTED)` that
 `prepareStatement` throws, not with a Spring exception: it is not a `SQLException`, so `JdbcTemplate` has nothing to

@@ -2,10 +2,14 @@ package io.github.octaviusframework.driver.spring
 
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
+import io.github.octaviusframework.driver.exception.SessionTerminatedException
+import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
 import io.github.octaviusframework.testsupport.TestDatabase
+import io.github.octaviusframework.testsupport.assumeUnreadFatalSurvives
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.fail
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
@@ -16,12 +20,13 @@ import org.springframework.context.annotation.Lazy
 import org.springframework.transaction.annotation.EnableTransactionManagement
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import java.util.concurrent.TimeUnit
 
 /**
- * A connection aborted in the middle of a Spring transaction takes the transaction with it, and the
- * pool's proxy answers everything from then on with a bare `SQLException` carrying neither SQLState
- * nor cause. Spring has nothing to translate, so what reaches the caller says only that a JDBC
- * commit failed - and on the rollback path it replaces the exception that caused the rollback.
+ * A connection that goes in the middle of a Spring transaction takes the transaction with it: aborted on this
+ * side, after which the pool's proxy answers everything with a bare `SQLException`, or ended by the server. A
+ * commit or a savepoint release then says the connection is gone, and a rollback stays quiet, so the
+ * exception that caused it is the one that leaves.
  */
 @ImportAutoConfiguration(OctaviusSpringAutoConfiguration::class, DataSourceAutoConfiguration::class)
 @SpringBootTest(
@@ -95,8 +100,20 @@ class OctaviusSpringAbortedConnectionTest {
     }
 
     @Test
-    fun `the pool recovers afterwards`() {
+    fun `an application exception survives a rollback that finds the session ended by the server`() {
+        val ex = assertThrows(IllegalStateException::class.java) { service.terminatedThenThrow() }
+
+        assertEquals("the failure worth reporting", ex.message)
+        // and the pool has replaced the connection it lost
         assertEquals(1, octaviusTemplate.execute { createNativeQuery("SELECT 1").fetchFieldStrict<Int>() })
+    }
+
+    @Test
+    fun `a commit on a session the server ended says why it did not happen`() {
+        assumeUnreadFatalSurvives()
+        val terminated = assertThrows(SessionTerminatedException::class.java) { service.terminatedThenCommit() }
+
+        assertEquals(SessionTerminatedExceptionReason.ADMINISTRATOR_COMMAND, terminated.reason)
     }
 }
 
@@ -183,5 +200,36 @@ open class AbortService(private val octaviusTemplate: OctaviusTemplate) {
     @Transactional
     open fun failAsParticipant() {
         throw IllegalStateException("the nested work failed")
+    }
+
+    @Transactional
+    open fun terminatedThenThrow() {
+        terminateBackend(backendPid())
+        throw IllegalStateException("the failure worth reporting")
+    }
+
+    @Transactional
+    open fun terminatedThenCommit() {
+        terminateBackend(backendPid())
+    }
+
+    private fun backendPid(): Int =
+        octaviusTemplate.execute { createNativeQuery("SELECT pg_backend_pid()").fetchFieldStrict<Int>() }
+}
+
+/** Ends backend [pid] from a session of its own, and returns once it has gone. */
+internal fun terminateBackend(pid: Int) {
+    TestDatabase.openSession().use { it.createNativeQuery("SELECT pg_terminate_backend($1)").fetchFieldStrict<Boolean>(pid) }
+    awaitBackendGone(pid)
+}
+
+/** Waits until backend [pid] has left `pg_stat_activity` - by then it has sent its FATAL. */
+internal fun awaitBackendGone(pid: Int) {
+    TestDatabase.openSession().use { observer ->
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (observer.createNativeQuery("SELECT count(*) FROM pg_stat_activity WHERE pid = $1").fetchFieldStrict<Long>(pid) > 0) {
+            if (System.nanoTime() > deadline) fail("backend $pid never went away")
+            Thread.sleep(20)
+        }
     }
 }

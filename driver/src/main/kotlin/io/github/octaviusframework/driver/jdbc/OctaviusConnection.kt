@@ -74,13 +74,13 @@ internal class OctaviusConnection(
 
     override fun isClosed(): Boolean = closeRequested || stream.isBroken
 
-    override fun abort(executor: Executor?) = wrapSqlException {
+    override fun abort(executor: Executor?) = throwingSqlException {
         if (executor == null) throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
             details = "Executor cannot be null"
         )
 
-        if (!closing.compareAndSet(false, true)) return@wrapSqlException
+        if (!closing.compareAndSet(false, true)) return@throwingSqlException
 
         logger.debug { "$pid Connection aborted" }
 
@@ -96,12 +96,12 @@ internal class OctaviusConnection(
     }
 
     //----------------------------------------------------VALIDATION----------------------------------------------------
-    override fun isValid(timeout: Int): Boolean = wrapSqlException { // required by Hikari
+    override fun isValid(timeout: Int): Boolean = throwingSqlException { // required by Hikari
         if (timeout < 0) throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
             details = "Timeout for isValid() cannot be negative, was $timeout"
         )
-        if (isClosed()) return@wrapSqlException false
+        if (isClosed()) return@throwingSqlException false
 
         // Under the exchange lock, so the swapped timeout never shortens a query running on another thread.
         stream.lock.withLock {
@@ -130,7 +130,7 @@ internal class OctaviusConnection(
     }
 
     //-------------------------------------------------NETWORK TIMEOUT--------------------------------------------------
-    override fun setNetworkTimeout(executor: Executor?, milliseconds: Int) = wrapSqlException { // required by Hikari
+    override fun setNetworkTimeout(executor: Executor?, milliseconds: Int) = throwingSqlException { // required by Hikari
         checkClosed()
         if (milliseconds < 0) throw InvalidOperationException(
             InvalidOperationExceptionReason.INVALID_ARGUMENT,
@@ -139,9 +139,9 @@ internal class OctaviusConnection(
         stream.networkTimeout = milliseconds
     }
 
-    override fun getNetworkTimeout(): Int = wrapSqlException { // required by Hikari
+    override fun getNetworkTimeout(): Int = throwingSqlException { // required by Hikari
         checkClosed()
-        return@wrapSqlException stream.networkTimeout
+        return@throwingSqlException stream.networkTimeout
     }
 
     //------------------------------------------------------CANCEL------------------------------------------------------
@@ -212,89 +212,89 @@ internal class OctaviusConnection(
     /** Auto-commit, read only, isolation and savepoints, each changed through the methods below. */
     internal val transactionControl = TransactionControl(stream, queryExecutor)
 
-    override fun setReadOnly(readOnly: Boolean) = wrapSqlException { // required by Hikari
+    override fun setReadOnly(readOnly: Boolean) = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.setReadOnly(readOnly)
     }
 
-    override fun isReadOnly(): Boolean = wrapSqlException { // required by Hikari
+    override fun isReadOnly(): Boolean = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.readOnly
     }
 
-    override fun setAutoCommit(autoCommit: Boolean) = wrapSqlException { // required by Hikari
+    override fun setAutoCommit(autoCommit: Boolean) = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.setAutoCommit(autoCommit)
     }
 
-    override fun getAutoCommit(): Boolean = wrapSqlException { // required by Hikari
+    override fun getAutoCommit(): Boolean = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.autoCommit
     }
 
-    override fun commit() = wrapSqlException {
+    override fun commit() = throwingSqlException {
         checkClosed()
         transactionControl.commit()
     }
 
-    override fun rollback() = wrapSqlException { // required by Hikari
+    override fun rollback() = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.rollback()
     }
 
-    override fun setTransactionIsolation(level: Int) = wrapSqlException { // required by Hikari
+    override fun setTransactionIsolation(level: Int) = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.setIsolation(TransactionIsolationLevel.fromJdbcValue(level))
     }
 
-    override fun getTransactionIsolation(): Int = wrapSqlException { // required by Hikari
+    override fun getTransactionIsolation(): Int = throwingSqlException { // required by Hikari
         checkClosed()
         transactionControl.isolation.jdbcValue
     }
 
-    override fun setSavepoint(): Savepoint = wrapSqlException {
+    override fun setSavepoint(): Savepoint = throwingSqlException {
         checkClosed()
         transactionControl.setSavepoint()
     }
 
-    override fun setSavepoint(name: String?): Savepoint = wrapSqlException {
+    override fun setSavepoint(name: String?): Savepoint = throwingSqlException {
         checkClosed()
         transactionControl.setSavepoint(name)
     }
 
-    override fun rollback(savepoint: Savepoint?) = wrapSqlException {
+    override fun rollback(savepoint: Savepoint?) = throwingSqlException {
         checkClosed()
         transactionControl.rollback(savepoint)
     }
 
-    override fun releaseSavepoint(savepoint: Savepoint?) = wrapSqlException {
+    override fun releaseSavepoint(savepoint: Savepoint?) = throwingSqlException {
         checkClosed()
         transactionControl.releaseSavepoint(savepoint)
     }
 
     //----------------------------------STATEMENT (SUPPORTED ONLY UPDATE AND EXECUTE)-----------------------------------
     // Support for basic Statement is needed for connection pools (e.g., HikariCP connectionInitSql)
-    override fun createStatement(): Statement = wrapSqlException {
+    override fun createStatement(): Statement = throwingSqlException {
         checkClosed()
-        return@wrapSqlException OctaviusStatement(this)
+        return@throwingSqlException OctaviusStatement(this)
     }
 
-    override fun createStatement(resultSetType: Int, resultSetConcurrency: Int): Statement = wrapSqlException {
+    override fun createStatement(resultSetType: Int, resultSetConcurrency: Int): Statement = throwingSqlException {
         checkClosed()
-        return@wrapSqlException OctaviusStatement(this)
+        return@throwingSqlException OctaviusStatement(this)
     }
 
-    override fun createStatement(resultSetType: Int, resultSetConcurrency: Int, resultSetHoldability: Int): Statement = wrapSqlException {
+    override fun createStatement(resultSetType: Int, resultSetConcurrency: Int, resultSetHoldability: Int): Statement = throwingSqlException {
         checkClosed()
-        return@wrapSqlException OctaviusStatement(this)
+        return@throwingSqlException OctaviusStatement(this)
     }
 
     override fun nativeSQL(sql: String?): String = sql?.let { SqlParameterParser.parse(sql).transformedSql } ?: ""
 
     //-----------------------------------------------------WRAPPER------------------------------------------------------
     @Suppress("UNCHECKED_CAST")
-    override fun <T> unwrap(iface: Class<T>): T = wrapSqlException {
-        if (iface.isInstance(this)) return@wrapSqlException this as T
+    override fun <T> unwrap(iface: Class<T>): T = throwingSqlException {
+        if (iface.isInstance(this)) return@throwingSqlException this as T
         throw InvalidOperationException(InvalidOperationExceptionReason.UNWRAP_ERROR, details = "Cannot unwrap to ${iface.name}")
     }
 

@@ -12,6 +12,16 @@ The builders here do the assembling. What goes in each clause is SQL, and it is 
 > [Executing Queries](../driver/queries.md) for the whole family, nullability, the strict variants and
 > streaming.
 
+Contents:
+- [Every Clause Is SQL](#every-clause-is-sql)
+- [Clauses That Disappear](#clauses-that-disappear)
+- [`QueryFragment`](#queryfragment)
+- [A Value, or an Expression](#a-value-or-an-expression)
+- [Upserts](#upserts)
+- [A Query Is a Value](#a-query-is-a-value)
+- [Raw SQL](#raw-sql)
+- [Per-Query Converters](#per-query-converters)
+
 ## Every Clause Is SQL
 
 ```kotlin
@@ -92,7 +102,7 @@ mean, and a builder that lets it fall out of a `null` filter is how it happens b
 db.rawQuery("DELETE FROM staging_census").executeUpdate()
 ```
 
-The failure is an `InvalidOperationException` naming the table and pointing at `rawQuery`, and it is raised
+The failure is an `InvalidOperationException` naming the table and pointing at `rawQuery`, and it is thrown
 when the SQL is rendered, which is when a terminal runs, or when
 [a plan is validated](plans.md#checked-before-it-runs).
 
@@ -306,10 +316,10 @@ as readily as a column name.
 > being no row in the result to carry an `old` for. The row exists and the statement still hands back nothing,
 > because this statement did not write it.
 >
-> So `returning("id")` leaves the terminal with an empty result. `fetchFieldStrict<Int>()` raises
-> `InvalidOperationException(INCORRECT_RESULT_SIZE)`, and `fetchField<Int>()` raises
+> So `returning("id")` leaves the terminal with an empty result. `fetchFieldStrict<Int>()` throws
+> `InvalidOperationException(INCORRECT_RESULT_SIZE)`, and `fetchField<Int>()` throws
 > `MappingException(REQUIRED_ATTRIBUTE_MISSING)`: a non-nullable `T` counts no rows as a missing value.
-> `fetchField<Int?>()` is the one that comes back rather than raising, but what it comes back with is `null`,
+> `fetchField<Int?>()` is the one that comes back rather than throwing, but what it comes back with is `null`,
 > which says "nothing was inserted" and is not the id of the row that is sitting there. Reach for it when that
 > was the question; it is no use when the id was.
 >
@@ -381,7 +391,7 @@ it.
 ## Raw SQL
 
 `db.rawQuery(sql)` is a `RunnableQuery` like any other: same terminal family, same session handling, same
-`toSql()`, and it can be a plan step.
+`toSql()` and `copy()`, and it can be a plan step.
 
 The difference is not reach. Every builder clause is passed-through SQL, `recursive()` is on all four of them,
 and a window function or a `DISTINCT ON` goes in `select`, so there is not much the builders cannot say. Reach
@@ -443,7 +453,7 @@ wins over an earlier one.
 Two uses common enough to be written for you rather than by you:
 
 - reading `dynamic_dto` payloads under a different `Json`; see
-  [A Different `Json` for One Query](dynamic-dto.md#a-different-json-for-one-query);
+  [Another `Json`, for one query](dynamic-dto.md#for-one-query);
 - reading composites as maps, the whole subtree, whatever they are registered as: `compositesAsMaps()`, see
   [Reading Them All as Maps](../driver/composites-reflection.md#reading-them-all-as-maps).
 

@@ -12,9 +12,10 @@ internal class DynamicEnumCodec(
     override val kotlinClass = String::class
     override val isDefaultForKotlinType = false
 
-    override val fromBinary: (ByteArray, Int, Int) -> String = { data, offset, length ->
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): String =
         String(data, offset, length, Charsets.UTF_8)
-    }
 
-    override val toBinary: (String, PgByteWriter) -> Unit = { value, writer -> writer.writeBytes(value.toByteArray(Charsets.UTF_8)) }
+    override fun toBinary(value: String, writer: PgByteWriter) {
+        writer.writeBytes(value.toByteArray(Charsets.UTF_8))
+    }
 }

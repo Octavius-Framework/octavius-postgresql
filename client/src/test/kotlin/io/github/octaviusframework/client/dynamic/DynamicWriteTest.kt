@@ -2,6 +2,7 @@ package io.github.octaviusframework.client.dynamic
 
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
 import io.github.octaviusframework.client.OctaviusClient
+import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.type.withPgType
@@ -116,7 +117,7 @@ class DynamicWriteTest : AbstractClientIntegrationTest() {
         val honour = Honour("Corona Civica", 47)
         db.write("as_dynamic", honour.withPgType("dynamic_dto", "public"))
 
-        assertEquals("honour_dyn", db.read<DynamicDto>("as_dynamic").typeName)
+        assertEquals("honour_dyn", db.read<String>("(as_dynamic).type_name"))
         assertEquals(honour, db.read<Any>("as_dynamic"))
     }
 
@@ -156,16 +157,29 @@ class DynamicWriteTest : AbstractClientIntegrationTest() {
     //---------------------------------------------------THE RAW FORM---------------------------------------------------
 
     @Test
-    fun `a DynamicDto read earlier is written back as it is`() {
+    fun `a dynamic_dto read as a PgComposite is written back as it is`() {
         val triumph = Triumph("Scipio", "Carthage")
         db.write("as_dynamic", triumph)
-        val raw = db.read<DynamicDto>("as_dynamic")
+        val raw = db.read<PgComposite>("as_dynamic")
 
         db.write("as_dynamic", raw)
 
         assertEquals(
             listOf(triumph, triumph),
             db.select("as_dynamic").from("dyn_write").orderBy("id").fetchFields<Any>()
+        )
+    }
+
+    @Test
+    fun `a list of them is too, under a name nothing is registered for`() {
+        val raw = db.rawQuery("SELECT dynamic_dto('ovation', '{}'::jsonb)").fetchFieldStrict<PgComposite>()
+
+        db.rawQuery("INSERT INTO dyn_write (as_dynamic) SELECT r FROM UNNEST(@raws) AS r")
+            .executeUpdate("raws" to listOf(raw, raw))
+
+        assertEquals(
+            listOf("ovation", "ovation"),
+            db.select("(as_dynamic).type_name").from("dyn_write").fetchFields<String>()
         )
     }
 }

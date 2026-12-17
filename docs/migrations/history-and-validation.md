@@ -8,6 +8,16 @@ down as it already stood; nobody rebuilt it to match an empty page.*
 The migrator keeps one table. What it holds is the answer to "has this run", and everything that stops a run is
 a disagreement between that table and the migrations on disk.
 
+Contents:
+- [The table](#the-table)
+- [Checksums](#checksums)
+- [What each migration's situation is called](#what-each-migrations-situation-is-called)
+- [When a migration fails](#when-a-migration-fails)
+- [Adopting a database that already exists](#adopting-a-database-that-already-exists)
+- [`target` and `outOfOrder`](#target-and-outoforder)
+- [An older release on a newer database](#an-older-release-on-a-newer-database)
+- [Two instances starting together](#two-instances-starting-together)
+
 ## The table
 
 `public.octavius_migration_history` by default; `MigratorConfig` takes `historySchema` and `historyTable`. The
@@ -90,16 +100,22 @@ The next run refuses, and says where it stopped:
 ```
 MIGRATION_EXCEPTION:HISTORY_INCOMPLETE
 Details: 4 add index concurrently is recorded as FAILED at statement 2. That migration ran outside a
-transaction, so part of it is applied and part is not. Look at what it did, finish or undo it by hand,
-then delete its row from the history table so the run can go on.
+transaction, so part of it is applied and part is not. Look at what it did, then either undo it by hand
+and delete its row from the history table, and the next run starts it over, or finish it by hand and set
+that row's state to 'SUCCESS', and the next run goes on past it.
 ```
 
-That is the whole recovery: look, fix by hand, delete the row. There is no setting that carries on past it.
-The exception that says so is `MigrationException(HISTORY_INCOMPLETE)`; see [When a Run Is
-Refused](exceptions.md) for the rest of them.
+There are two ways on, and no setting that does it for you:
 
-A row still saying `RUNNING` means the process died in the middle rather than a statement failing: same
-refusal, same answer.
+* **Undo it, and delete its row.** The next run starts the migration over, so nothing it made can be left. This is the
+  one to take if the file had to be fixed.
+* **Finish it, and set the row's `state` to `SUCCESS`.** The next run goes on to the migrations after it. Leave the file
+  as it was, or it is refused as `CHANGED`.
+
+Finishing it and deleting the row does not work: the migration runs again, into what is already there.
+
+A row still saying `RUNNING` is refused in the same way, and has the same two ways on. How that migration ended was never
+written down, because the process died or lost its connection, so it has no `failed_statement`, and may even be whole.
 
 ## Adopting a database that already exists
 
@@ -147,10 +163,17 @@ versioned migration at all has nothing to measure the history against, so every 
 ## Two instances starting together
 
 The run holds a PostgreSQL advisory lock for its whole length, and **waits** for it rather than failing: the
-instance that lost the race starts a moment later. `lockTimeout` (thirty seconds by default) bounds the wait,
-and running out of it raises `LOCK_NOT_ACQUIRED`, which is the one failure here worth retrying on. It bounds that
-wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
+instance that lost the race starts a moment later. `lockTimeout` (thirty seconds by default) bounds the wait. It bounds
+that wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
 no limit unless the connection or the migration sets one.
+
+Running out of it is `ConcurrencyException(LOCK_NOT_AVAILABLE)`: the other run is a long one, or a session is holding the
+lock and not finishing. The exception prints the `SELECT pg_advisory_lock(…)` that waited, and the second number in it
+finds the holder:
+
+```sql
+SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = -1505473738 AND granted;
+```
 
 The lock key comes from the history table's name, so two applications keeping separate histories in one
 database do not wait for each other.

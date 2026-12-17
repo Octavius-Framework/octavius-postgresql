@@ -17,9 +17,9 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
-import io.github.octaviusframework.driver.exception.SQLExceptionWrapper
 import io.github.octaviusframework.driver.exception.findOctaviusCause
 import io.github.octaviusframework.driver.jdbc.OctaviusConnection
+import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
 import io.github.octaviusframework.driver.jdbc.unwrap
 import io.github.octaviusframework.driver.lo.LargeObjectManager
 import io.github.octaviusframework.driver.notification.NotificationManager
@@ -161,11 +161,11 @@ class OctaviusSession internal constructor(
      * Runs [block] on the JDBC connection and raises a `SQLException` as the driver's exception in its chain, or as
      * a [NetworkException] where it has none, such as a pool proxy's over a connection it evicted.
      */
-    private inline fun <T> unwrapSqlException(block: () -> T): T {
+    private inline fun <T> throwingOctaviusException(block: () -> T): T {
         checkOpen()
         try {
             return block()
-        } catch (e: SQLExceptionWrapper) {
+        } catch (e: OctaviusSQLException) {
             throw e.wrappedException
         } catch (e: SQLException) {
             throw e.findOctaviusCause() ?: NetworkException(
@@ -182,33 +182,33 @@ class OctaviusSession internal constructor(
      * the next statement. Switching it on commits the open transaction, and is refused as [commit] is.
      */
     var autoCommit: Boolean
-        get() = unwrapSqlException { rawConnection.autoCommit }
+        get() = throwingOctaviusException { rawConnection.autoCommit }
         set(value) {
-            unwrapSqlException { rawConnection.autoCommit = value }
+            throwingOctaviusException { rawConnection.autoCommit = value }
         }
 
     override var readOnly: Boolean
-        get() = unwrapSqlException { rawConnection.isReadOnly }
+        get() = throwingOctaviusException { rawConnection.isReadOnly }
         set(value) {
-            unwrapSqlException { rawConnection.isReadOnly = value }
+            throwingOctaviusException { rawConnection.isReadOnly = value }
         }
 
     override var transactionIsolationLevel: TransactionIsolationLevel
-        get() = unwrapSqlException { TransactionIsolationLevel.fromJdbcValue(rawConnection.transactionIsolation) }
+        get() = throwingOctaviusException { TransactionIsolationLevel.fromJdbcValue(rawConnection.transactionIsolation) }
         set(value) {
-            unwrapSqlException { rawConnection.transactionIsolation = value.jdbcValue }
+            throwingOctaviusException { rawConnection.transactionIsolation = value.jdbcValue }
         }
 
     override var networkTimeout: Int
-        get() = unwrapSqlException { rawConnection.networkTimeout }
+        get() = throwingOctaviusException { rawConnection.networkTimeout }
         set(value) {
-            unwrapSqlException { rawConnection.setNetworkTimeout(OctaviusDispatchers.VirtualExecutor, value) }
+            throwingOctaviusException { rawConnection.setNetworkTimeout(OctaviusDispatchers.VirtualExecutor, value) }
         }
 
     // Answers rather than raises on a session already given up, as JDBC's `isValid` does.
     override fun isValid(timeout: Int): Boolean = !sessionClosed && try {
         rawConnection.isValid(timeout)
-    } catch (e: SQLExceptionWrapper) {
+    } catch (e: OctaviusSQLException) {
         throw e.wrappedException
     }
 
@@ -220,29 +220,29 @@ class OctaviusSession internal constructor(
      * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `AUTO_COMMIT_VIOLATION`
      * where auto-commit is on, `COMMIT_OF_FAILED_TRANSACTION` where an earlier error aborted the transaction.
      */
-    fun commit() = unwrapSqlException { rawConnection.commit() }
+    fun commit() = throwingOctaviusException { rawConnection.commit() }
 
     /** Rolls back the current transaction; the next statement begins another. */
-    fun rollback() = unwrapSqlException { rawConnection.rollback() }
+    fun rollback() = throwingOctaviusException { rawConnection.rollback() }
 
-    /** Sets an unnamed savepoint in the current transaction. */
+    /** Sets a savepoint in the current transaction, under a name the driver generates. */
     fun setSavepoint(): OctaviusSavepoint {
-        return unwrapSqlException { rawConnection.setSavepoint() as OctaviusSavepoint }
+        return throwingOctaviusException { rawConnection.setSavepoint() as OctaviusSavepoint }
     }
 
     /** Sets a savepoint named [name] in the current transaction. */
     fun setSavepoint(name: String): OctaviusSavepoint {
-        return unwrapSqlException { rawConnection.setSavepoint(name) as OctaviusSavepoint }
+        return throwingOctaviusException { rawConnection.setSavepoint(name) as OctaviusSavepoint }
     }
 
     /** Rolls the transaction back to [savepoint]. */
     fun rollback(savepoint: OctaviusSavepoint) {
-        unwrapSqlException { rawConnection.rollback(savepoint as java.sql.Savepoint) }
+        throwingOctaviusException { rawConnection.rollback(savepoint as java.sql.Savepoint) }
     }
 
     /** Releases [savepoint]. */
     fun releaseSavepoint(savepoint: OctaviusSavepoint) {
-        unwrapSqlException { rawConnection.releaseSavepoint(savepoint as java.sql.Savepoint) }
+        throwingOctaviusException { rawConnection.releaseSavepoint(savepoint as java.sql.Savepoint) }
     }
 
     // -------------------------------------------Close/Abort-----------------------------------------------------------
@@ -275,7 +275,7 @@ class OctaviusSession internal constructor(
         sessionClosed = true
         try {
             rawConnection.abort(OctaviusDispatchers.VirtualExecutor)
-        } catch (_: SQLExceptionWrapper) {
+        } catch (_: OctaviusSQLException) {
             // Expected: the abort throws so a pool evicts the connection, and the connection logs it.
         } catch (e: Exception) {
             // Not the abort's own signal, so the connection may be left as it stood.

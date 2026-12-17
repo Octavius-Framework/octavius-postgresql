@@ -135,8 +135,9 @@ internal object MigrationValidation {
                     val where = info.applied?.failedStatement?.let { " at statement $it" } ?: ""
                     "${info.label} is recorded as ${info.applied?.state}$where"
                 } + ". That migration ran outside a transaction, so part of it is applied and part is not. " +
-                    "Look at what it did, finish or undo it by hand, then delete its row from the history " +
-                    "table so the run can go on."
+                    "Look at what it did, then either undo it by hand and delete its row from the history " +
+                    "table, and the next run starts it over, or finish it by hand and set that row's state to " +
+                    "'SUCCESS', and the next run goes on past it."
             )
         }
 
