@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.benchmarks
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.github.octaviusframework.client.OctaviusClient
+import io.github.octaviusframework.client.dynamic.DYNAMIC_DTO_DDL
 import io.github.octaviusframework.client.query.RawQuery
 import org.openjdk.jmh.annotations.*
 import java.util.concurrent.TimeUnit
@@ -72,7 +73,7 @@ open class CompositeVsDynamicDtoWriteBenchmark {
         pool = HikariDataSource(config)
         client = OctaviusClient.fromDataSource(pool)
 
-        client.dynamicTypes.install()
+        client.rawQuery(DYNAMIC_DTO_DDL).execute()
         createSchema()
 
         client.execute {

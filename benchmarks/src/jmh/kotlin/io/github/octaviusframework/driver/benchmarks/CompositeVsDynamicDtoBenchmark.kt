@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.benchmarks
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.github.octaviusframework.client.OctaviusClient
+import io.github.octaviusframework.client.dynamic.DYNAMIC_DTO_DDL
 import io.github.octaviusframework.client.query.RawQuery
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterConverter
@@ -350,7 +351,7 @@ open class CompositeVsDynamicDtoBenchmark {
         client = OctaviusClient.fromDataSource(pool)
 
         // Before the table, which declares a column of the type it creates.
-        client.dynamicTypes.install()
+        client.rawQuery(DYNAMIC_DTO_DDL).execute()
         createSchema()
 
         client.execute {
@@ -439,7 +440,7 @@ open class CompositeVsDynamicDtoBenchmark {
      * Seeding through the driver's write path would make this fixture depend on the very encoders the write
      * benchmark measures, and would leave the columns equal only if all of those encoders agreed. Building
      * them in one `SELECT` makes them equal by construction, and `dynamic_dto(text, jsonb)` is the function
-     * `install()` creates.
+     * [DYNAMIC_DTO_DDL] creates.
      */
     private fun seedReadTable() {
         val sql = if (nested) {

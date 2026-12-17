@@ -212,18 +212,17 @@ would make priority differ between builds; see
 
 ## Why nothing is created behind your back
 
-The library issues no DDL you did not ask for. `dynamic_dto` is a type you install: in a migration, which is
-the reading this project prefers, or through an explicit `install()` call. No type is created on first use, and
-no schema is inspected and quietly corrected. The one table the library creates is the migrator's history, when
-you call `migrate()`.
+The library issues no DDL you did not ask for. `dynamic_dto` is a type you create, from the `DYNAMIC_DTO_DDL` it
+ships, in a migration or wherever else you run DDL. No type is created on first use, and no schema is inspected
+and quietly corrected. The one table the library creates is the migrator's history, when you call `migrate()`.
 
 The reason is that a library which writes to your schema has taken a decision that belongs to whoever owns the
 migration history, and it takes it at a moment nobody is watching, on whichever connection happened to be
 first, possibly in production, possibly concurrently with a deploy. The failure modes of that are not worth the
 line of setup it saves.
 
-What it costs is that every setup step is a call you make: `install()`, the scan, and the migrator, which is a
-library you embed rather than a command that runs itself.
+What it costs is that every setup step is a call you make: the type's DDL, the scan, and the migrator, which is
+a library you embed rather than a command that runs itself.
 
 ## Why the class asked for is enough to read but not to write
 

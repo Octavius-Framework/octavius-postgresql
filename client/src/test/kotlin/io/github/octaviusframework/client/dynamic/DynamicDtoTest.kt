@@ -96,10 +96,11 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
 
     @BeforeAll
     fun setUp() {
-        // Installing after the pool was built is the harder case: the driver read its type catalogue when
-        // it connected, so this only works if install() reloads it.
-        db.dynamicTypes.install()
-        db.dynamicTypes.install() // twice, because the DDL claims to be safe run twice
+        // Created after the pool was built, so the catalogue the driver read when it connected lacks the type
+        // until the reload. Run twice, because the DDL claims to be safe run twice.
+        db.rawQuery(DYNAMIC_DTO_DDL).execute()
+        db.rawQuery(DYNAMIC_DTO_DDL).execute()
+        db.execute { reloadTypes() }
 
         db.dynamicTypes.register<LandGrant>("land_grant")
         db.dynamicTypes.register<MilitaryPension>("military_pension")

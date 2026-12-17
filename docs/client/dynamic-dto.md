@@ -140,17 +140,17 @@ CREATE TYPE public.dynamic_dto AS (type_name text, data_payload jsonb);
 
 `DYNAMIC_DTO_DDL` is that, plus the `dynamic_dto(text, jsonb)` constructor the SQL above calls, which PostgreSQL does
 not create for a composite, and two `to_dynamic_dto` overloads; running it twice is harmless. Put it in a migration,
-or call `install()` where a migration would be ceremony:
+or run it at startup where a migration would be ceremony, and then have the driver read its type catalogue again:
 
 ```kotlin
-db.dynamicTypes.install()
+db.rawQuery(DYNAMIC_DTO_DDL).execute()
+db.execute { reloadTypes() }
 ```
 
-`install()` also reloads the driver's type catalogue. The catalogue is read once per database, on the first connection,
-so a type created after that is unknown to every session until a reload, and a column of it comes back as an unknown
-OID. A type that existed before anything connected needs no reload. A run of
-[the migrator](../migrations/quickstart.md#a-migration-that-creates-a-type) that applied anything ends with that reload
-itself; after a type created any other way, call `db.execute { reloadTypes() }`.
+The catalogue is read once per database, on the first connection, so a type created after that is unknown to every
+session until a reload, and a column of it comes back as an unknown OID. A type that existed before anything connected
+needs no reload, and a run of [the migrator](../migrations/quickstart.md#a-migration-that-creates-a-type) that applied
+anything ends with that reload itself.
 
 ## Registering a Class
 

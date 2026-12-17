@@ -113,6 +113,9 @@
   `PgComposite` does the same: `fetchField<PgComposite>()` reads a `dynamic_dto` as stored, whether or not its name is
   registered, with `get<String>("type_name")` in place of `typeName` and `get<String>("data_payload")` in place of
   `dataPayload`, and goes back as it is. The `dynamic_dto` type and the registered classes are untouched.
+- **[BREAKING]** `dynamicTypes.install()` is gone, and `dynamic_dto` is created as any other type is: `DYNAMIC_DTO_DDL`
+  in a migration, whose run reloads the type catalog itself, or run some other way and followed by a reload.
+  `db.rawQuery(DYNAMIC_DTO_DDL).execute()` and then `db.execute { reloadTypes() }` do what `install()` did.
 
 #### Fixed
 

@@ -61,7 +61,6 @@ data class ScanReport(
  *
  * ```kotlin
  * val db = OctaviusClient.fromDataSource(dataSource)
- * db.dynamicTypes.install()
  * val found = db.registerAnnotatedTypes("com.roma.domain", "com.roma.dto")
  * logger.info { "Octavius registered $found" }
  * ```

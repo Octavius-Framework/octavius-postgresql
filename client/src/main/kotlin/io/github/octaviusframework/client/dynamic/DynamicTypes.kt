@@ -42,7 +42,7 @@ private val installLock = ReentrantLock()
 
 /**
  * The statements that create the `dynamic_dto` type and its constructors, harmless to run twice. Put them in a
- * migration, or run them with [DynamicTypes.install].
+ * migration.
  */
 const val DYNAMIC_DTO_DDL: String = $$"""
 DO $do$
@@ -99,7 +99,6 @@ internal fun declaredTypeNameOf(kClass: KClass<*>): String =
  * a renamed class must still read it.
  *
  * ```kotlin
- * db.dynamicTypes.install()                      // or put DYNAMIC_DTO_DDL in a migration
  * db.dynamicTypes.register<LandGrant>("land_grant")
  * db.dynamicTypes.register<MilitaryPension>("military_pension")
  *
@@ -127,15 +126,6 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
      */
     private fun catalog(): TypeCatalog =
         (typeLookupHandle ?: client.execute { typeManager.detached() }.also { typeLookupHandle = it }).catalog
-
-    /**
-     * Creates the `dynamic_dto` type where the database lacks it, and reloads the driver's type catalog, which
-     * no fresh connection would. Where migrations manage the schema, put [DYNAMIC_DTO_DDL] in one instead.
-     */
-    fun install() {
-        client.rawQuery(DYNAMIC_DTO_DDL).execute()
-        client.execute { reloadTypes() }
-    }
 
     /** Registers [T], which has to be `@Serializable`, under [typeName]. */
     inline fun <reified T : Any> register(typeName: String) {
