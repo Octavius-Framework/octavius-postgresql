@@ -285,11 +285,13 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
 
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
         val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
+        // Reached only where dynamic_dto is declared: with no type declared, canConvert claims registered classes.
         val registration = registry.forClass(source::class)
             ?: throw MappingException(
-                MappingExceptionReason.CONVERSION_ERROR,
-                details = "${source::class.simpleName} is not a registered dynamic type; call " +
-                    "dynamicTypes.register<${source::class.simpleName}>(\"…\") at startup."
+                MappingExceptionReason.NO_CONVERTER_FOUND,
+                details = "${source::class.simpleName} cannot be written as $DYNAMIC_DTO_SCHEMA.$DYNAMIC_DTO_NAME, " +
+                    "which takes an instance of a registered dynamic type or a PgComposite read earlier. A class of " +
+                    "your own meant to go there is registered at startup with dynamicTypes.register."
             )
 
         val alsoComposite =
@@ -349,12 +351,20 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(TYPE_NAME_ATTRIBUTE)
             )
 
-        val payload = source.get<Any?>(DATA_PAYLOAD_ATTRIBUTE) as? String
-            ?: throw MappingException(
+        val payload = when (val raw = source.get<Any?>(DATA_PAYLOAD_ATTRIBUTE)) {
+            is String -> raw
+            null -> throw MappingException(
                 MappingExceptionReason.CONVERSION_ERROR,
-                details = "The dynamic_dto named '$typeName' carried no readable data_payload.",
+                details = "The dynamic_dto named '$typeName' carried no data_payload.",
                 path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
             )
+            else -> throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "The data_payload of the dynamic_dto named '$typeName' came as ${raw::class.simpleName}, " +
+                    "where its JSON text was expected; the codec registered for jsonb decides what it comes as.",
+                path = mutableListOf(DATA_PAYLOAD_ATTRIBUTE)
+            )
+        }
 
         val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY
         val registration = registry.forName(typeName)
@@ -365,17 +375,7 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
                 path = mutableListOf(TYPE_NAME_ATTRIBUTE)
             )
 
-        val decoded = try {
-            registration.decode(payload, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
-        } catch (e: Exception) {
-            throw MappingException(
-                MappingExceptionReason.CONVERSION_ERROR,
-                details = "The payload of dynamic type '$typeName' does not fit " +
-                    "${registration.kClass.simpleName}.",
-                cause = e
-            )
-        }
-
+        // The class is known from the name alone, so a row of the wrong class is refused before its payload is read.
         val expectedClass = expectedType.classifier as? KClass<*>
         if (expectedClass != null && expectedClass != Any::class && !registration.kClass.isSubclassOf(expectedClass)) {
             throw MappingException(
@@ -385,6 +385,15 @@ private class DynamicDtoResultConverter(overrideJson: Json?) : ResultConverter<P
             )
         }
 
-        return decoded
+        return try {
+            registration.decode(payload, (enumAwareJson ?: registry.json).resolve(context.types.catalog))
+        } catch (e: Exception) {
+            throw MappingException(
+                MappingExceptionReason.CONVERSION_ERROR,
+                details = "The payload of dynamic type '$typeName' does not fit " +
+                    "${registration.kClass.simpleName}.",
+                cause = e
+            )
+        }
     }
 }

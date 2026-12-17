@@ -105,6 +105,17 @@
 
 #### Fixed
 
+- A value that is not a registered dynamic type, sent where `dynamic_dto` is declared, is refused with
+  `MappingException(NO_CONVERTER_FOUND)`, as documented, naming its class and what `dynamic_dto` takes. It was
+  `CONVERSION_ERROR`, and told a `String` or an `Int` to be registered as a dynamic type.
+
+- A `dynamic_dto` read as a registered class it does not hold is refused for its class before its payload is decoded,
+  so a payload that would not decode either no longer turns the refusal into a decoding error.
+
+- A `dynamic_dto` whose `data_payload` arrives as something other than its JSON text, under a codec of the
+  application's own for `jsonb`, is refused naming what it arrived as, where it said only that there was no readable
+  payload.
+
 - A plan step keeps the query and the parameters it was added with. A builder changed afterwards, say to make a second
   step from it, or a parameter map changed before the plan ran, changed the step already in the plan, since the step
   held the builder and the map themselves.

@@ -7,6 +7,7 @@ import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
+import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.serializer.octaviusJson
 import io.github.octaviusframework.type.BigDecimal
@@ -696,6 +697,16 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `a row of one registered class read as another is refused by its class before its payload is read`() {
+        // The payload would not decode as a LandGrant either; the class it is not is what gets named.
+        val thrown = assertFailsWith<MappingException> {
+            db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia'))")
+                .fetchFieldStrict<MilitaryPension>()
+        }
+        assertTrue(thrown.details.contains("not a MilitaryPension"), thrown.details)
+    }
+
+    @Test
     fun `an unregistered class sent as a dynamic_dto points at the fix`() {
         data class Unregistered(val x: Int)
 
@@ -703,7 +714,22 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
             db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
                 .executeUpdate("name" to "Marcus", "benefit" to Unregistered(1).withPgType("dynamic_dto", "public"))
         }
-        assertTrue(thrown.details.contains("register"), thrown.details)
+        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, thrown.reason)
+        assertTrue(thrown.details.contains("Unregistered") && thrown.details.contains("register"), thrown.details)
+    }
+
+    @Test
+    fun `a value no class could be registered for is refused naming what dynamic_dto takes`() {
+        val thrown = assertFailsWith<MappingException> {
+            db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
+                .executeUpdate("name" to "Marcus", "benefit" to "a land grant".withPgType("dynamic_dto", "public"))
+        }
+        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, thrown.reason)
+        assertTrue(
+            thrown.details.contains("String cannot be written as public.dynamic_dto") &&
+                !thrown.details.contains("register<String>"),
+            thrown.details
+        )
     }
 
     @Test
