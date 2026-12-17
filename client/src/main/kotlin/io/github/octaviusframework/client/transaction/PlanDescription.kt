@@ -24,7 +24,7 @@ internal fun describeValue(
 
 /** As [describeValue], for the one thing that goes among a step's parameters without being one. */
 private fun describeParameter(value: Any?, stepIndices: Map<StepHandle<*>, Int>): String = when (value) {
-    is SpreadParameters -> "spread of ${describeValue(value.source, stepIndices)}, this name dropped"
+    is SpreadParameters -> describeValue(value.source, stepIndices)
     is TransactionValue<*> -> describeValue(value, stepIndices)
     else -> "literal"
 }
@@ -43,10 +43,14 @@ internal fun describePlan(entries: List<TransactionPlan.PlannedStep>): String {
             appendLine("step $index")
             appendLine(renderSql(step.query).prependIndent("  "))
 
-            // Padded to the longest name so the arrows line up and the sources read as a column.
-            val width = step.params.keys.maxOfOrNull { it.length } ?: 0
-            for ((name, value) in step.params) {
-                appendLine("  @${name.padEnd(width)} <- ${describeParameter(value, indices)}")
+            // A spread is shown as one, its made-up key being no parameter. Padded to the longest label so the
+            // arrows line up and the sources read as a column.
+            val labels = step.params.map { (name, value) ->
+                (if (value is SpreadParameters) "spread" else "@$name") to value
+            }
+            val width = labels.maxOfOrNull { it.first.length } ?: 0
+            for ((label, value) in labels) {
+                appendLine("  ${label.padEnd(width)} <- ${describeParameter(value, indices)}")
             }
         }
     }.trimEnd()

@@ -98,6 +98,10 @@
   `spread()` go straight on it: `"edict_id" to edictId`, `edictId.map { … }`. `StepHandle.value()` and
   `TransactionValue.FromStep`, which only wrapped the handle, are gone; drop `.value()` where it was called. The handle
   still keys the results of `executeTransactionPlan`, and `toTransactionValue()` still wraps a value already there.
+- **[BREAKING]** `spread()` returns the pair to put among a step's parameters, under a key it makes up and never binds:
+  `executeUpdate(original.spread())` where it was `executeUpdate("row" to original.spread())`. The old form still
+  compiles, but binds nothing from the map, so the step is refused with `MISSING_NAMED_PARAMETER`. `describe()` shows a
+  spread as `spread <- step 0`, and two spreads in one step keep apart.
 - **[BREAKING]** Every `dynamic_dto` payload on a database goes through one `Json`, set with
   `db.dynamicTypes.useJson(json)` and `octaviusSnakeCaseJson` until then, for every client on the database and every
   class, registered before or after; the last call wins. The `dynamicJson` parameter of `OctaviusClient.fromDataSource`

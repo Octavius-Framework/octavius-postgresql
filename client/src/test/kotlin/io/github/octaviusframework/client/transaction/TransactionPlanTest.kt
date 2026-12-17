@@ -379,7 +379,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate(
-                "row" to missing.map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
+                missing.map { it ?: mapOf("title" to "Nihil", "tribute" to 0) }.spread()
             )
         }
 

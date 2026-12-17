@@ -1,5 +1,7 @@
 package io.github.octaviusframework.client.transaction
 
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * A parameter of a [TransactionPlan] step whose value may not exist until an earlier step runs - the id an
  * earlier insert generates, through the [StepHandle] of that insert. It is resolved when the step runs; anything
@@ -64,24 +66,28 @@ fun <T> T.toTransactionValue(): TransactionValue.Value<T> = TransactionValue.Val
 /** A value marked by [spread]. Not a [TransactionValue], so [map] cannot follow `spread()`. */
 class SpreadParameters internal constructor(internal val source: TransactionValue<*>)
 
+/** Numbers the keys [spread] makes up, so that two spreads among one step's parameters keep apart. */
+private val spreadCount = AtomicLong()
+
 /**
- * Spreads this map into parameters under its own keys. The name it was filed under is only a placeholder and is
- * not bound.
+ * Spreads this map into parameters under its own keys, as a pair to put among a step's other parameters. The pair's
+ * key is made up, with a space no `@name` can hold, and is never bound.
  *
  * ```kotlin
  * val original = select("title", "tribute", "province").from("edicts").where("id = @id")
  *     .asStep().fetchObjectStrict<Map<String, Any?>>("id" to id)
  *
  * insertInto("edict_archive").values(listOf("title", "tribute", "province"))
- *     .asStep().executeUpdate("anything" to original.spread())
+ *     .asStep().executeUpdate(original.spread())
  * ```
  *
- * `@title`, `@tribute` and `@province` are bound; `@anything` is not. Of two parameters under one name the later wins,
+ * `@title`, `@tribute` and `@province` are bound. Of two parameters under one name the later wins,
  * as in `map + map`: one written after the spread overwrites its entry, one written before is overwritten. To drop an
  * entry, [map] before the spread: `map { it - "id" }`. A nullable map, from `fetchObject`, has to be made non-null
  * first: `map { it ?: emptyMap() }`.
  */
-fun TransactionValue<Map<String, Any?>>.spread(): SpreadParameters = SpreadParameters(this)
+fun TransactionValue<Map<String, Any?>>.spread(): Pair<String, SpreadParameters> =
+    "spread #${spreadCount.incrementAndGet()}" to SpreadParameters(this)
 
 /**
  * Names a step of a [TransactionPlan] and stands for its result, as its terminal produced it: a `Row` after

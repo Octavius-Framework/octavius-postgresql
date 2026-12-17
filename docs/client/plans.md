@@ -192,23 +192,22 @@ Details: Step 1 of the plan, parameter 'amount': map #2 over step 0.map(#1) thre
 
 ### A map as the parameters
 
-`spread()` turns a map into parameters of its own, one for each key:
+`spread()` turns a map into parameters of its own, one for each key, and goes among the other parameters as they do:
 
 ```kotlin
 val original = select("title", "tribute", "province").from("edicts").where("id = @id")
     .asStep().fetchObjectStrict<Map<String, Any?>>("id" to id)
 
 insertInto("edict_archive").values(listOf("title", "tribute", "province"))
-    .asStep().executeUpdate("row" to original.spread())   // @title, @tribute, @province
+    .asStep().executeUpdate(original.spread())   // @title, @tribute, @province
 ```
 
-The name `"row"` is there only because the pair needs one, and is not bound itself. Where an entry and another parameter
-share a name, the one written later wins, as in `map + map`.
+Where an entry and another parameter share a name, the one written later wins, as in `map + map`.
 
 To leave an entry out or add one, do it in a `map { }` first. Nothing can follow `spread()`:
 
 ```kotlin
-"row" to original.map { it - "tribute" + ("archived_by" to "Cicero") }.spread()
+original.map { it - "tribute" + ("archived_by" to "Cicero") }.spread()
 ```
 
 ## Checked Before It Runs

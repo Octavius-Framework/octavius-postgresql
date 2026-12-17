@@ -256,7 +256,26 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to source.spread())
+                .asStep().executeUpdate(source.spread())
+        }
+        db.executeTransactionPlan(plan)
+
+        assertEquals(
+            Probe(1, "Gallia", 300),
+            db.select("id", "name", "amount").from("tv_sink").fetchObjectStrict<Probe>()
+        )
+    }
+
+    @Test
+    fun `two spreads in one step each bring their own entries`() {
+        // Each spread files itself under a key of its own, so neither takes the other's place.
+        val plan = TransactionPlan()
+        val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
+        with(plan) {
+            insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
+                source.map { mapOf("name" to it["name"]) }.spread(),
+                source.map { mapOf("amount" to it["amount"]) }.spread()
+            )
         }
         db.executeTransactionPlan(plan)
 
@@ -274,7 +293,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
-                "ignored" to source.map { row -> row - "id" + ("amount" to 7) }.spread()
+                source.map { row -> row - "id" + ("amount" to 7) }.spread()
             )
         }
         db.executeTransactionPlan(plan)
@@ -292,10 +311,10 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val dearer = source.map { row -> row + ("amount" to 900) }
         with(plan) {
             fun sink() = insertInto("tv_sink").values(listOf("name", "amount")).asStep()
-            sink().executeUpdate("row" to source.spread(), "amount" to 7)
-            sink().executeUpdate("amount" to 7, "row" to source.spread())
-            sink().executeUpdate("row" to source.spread(), "other" to dearer.spread())
-            sink().executeUpdate("other" to dearer.spread(), "row" to source.spread())
+            sink().executeUpdate(source.spread(), "amount" to 7)
+            sink().executeUpdate("amount" to 7, source.spread())
+            sink().executeUpdate(source.spread(), dearer.spread())
+            sink().executeUpdate(dearer.spread(), source.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -311,7 +330,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val source = probeAll(plan).fetchObjects<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to source.map { rows -> rows[2] }.spread())
+                .asStep().executeUpdate(source.map { rows -> rows[2] }.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -331,7 +350,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("ignored" to source.spread())
+                .asStep().executeUpdate(source.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -376,7 +395,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         }
         with(plan) {
             insertInto("tv_shapes").values(listOf("rank", "doc"))
-                .asStep().executeUpdate("ignored" to source.spread())
+                .asStep().executeUpdate(source.spread())
         }
         db.executeTransactionPlan(plan)
 
@@ -555,7 +574,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         val plan = TransactionPlan()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("ignored" to stranger.spread())
+                .asStep().executeUpdate(stranger.spread())
         }
 
         val thrown = assertFailsWith<OctaviusException> { db.executeTransactionPlan(plan) }
@@ -686,17 +705,17 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `describe names a spread and says the name it was filed under is dropped`() {
+    fun `describe shows a spread as one, without the key it was filed under`() {
         val plan = TransactionPlan()
         val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate("anything" to source.map { it - "id" }.spread())
+                .asStep().executeUpdate(source.map { it - "id" }.spread())
         }
 
         val described = plan.describe()
 
-        assertTrue(described.contains("@anything <- spread of step 0.map(#1), this name dropped"), described)
+        assertTrue(described.contains("spread <- step 0.map(#1)") && !described.contains("@spread"), described)
     }
 
     @Test
