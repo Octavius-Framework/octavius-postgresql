@@ -24,7 +24,7 @@ Contents:
 ```kotlin
 dependencies {
     // Brings the driver in transitively
-    implementation("io.github.octavius-framework:driver-spring-integration:2.16.1")
+    implementation("io.github.octavius-framework:driver-spring-integration:2.17.0")
 }
 ```
 

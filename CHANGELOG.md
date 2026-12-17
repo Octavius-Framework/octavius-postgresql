@@ -1,186 +1,125 @@
-## Version 2.17.0 (v2.17.0)
+## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver
 
 #### Changed
 
 - **[BREAKING]** An exception thrown by the block of `forEachRow`, `forEachObject` or `forEachField` comes back as it
-  was, so an `IOException` from a write that broke off reaches a handler waiting for one. Anything but an
-  `OctaviusException`, a `CancellationException` or an `InterruptedException` came wrapped in
-  `MappingException(BLOCK_FAILED)`, which is gone; a `catch` written for the wrapper has to name the block's own type
-  instead. It is thrown once the rest of the result is drained, ahead of any error the server sent meanwhile, as a
-  cancellation already was.
+  was, once the rest of the result is drained, where it came wrapped in `MappingException(BLOCK_FAILED)`, which is
+  gone. A `catch` for the wrapper names the block's own type instead.
 
 - **[BREAKING]** A `Range<T>` or `MultiRange<T>` sent without a type goes out as the built-in range type over its
-  element class, whatever custom range types share the subtype. The type with the highest OID won before, so
-  `CREATE TYPE tenure_range AS RANGE (subtype = int4)` turned every `Range<Int>` on that database into a `tenure_range`,
-  and a restored dump could pick another of two custom types than the original database did. Sending such a custom type
-  now takes `withPgType("tenure_range")`.
+  element class, where the range type with the highest OID won, so one `CREATE TYPE ... AS RANGE (subtype = int4)`
+  turned every `Range<Int>` into it. A custom range type is sent with `withPgType`. Where a subtype has only custom
+  range types, a single one is still found and several are refused with `TypeException(TYPE_NOT_FOUND)`.
 
-- **[BREAKING]** Where a subtype has several custom range types and no built-in one, a range sent without a type is
-  refused with `TypeException(TYPE_NOT_FOUND)` naming them all, instead of going out as the one with the highest OID.
-  A single custom range type over such a subtype is still found without being named.
+- **[BREAKING]** `OctaviusSavepoint.name` replaces `getSavepointId()` and `getSavepointName()`, one of which always
+  threw, and answers `octavius_savepoint_1` and so on for a savepoint set without a name. On the JDBC connection
+  `getSavepointId()` throws `InvalidOperationException(FEATURE_NOT_SUPPORTED)`, and `INVALID_SAVEPOINT` is gone in
+  favour of `INVALID_ARGUMENT`.
 
-- **[BREAKING]** `OctaviusSavepoint` has a `name` in place of `getSavepointId()` and `getSavepointName()`, one of which
-  always threw. It answers for every savepoint, with `octavius_savepoint_1` and so on for one set without a name. A
-  `java.sql.Savepoint` from the JDBC connection answers `getSavepointName()` the same way, and its `getSavepointId()`
-  always raises `InvalidOperationException(FEATURE_NOT_SUPPORTED)`, since PostgreSQL does not number savepoints.
+- **[BREAKING]** `QueryContext.parameters` is a list of `QueryContext.Parameter`, with the `name`, the `$n` `position`
+  and the `value` of each, and `dbParameters` is gone. Hiding the values before logging takes
+  `copy(parameters = emptyList())`.
 
-- **[BREAKING]** `InvalidOperationExceptionReason.INVALID_SAVEPOINT` is gone. A `null` name or a savepoint of another
-  driver, given to the JDBC connection, is `INVALID_ARGUMENT`, like any other argument a call does not accept.
+- **[BREAKING]** An `ERROR` of SQLSTATE class `08` is no longer a `NetworkException`, so a handler that drops the
+  session on `NetworkException` no longer drops a working one. A `$n` given no value is
+  `StatementException(UNDEFINED_OBJECT)`, a binary value of too few bytes is `DataException(INVALID_FORMAT)`, and the
+  rest, such as a server `dblink` could not reach, are `DatabaseSystemException`. The `NetworkException` constructor
+  no longer takes a `serverErrorMessage`.
 
-- **[BREAKING]** `QueryContext.parameters` is a list of `QueryContext.Parameter`, each with its `name`, the `position`
-  of the `$n` it was bound as and its `value`, and `dbParameters`, which repeated the values, is gone. A positional
-  query's parameters have a `null` name where they were keyed `"1"`, `"2"`, and a value the statement does not use has a
-  `null` position. Hiding the values before logging takes `copy(parameters = emptyList())`, and taking one out leaves
-  the others under the `$n` they had, where the block numbered whatever was left from `$1`.
+- **[BREAKING]** `clear()`, `updatePosition()` and `data` of `PgByteWriter` are internal, since they let a codec wipe
+  the parameters written before its own. A length ahead of its bytes takes `reserveLengthInt()` and
+  `fillLengthInt()`, and a codec test reads what it wrote with `toByteArray()`.
 
-- **[BREAKING]** An `ERROR` of SQLSTATE class `08` is no longer a `NetworkException`: the session goes on after it.
-  A `$n` given no value is `StatementException(UNDEFINED_OBJECT)`, where `SELECT $1 + $2` run with one value said that
-  the connection to the database broke; `dbResult` throws it, as it does any bug in the calling code. A binary value of
-  too few bytes, from a codec or a binary `COPY`, is `DataException(INVALID_FORMAT)`, as one of too many was. The rest,
-  such as a server `dblink` or `postgres_fdw` could not reach, are `DatabaseSystemException`. A `catch` that gives up
-  the session on `NetworkException` no longer gives up a working one, and one that meant any of these has to name the
-  new type. The `NetworkException` constructor no longer takes a `serverErrorMessage`.
+- **[BREAKING]** `ConcurrencyExceptionReason.UNKNOWN` is gone, so every `ConcurrencyException` is worth a retry.
+  SQLSTATE `40000` and `40003`, which PostgreSQL sends only from a `RAISE` or an extension, are
+  `UncategorizedDatabaseException`.
 
-- **[BREAKING]** SQL holding a NUL character is refused before anything is sent, with `StatementException(SYNTAX_ERROR)`
-  and the `position` of the character. The server cut the statement there and answered `invalid message format`, which
-  arrived as a `NetworkException` and failed the transaction.
+- **[BREAKING]** `SQLExceptionWrapper` is internal. The JDBC connection still fails with a `SQLException` carrying the
+  driver's message and SQLSTATE, so `catch (e: SQLExceptionWrapper)` becomes `catch (e: SQLException)`, and
+  `e.findOctaviusCause()` replaces `e.wrappedException`.
 
-- **[BREAKING]** `clear()`, `updatePosition()` and `data` of `PgByteWriter` are internal. The writer a codec gets in
-  `toBinary` already holds the parameters before its own, and each of the three let it wipe or overwrite them. A length
-  that has to precede its bytes takes `reserveLengthInt()` and `fillLengthInt()`, and a test of a codec reads what it
-  wrote with `toByteArray()`.
-
-- **[BREAKING]** `ConcurrencyExceptionReason.UNKNOWN` is gone, so every `ConcurrencyException` is worth a retry and a
-  loop no longer has to look at the `reason`. What it stood for, `40000` and `40003`, is an
-  `UncategorizedDatabaseException`: the second means that nobody knows whether the statement went through. PostgreSQL
-  sends neither on its own; a `RAISE` with that `ERRCODE` or an extension can.
-
-- **[BREAKING]** `SQLExceptionWrapper` is internal, and a log names it `OctaviusSQLException`. The JDBC connection and
-  its `Statement` still fail in a `SQLException` with the driver's message and SQLSTATE, so a pool and Spring see no
-  difference. A `catch (e: SQLExceptionWrapper)` becomes `catch (e: SQLException)`, and `e.findOctaviusCause()` takes the
-  place of `e.wrappedException`.
-
-- **[BREAKING]** `TypeCodec.fromBinary` and `toBinary` are functions, `fromBinary(data, offset, length)` and
-  `toBinary(value, writer)`, in place of properties holding lambdas. A codec of your own changes
-  `override val fromBinary: (ByteArray, Int, Int) -> T = { data, offset, length -> … }` into
-  `override fun fromBinary(data: ByteArray, offset: Int, length: Int): T`, and `toBinary` the same way. A codec written
-  in Java implements two plain methods, where it returned a `Function3` and `Unit.INSTANCE`. Reading a value no longer
-  boxes its offset and length into `Integer`s on each column of each row.
-
-- A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
-  `dblink` could not reach is `could not establish connection`, without the host or the reason.
-
-- A `TypeException(TYPE_NOT_FOUND)` for a type name or an OID the type catalog lacks says in its details that a type
-  created after the catalog was read is read by `reloadTypes()`.
+- **[BREAKING]** `TypeCodec.fromBinary(data, offset, length)` and `toBinary(value, writer)` are functions in place of
+  properties holding lambdas, so a codec of your own overrides them with `override fun`, and one written in Java
+  implements two plain methods.
 
 #### Fixed
 
-- `QueryContext.dbSql` holds the statement after a failed `execute()`. It was `null`, which means the failure came
-  before anything was sent.
+- `QueryContext.dbSql` holds the statement after a failed `execute()`, where it was `null`.
 
-- A row read as a `Map` takes the first of several columns with one name, as a read by name and a data class do. It took
-  the last, so `SELECT s.*, p.*` gave one `id` in a class and another in a map.
+- A row read as a `Map` takes the first of several columns with one name, as a data class and a read by name do,
+  where it took the last.
 
-- `execute()` on the JDBC connection's `Statement` accepts a statement that returns rows and drops them, where it failed
-  with `UNEXPECTED_RESULT`. It returns `false` for it, where JDBC expects `true`, since there is no `ResultSet` to read.
-  A `SELECT setval(...)` in a `spring.sql.init` or `@Sql` script runs through, and so does HikariCP's
-  `connectionTestQuery = "SELECT 1"`. `executeUpdate()` still refuses such a statement.
+- `execute()` on the JDBC connection's `Statement` runs a statement that returns rows and drops them, returning
+  `false`, where it failed with `UNEXPECTED_RESULT`. A `SELECT setval(...)` in a `spring.sql.init` or `@Sql` script
+  runs through, and so does HikariCP's `connectionTestQuery = "SELECT 1"`.
 
-- A field of a record whose type the catalog lacks, as one created after the catalog was read, is refused with
-  `TypeException(TYPE_NOT_FOUND)`, as a column of that type is. It was `MISSING_CODEC`, which is for a type the
-  catalog has and no codec reads.
+- A record field whose type the catalog lacks is `TypeException(TYPE_NOT_FOUND)`, as a column of that type is, where
+  it was `MISSING_CODEC`.
+
+- SQL holding a NUL character is refused with `StatementException(SYNTAX_ERROR)` before anything is sent, where it
+  arrived as a `NetworkException` and failed the transaction.
 
 ### Client
 
 #### Added
 
-- `copy()` is declared on `RunnableQuery`, so a `rawQuery` has one too, carrying its converters, and code holding a
-  query of any kind can copy it.
+- `copy()` is declared on `RunnableQuery`, so a `rawQuery` has one too and keeps its converters.
 
 #### Changed
 
-- **[BREAKING]** A step's handle is itself a `TransactionValue`, so a later step binds it as it is, and `map { }` and
-  `spread()` go straight on it: `"edict_id" to edictId`, `edictId.map { … }`. `StepHandle.value()` and
-  `TransactionValue.FromStep`, which only wrapped the handle, are gone; drop `.value()` where it was called. The handle
-  still keys the results of `executeTransactionPlan`, and `toTransactionValue()` still wraps a value already there.
-- **[BREAKING]** `spread()` returns the pair to put among a step's parameters, under a key it makes up and never binds:
-  `executeUpdate(original.spread())` where it was `executeUpdate("row" to original.spread())`. The old form still
-  compiles, but binds nothing from the map, so the step is refused with `MISSING_NAMED_PARAMETER`. `describe()` shows a
-  spread as `spread <- step 0`, and two spreads in one step keep apart.
+- **[BREAKING]** A step's handle is itself a `TransactionValue`, so a later step binds it as it is and `map { }` and
+  `spread()` go straight on it. `StepHandle.value()` and `TransactionValue.FromStep` are gone; drop `.value()` where
+  it was called.
+
+- **[BREAKING]** `spread()` returns the pair to put among a step's parameters: `executeUpdate(original.spread())`,
+  where it was `executeUpdate("row" to original.spread())`. The old form still compiles and is refused with
+  `MISSING_NAMED_PARAMETER`.
+
 - **[BREAKING]** Every `dynamic_dto` payload on a database goes through one `Json`, set with
-  `db.dynamicTypes.useJson(json)` and `octaviusSnakeCaseJson` until then, for every client on the database and every
-  class, registered before or after; the last call wins. The `dynamicJson` parameter of `OctaviusClient.fromDataSource`
-  and `fromSessionProvider` is gone, and so is `DynamicTypes.json`: `useJson` at startup does what they did. Each class
-  kept the `Json` of the client that registered it first, so a second client registering it with another `Json` had
-  its own dropped without a word. A query's own `Json`, through `resultConverter` and `parameterConverter`, works as
-  before.
-- **[BREAKING]** `DynamicDto` is gone. Since `toDynamicDto` went in 2.12.0 nothing but a read made one, and
-  `PgComposite` does the same: `fetchField<PgComposite>()` reads a `dynamic_dto` as stored, whether or not its name is
-  registered, with `get<String>("type_name")` in place of `typeName` and `get<String>("data_payload")` in place of
-  `dataPayload`, and goes back as it is. The `dynamic_dto` type and the registered classes are untouched.
-- **[BREAKING]** `dynamicTypes.install()` is gone, and `dynamic_dto` is created as any other type is: `DYNAMIC_DTO_DDL`
-  in a migration, whose run reloads the type catalog itself, or run some other way and followed by a reload.
-  `db.rawQuery(DYNAMIC_DTO_DDL).execute()` and then `db.execute { reloadTypes() }` do what `install()` did.
+  `db.dynamicTypes.useJson(json)` and `octaviusSnakeCaseJson` until then, where each class kept the `Json` of the first
+  client that registered it. The `dynamicJson` parameter of `fromDataSource` and `fromSessionProvider` is gone, and so
+  is `DynamicTypes.json`.
+
+- **[BREAKING]** `DynamicDto` is gone. `fetchField<PgComposite>()` reads a `dynamic_dto` as stored, with `type_name`
+  and `data_payload` as its attributes, and it goes back as a parameter unchanged.
+
+- **[BREAKING]** `dynamicTypes.install()` is gone. `dynamic_dto` is created by `DYNAMIC_DTO_DDL` in a migration, which
+  reloads the type catalog itself, or by `db.rawQuery(DYNAMIC_DTO_DDL).execute()` followed by `reloadTypes()`.
 
 #### Fixed
 
-- A value that is not a registered dynamic type, sent where `dynamic_dto` is declared, is refused with
-  `MappingException(NO_CONVERTER_FOUND)`, as documented, naming its class and what `dynamic_dto` takes. It was
-  `CONVERSION_ERROR`, and told a `String` or an `Int` to be registered as a dynamic type.
+- A value that is not a registered dynamic type, sent as `dynamic_dto`, is refused with
+  `MappingException(NO_CONVERTER_FOUND)`, as documented, where it was `CONVERSION_ERROR`.
 
-- A `dynamic_dto` read as a registered class it does not hold is refused for its class before its payload is decoded,
-  so a payload that would not decode either no longer turns the refusal into a decoding error.
+- A plan step keeps the query and the parameters it was added with, where a builder or a map changed afterwards
+  changed the step already in the plan.
 
-- A `dynamic_dto` whose `data_payload` arrives as something other than its JSON text, under a codec of the
-  application's own for `jsonb`, is refused naming what it arrived as, where it said only that there was no readable
-  payload.
-
-- A plan step keeps the query and the parameters it was added with. A builder changed afterwards, say to make a second
-  step from it, or a parameter map changed before the plan ran, changed the step already in the plan, since the step
-  held the builder and the map themselves.
-
-- A `dynamic_dto` read as a `PgComposite` is written back inside a list, or as an attribute of another composite, after
-  a class is registered too. It failed with `MappingException(CONVERSION_ERROR)`, calling `PgComposite` an unregistered
-  dynamic type, where a parameter of its own went through.
+- A `dynamic_dto` read as a `PgComposite` is written back inside a list or another composite after a class is
+  registered too, where it failed with `MappingException(CONVERSION_ERROR)`.
 
 ### pg-model
 
 #### Changed
 
-- **[BREAKING]** `@DynamicallyMappable` is `@PgDynamicType`, and its `typeName` is `name`, in line with `@PgEnumType`,
-  `@PgCompositeType` and `@PgName`. The discriminator it states, and what the scanner registers the class under, are
-  unchanged, so no stored row is touched.
+- **[BREAKING]** `@DynamicallyMappable` is `@PgDynamicType` and its `typeName` is `name`, in line with the other
+  `@Pg…` annotations. Stored rows are untouched.
 
 ### Migrations
 
 #### Changed
 
-- **[BREAKING]** What the database or the connection reports during a run is thrown as the driver's own exception, where
-  it was the `cause` of a `MigrationException(MIGRATION_FAILED)`. The migration is on its `path`, as in
-  `PATH: migration 7 add tribute column (classpath:db/migration/V7__add_tribute_column.sql)`, with the statement and
-  its line after it for one that ran outside a transaction. So a migration that lost a deadlock or the wait for a table
-  is a `ConcurrencyException`, which the retry loop you have for queries already catches. A
-  `catch (e: MigrationException)` that meant every failed run becomes `catch (e: OctaviusException)`.
-
-- **[BREAKING]** `MigrationExceptionReason.LOCK_NOT_ACQUIRED` is gone. Running out of `lockTimeout` is
-  `ConcurrencyException(LOCK_NOT_AVAILABLE)`, with `migration lock of public.octavius_migration_history` on its `path`.
-
-- `MIGRATION_FAILED` is left for a migration written in Kotlin that throws something other than an `OctaviusException`,
-  and its `details` say what it threw.
+- **[BREAKING]** What the database or the connection reports during a run is thrown as the driver's own exception,
+  with the migration on its `path`, where it was the `cause` of `MigrationException(MIGRATION_FAILED)`. A migration
+  that lost a deadlock is a `ConcurrencyException` a retry loop for queries already catches, and running out of
+  `lockTimeout` is `ConcurrencyException(LOCK_NOT_AVAILABLE)` in place of the removed `LOCK_NOT_ACQUIRED`. A
+  `catch (e: MigrationException)` meant for every failed run becomes `catch (e: OctaviusException)`.
 
 #### Fixed
 
-- A Kotlin migration whose constructor or static initialiser throws is `MIGRATION_FAILED`. It came as
-  `INVALID_MIGRATION`, which says no migration has run, with the ones before it already applied.
-
-- `MigrationException(CONFIGURATION)` says the migrator cannot run the way it was set up. It said there was nowhere
-  usable to look for migrations, also for a session already in a transaction and for a `target` that is not a version.
-
-- `MigrationException(HISTORY_INCOMPLETE)` says how to go on from a migration left half-applied: undo it and delete its
-  row, or finish it and set the row's `state` to `SUCCESS`. It said to delete the row either way, and one finished by
-  hand then ran again and failed on what it had already made.
+- A Kotlin migration whose constructor or static initialiser throws is `MIGRATION_FAILED`, where it was
+  `INVALID_MIGRATION`, which says no migration has run.
 
 ## Version 2.16.1 (v2.16.1) (2026-12-13)
 
