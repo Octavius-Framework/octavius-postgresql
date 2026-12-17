@@ -5,6 +5,10 @@ import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.type.UNRESOLVED_OID
 
+/** Closes the details of a miss by name or by OID, which a type created after the catalog was read explains. */
+private const val RELOAD_HINT =
+    "If it was created after this database's type catalog was read, reloadTypes() reads it again."
+
 /** The database's types, by OID and by name, immutable and replaced whole on a reload. */
 class TypeDictionary private constructor(
     private val types: IntObjectMap<PgType>,
@@ -76,13 +80,21 @@ class TypeDictionary private constructor(
         searchPath: List<String>
     ): Int {
         val schemasForName = typesByName[typeName]
-            ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, typeName = typeName, details = "Type '$typeName' not found")
+            ?: throw TypeException(
+                TypeExceptionReason.TYPE_NOT_FOUND,
+                typeName = typeName,
+                details = "Type '$typeName' not found. $RELOAD_HINT"
+            )
 
         var resolvedOid: Int = UNRESOLVED_OID
         // 1. If schema is explicitly requested
         if (requestedSchema.isNotEmpty()) {
             resolvedOid = schemasForName[requestedSchema]
-                ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, typeName = typeName, details = "Type '$typeName' not found in schema '$requestedSchema'")
+                ?: throw TypeException(
+                    TypeExceptionReason.TYPE_NOT_FOUND,
+                    typeName = typeName,
+                    details = "Type '$typeName' not found in schema '$requestedSchema'. $RELOAD_HINT"
+                )
         } else {
             // 2. If schema is empty, look in search_path (first match wins)
             for (i in searchPath.indices) {
@@ -129,7 +141,11 @@ class TypeDictionary private constructor(
      * @throws TypeException `TYPE_NOT_FOUND` if there is none.
      */
     fun getPgType(oid: Int): PgType = types[oid]
-        ?: throw TypeException(TypeExceptionReason.TYPE_NOT_FOUND, oid = oid, details = "Type with OID $oid not found")
+        ?: throw TypeException(
+            TypeExceptionReason.TYPE_NOT_FOUND,
+            oid = oid,
+            details = "Type with OID $oid not found. $RELOAD_HINT"
+        )
 
     /**
      * The type whose OID is [oid], or for a domain the type under it, through every domain stacked on another. The

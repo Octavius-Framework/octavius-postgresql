@@ -20,13 +20,21 @@ internal object ContainerCodec {
 
     /** Reads one nested value, a container or a scalar. */
     private fun parseField(data: ByteArray, offset: Int, length: Int, oid: Int, scope: CodecScope): Any {
-        val codec = scope.codecs.getCodecByOid<Any>(oid)
-            ?: throw TypeException(
-                TypeExceptionReason.MISSING_CODEC,
-                oid = oid,
-                details = "Parsing field of oid $oid"
-            )
+        val codec = scope.codecs.getCodecByOid<Any>(oid) ?: refuseField(oid, scope)
         return codec.decodeSafely(data, offset, length)
+    }
+
+    /**
+     * Refuses a field whose OID has no codec as a column is refused: `TYPE_NOT_FOUND` where the catalog lacks the
+     * type, and `MISSING_CODEC` where it has the type but no codec for it.
+     */
+    private fun refuseField(oid: Int, scope: CodecScope): Nothing {
+        scope.types.getPgType(oid) // throws where the catalog lacks the type
+        throw TypeException(
+            TypeExceptionReason.MISSING_CODEC,
+            oid = oid,
+            details = "Parsing field of oid $oid"
+        )
     }
 
     /** Reads the container of type [oid] at [offset]. */

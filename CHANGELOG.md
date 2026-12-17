@@ -72,6 +72,9 @@
 - A `DatabaseSystemException` prints the server's `detail` in the log. It printed the message alone, which for a server
   `dblink` could not reach is `could not establish connection`, without the host or the reason.
 
+- A `TypeException(TYPE_NOT_FOUND)` for a type name or an OID the type catalog lacks says in its details that a type
+  created after the catalog was read is read by `reloadTypes()`.
+
 #### Fixed
 
 - `QueryContext.dbSql` holds the statement after a failed `execute()`. It was `null`, which means the failure came
@@ -84,6 +87,10 @@
   with `UNEXPECTED_RESULT`. It returns `false` for it, where JDBC expects `true`, since there is no `ResultSet` to read.
   A `SELECT setval(...)` in a `spring.sql.init` or `@Sql` script runs through, and so does HikariCP's
   `connectionTestQuery = "SELECT 1"`. `executeUpdate()` still refuses such a statement.
+
+- A field of a record whose type the catalog lacks, as one created after the catalog was read, is refused with
+  `TypeException(TYPE_NOT_FOUND)`, as a column of that type is. It was `MISSING_CODEC`, which is for a type the
+  catalog has and no codec reads.
 
 ### Client
 
