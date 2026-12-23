@@ -36,7 +36,7 @@ internal class QueryExecutor(
 
     //-----------------------------------------------------LOGGING------------------------------------------------------
     /** The backend process id every log line carries. */
-    private val pid: String get() = "[PID: ${stream.processId}]"
+    val pid: String get() = "[PID: ${stream.processId}]"
 
     /** Logs a statement at `trace` and returns the clock reading [traceDone] measures from; `0` with tracing off. */
     private fun traceStart(sql: String, params: Array<out Any?>): Long {
