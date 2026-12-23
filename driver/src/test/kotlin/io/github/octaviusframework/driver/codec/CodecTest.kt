@@ -14,7 +14,6 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.math.BigDecimal
 import java.time.Duration
-import java.util.*
 import kotlin.uuid.Uuid
 
 class CodecTest : AbstractIntegrationTest() {
@@ -58,21 +57,6 @@ class CodecTest : AbstractIntegrationTest() {
         val resCircle = session.createNativeQuery("SELECT $1 as res").fetchField<PgCircle>(circle)
         assertEquals(circle, resCircle)
 
-        session.close()
-    }
-
-    @Test
-    fun `a BitSet round-trips as varbit`() {
-        val session = openSession()
-        
-        val bitSet = BitSet()
-        bitSet.set(0)
-        bitSet.set(2)
-        // bitSet in Kotlin/Java ignores exact length unless specified, but our codec handles it.
-        // We can test varbit mapping
-        val resVarbit = session.createNativeQuery("SELECT $1::varbit as res").fetchField<BitSet>(bitSet)
-        assertEquals(bitSet, resVarbit)
-        
         session.close()
     }
 

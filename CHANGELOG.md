@@ -1,6 +1,13 @@
-## Version 2.17.1 (v2.17.1)
+## Version 2.18.0 (v2.18.0)
 
 ### Driver
+
+#### Changed
+
+- **[BREAKING]** `bit` and `varbit` read and write as `PgBits`, a bit string that knows its length, where they were a
+  `java.util.BitSet`, which does not. A `BitSet` dropped the zeros at the end, so `1000` went into a `varbit` as `1`, and
+  a `bit(8)` column took a value only where its last bit was set. Code that has a `BitSet` states the length:
+  `PgBits(8) { bitSet[it] }`.
 
 #### Fixed
 
