@@ -60,6 +60,10 @@
 - A session closed after an `unlistenAll()` that a rollback undid no longer hands its subscriptions to the pool's next
   borrower.
 
+- A `cancelQuery()` that hits the `BEGIN` of the next transaction cancels its first statement too. The statement ran all
+  the same, outside any transaction, so what it wrote stayed although the block had failed with an
+  `ExecutionAbortedException`.
+
 - `autoCommit = true` leaves auto-commit off where the server refuses the commit it sends, such as over a deferred
   constraint. On a pooled connection the session said `false` while each statement was already committed on its own, and
   a `rollback()` was refused with `AUTO_COMMIT_VIOLATION`.

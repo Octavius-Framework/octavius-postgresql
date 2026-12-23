@@ -30,6 +30,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.cert.X509Certificate
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
@@ -160,6 +161,9 @@ internal class PgStream(
      * catches is the exchange's own thread: a `forEach` block or a converter running a statement of its own.
      */
     var exchangeInProgress: Boolean = false
+
+    /** How many cancel requests are on their way. One names no statement and hits whatever the server runs by then. */
+    val cancelsInFlight = AtomicInteger()
 
     /**
      * Refuses a second exchange or transfer while one runs, which [lock] cannot: it is reentrant, and the thread

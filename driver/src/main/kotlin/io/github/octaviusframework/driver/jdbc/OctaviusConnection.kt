@@ -155,7 +155,16 @@ internal class OctaviusConnection(
      */
     fun cancelQuery() {
         checkClosed()
+        stream.cancelsInFlight.incrementAndGet()
+        try {
+            sendCancelRequest()
+        } finally {
+            stream.cancelsInFlight.decrementAndGet()
+        }
+    }
 
+    /** Sends the request and waits until the server closes its connection, by when it has passed the cancel on. */
+    private fun sendCancelRequest() {
         // To the address this connection reached, not by name: the key means something only to this server.
         val cancelStream = try {
             PgStream(stream.host, stream.port, stream.address, connectTimeoutSecs = stream.cancelSignalTimeoutSecs)

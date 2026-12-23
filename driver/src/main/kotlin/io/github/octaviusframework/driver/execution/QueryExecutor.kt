@@ -110,14 +110,26 @@ internal class QueryExecutor(
      * follow in a message of their own: one the server cannot parse then fails the transaction rather than leave
      * the statement to run outside one.
      *
-     * @return How many messages went out - none, one, or two with terms - each answered by a `ReadyForQuery`.
+     * While a cancel request is on its way, the `BEGIN` goes alone and is answered here: a cancelled one is thrown
+     * before the statement is sent, which would run outside a transaction.
+     *
+     * @return How many messages are left to answer - none, one, or two with terms - each by a `ReadyForQuery`.
      */
     private fun sendWaitingBegin(): Int {
         if (!beginsTransactions || stream.transactionStatus != 'I') return 0
+        val terms = deferredTerms
         stream.writeMessage(SimpleQueryMessage("BEGIN"))
-        val terms = deferredTerms ?: return 1
-        stream.writeMessage(SimpleQueryMessage(terms))
-        return 2
+        if (terms != null) stream.writeMessage(SimpleQueryMessage(terms))
+        val messages = if (terms == null) 1 else 2
+        if (stream.cancelsInFlight.get() == 0) return messages
+        completeBegin(messages)
+        return 0
+    }
+
+    /** Sends the [messages] [sendWaitingBegin] wrote and reads their answers, throwing the error among them, if any. */
+    private fun completeBegin(messages: Int) {
+        stream.flush()
+        receiveBegin(messages)?.let { throw ExceptionTranslator.translate(it) }
     }
 
     /**
@@ -149,9 +161,7 @@ internal class QueryExecutor(
     /** Sends the waiting `BEGIN` now and reads its answer, for a `COPY`, which starts outside an exchange. */
     fun beginWaitingTransactionNow() = exchange {
         val messages = sendWaitingBegin()
-        if (messages == 0) return@exchange
-        stream.flush()
-        receiveBegin(messages)?.let { throw ExceptionTranslator.translate(it) }
+        if (messages > 0) completeBegin(messages)
     }
 
     //---------------------------------------------------SIMPLE QUERY---------------------------------------------------
