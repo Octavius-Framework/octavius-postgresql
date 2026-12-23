@@ -70,8 +70,8 @@ class CodecTest : AbstractIntegrationTest() {
         assertEquals(inetVal, resInet)
 
         // Inet IPv6
-        val inet6Val = "2001:db8:0:0:0:0:0:1"
-        val resInet6 = session.createNativeQuery("SELECT $1 as res").fetchField<String>("2001:db8::1".withPgType("inet"))
+        val inet6Val = "2001:db8::1"
+        val resInet6 = session.createNativeQuery("SELECT $1 as res").fetchField<String>("2001:db8:0:0:0:0:0:1".withPgType("inet"))
         assertEquals(inet6Val, resInet6)
 
         // Cidr
@@ -90,6 +90,54 @@ class CodecTest : AbstractIntegrationTest() {
         assertEquals(mac8Val, resMac8)
 
         session.close()
+    }
+
+    @Test
+    fun `an IPv4-mapped address stays IPv6 both ways`() {
+        openSession().use { session ->
+            for (address in listOf("::ffff:10.0.0.1", "::ffff:10.0.0.1/100", "::ffff:a00:1/128")) {
+                val stored = session.createNativeQuery("SELECT '$address'::inet::text").fetchField<String>()
+                val read = session.createNativeQuery("SELECT '$address'::inet").fetchField<String>()
+
+                assertEquals(stored, session.createNativeQuery("SELECT $1::text").fetchField<String>(read.withPgType("inet")))
+                assertEquals(stored, session.createNativeQuery("SELECT $1::text").fetchField<String>(address.withPgType("inet")))
+            }
+
+            val network = session.createNativeQuery("SELECT '::ffff:10.0.0.0/104'::cidr").fetchField<String>()
+            assertEquals("::ffff:10.0.0.0/104", network)
+        }
+    }
+
+    @Test
+    fun `an IPv6 address reads as PostgreSQL writes it`() {
+        val addresses = listOf(
+            "::", "::1", "1::", "::2:0", "::10.0.0.1", "::ffff:0.0.0.0", "::fffe:a00:1", "2001:db8::1", "2001:DB8::00A1",
+            "2001:db8:0:1:1:1:1:1", "2001:db8:0:0:1:0:0:1", "2001:0:0:1:0:0:0:1", "0:1:2:3:4:5:6:7", "1:2:3:4:5:6:0:0",
+            "1:2:3:4:5:6:7:8", "2001:db8::/32", "::/0", "::1/128"
+        )
+        openSession().use { session ->
+            for (type in listOf("inet", "cidr")) for (address in addresses) {
+                val row = session.createNativeQuery("SELECT a, format('%s', a) AS written FROM (SELECT '$address'::$type) t(a)")
+                    .fetchRowStrict()
+                assertEquals(row.get<String>("written"), row.get<String>("a"), "$type '$address'")
+            }
+        }
+    }
+
+    @Test
+    fun `an inet or cidr that is not a whole address is refused before it is sent`() {
+        openSession().use { session ->
+            val malformed = listOf(
+                "", "localhost", "10", "10.1", "10.1/16", "10.0.0.256", "10.0.0.1/", "10.0.0.1/33", "10.0.0.1/-1",
+                "10.0.0.1/24/8", "::1/129", "::1/300", "[::1]", "fe80::1%1", "::zz", "1:2:3"
+            )
+            for (type in listOf("inet", "cidr")) for (address in malformed) {
+                val ex = assertThrows<CodecException>("$type '$address'") {
+                    session.createNativeQuery("SELECT $1").fetchField<String>(address.withPgType(type))
+                }
+                assertEquals(CodecAction.ENCODING, ex.action, address)
+            }
+        }
     }
 
     @Test

@@ -9,6 +9,9 @@
   a `bit(8)` column took a value only where its last bit was set. Code that has a `BitSet` states the length:
   `PgBits(8) { bitSet[it] }`.
 
+- **[BREAKING]** An IPv6 address in an `inet` or `cidr` reads as PostgreSQL writes it, `2001:db8::1`, where it was
+  `2001:db8:0:0:0:0:0:1`. Code that compares it with an address in the long form has to change.
+
 #### Fixed
 
 - A `JsonArray` in a collection goes out as one element of the `jsonb[]`, where it was taken for a dimension of the
@@ -16,6 +19,13 @@
   inserted a row for each of their elements; `listOf(JsonArray(emptyList()))` went out as `{}`; and a list mixing
   arrays with other documents was refused as not rectangular. An empty `List<JsonArray>` property is typed by
   `toDataMap()` as well.
+
+- An IPv4-mapped IPv6 address, such as `::ffff:10.0.0.1`, stays IPv6 in an `inet` or `cidr`, both ways. It was read and
+  sent as the IPv4 address, and with a prefix length over 32 the server refused it.
+
+- A `String` sent as `inet` or `cidr` has to be a whole address, with a prefix length or without, and anything else is
+  refused with `CodecException(ENCODING)`. An empty string went out as `127.0.0.1`, `10.1` as `10.0.0.1`, and a host name
+  was looked up in DNS. For PostgreSQL's shortened forms, cast in the SQL: `$1::cidr`.
 
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
