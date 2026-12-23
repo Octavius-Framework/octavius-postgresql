@@ -43,6 +43,9 @@
   `NetworkException(CONNECTION_ERROR)`; one dropped during the handshake, and an `sslrootcert` that cannot be read, are
   `InitializationException(SSL_ERROR)`.
 
+- A session closed after an `unlistenAll()` that a rollback undid no longer hands its subscriptions to the pool's next
+  borrower.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver

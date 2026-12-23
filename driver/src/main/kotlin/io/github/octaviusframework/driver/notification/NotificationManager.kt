@@ -154,7 +154,6 @@ class NotificationManager internal constructor(private val session: OctaviusSess
     /** Stops listening on every channel. */
     fun unlistenAll() {
         session.createNativeQuery("UNLISTEN *").execute()
-        hasSubscribed = false
         logger.debug { "$pid Stopped listening on all channels" }
     }
 
