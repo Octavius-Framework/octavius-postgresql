@@ -13,6 +13,7 @@ import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -155,6 +156,26 @@ class JsonElementTest : AbstractIntegrationTest() {
             assertEquals("Mogontiacum", outputList[1]["castra"]?.let { (it as JsonPrimitive).content })
         } finally {
             conn.close()
+        }
+    }
+
+    @Test
+    fun `a JsonArray in a list is one element of the jsonb array, not a dimension of it`() {
+        openSession().use { session ->
+            val cohorts = JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(2)))
+            val none = JsonArray(emptyList())
+            val legion = buildJsonObject { put("legio", JsonPrimitive("X Equestris")) }
+
+            for (documents in listOf(listOf(cohorts, cohorts), listOf(none), listOf(none, cohorts), listOf(legion, cohorts))) {
+                assertEquals(documents, session.createNativeQuery("SELECT $1").fetchField<List<JsonElement>>(documents))
+                assertEquals(
+                    documents,
+                    session.createNativeQuery("SELECT d FROM UNNEST($1) d").fetchFields<JsonElement>(documents)
+                )
+            }
+
+            val grid = listOf(listOf(cohorts, none), listOf(none, legion))
+            assertEquals(grid, session.createNativeQuery("SELECT $1").fetchField<List<List<JsonElement>>>(grid))
         }
     }
 

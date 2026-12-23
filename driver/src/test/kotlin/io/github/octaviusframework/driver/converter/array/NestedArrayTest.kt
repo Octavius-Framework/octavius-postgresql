@@ -10,6 +10,7 @@ import io.github.octaviusframework.driver.type.range.rangeOf
 import io.github.octaviusframework.driver.type.withPgType
 import io.github.octaviusframework.driver.util.reflection.toDataMap
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
+import kotlinx.serialization.json.JsonArray
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -201,6 +202,7 @@ class NestedArrayTest : AbstractIntegrationTest() {
         val epithets: List<String?>,
         val cohorts: List<IntArray>,
         val seals: List<ByteArray>,
+        val edicts: List<JsonArray>,
         val campaigns: List<List<Allegiance>>
     )
 
@@ -212,6 +214,7 @@ class NestedArrayTest : AbstractIntegrationTest() {
             epithets = listOf(null, null),
             cohorts = emptyList(),
             seals = emptyList(),
+            edicts = emptyList(),
             campaigns = listOf(emptyList())
         ).toDataMap()
 
@@ -220,6 +223,7 @@ class NestedArrayTest : AbstractIntegrationTest() {
         assertEquals("text[]", declaredType(map.getValue("epithets")!!))
         assertEquals("integer[]", declaredType(map.getValue("cohorts")!!))
         assertEquals("bytea[]", declaredType(map.getValue("seals")!!))
+        assertEquals("jsonb[]", declaredType(map.getValue("edicts")!!))
         assertEquals("allegiance[]", declaredType(map.getValue("campaigns")!!))
 
         val none: List<Allegiance> = roundTrip(map.getValue("campaigns")!!)

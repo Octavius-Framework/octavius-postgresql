@@ -1,3 +1,15 @@
+## Version 2.17.1 (v2.17.1)
+
+### Driver
+
+#### Fixed
+
+- A `JsonArray` in a collection goes out as one element of the `jsonb[]`, where it was taken for a dimension of the
+  array. A list of JSON arrays of one length became a two-dimensional `jsonb[]` of what they held, so `UNNEST` over it
+  inserted a row for each of their elements; `listOf(JsonArray(emptyList()))` went out as `{}`; and a list mixing
+  arrays with other documents was refused as not rectangular. An empty `List<JsonArray>` property is typed by
+  `toDataMap()` as well.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver
