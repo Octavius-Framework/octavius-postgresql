@@ -4,12 +4,16 @@ import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.message.frontend.SSLRequestMessage
 import io.github.octaviusframework.driver.properties.OctaviusProperties
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.FileInputStream
+import java.io.IOException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.KeyFactory
@@ -64,6 +68,7 @@ internal object SslNegotiator {
      *
      * @throws InitializationException `SSL_ERROR` if the server refuses under a mode that requires TLS, answers
      *   with neither yes nor no, or fails the handshake.
+     * @throws NetworkException `CONNECTION_ERROR` if the connection is lost before the server answers the `SSLRequest`.
      */
     fun negotiate(stream: PgStream, host: String, port: Int, config: SslConfiguration) {
         if (config.mode == SslMode.DISABLE) return
@@ -75,7 +80,20 @@ internal object SslNegotiator {
         stream.writeMessage(SSLRequestMessage())
         stream.flush()
 
-        when (val response = stream.inputStream.readByte().toInt().toChar()) {
+        val answer = try {
+            stream.inputStream.readByte()
+        } catch (e: SocketTimeoutException) {
+            // The factory's to report, as the login running out.
+            throw e
+        } catch (e: IOException) {
+            throw NetworkException(
+                NetworkExceptionReason.CONNECTION_ERROR,
+                details = "The connection was lost before the server answered the SSLRequest",
+                cause = e
+            )
+        }
+
+        when (val response = answer.toInt().toChar()) {
             'S' -> stream.upgradeToSSL(host, port, config)
             'N' -> {
                 if (config.mode != SslMode.PREFER) {
@@ -123,8 +141,11 @@ internal object SslNegotiator {
         val negotiation = if (direct) ", sslnegotiation=direct" else ""
         try {
             sslSocket.startHandshake()
-        } catch (e: SSLException) {
-            // A refused certificate among them. A timeout is not an SSLException and reaches the factory as one.
+        } catch (e: SocketTimeoutException) {
+            // The factory's to report, as the login running out.
+            throw e
+        } catch (e: IOException) {
+            // A refused certificate among them, and a connection closed or reset by the server.
             val hint = if (direct) {
                 ". A server or pooler that expects an SSLRequest first drops a direct handshake; " +
                     "sslnegotiation=postgres sends one."
@@ -169,7 +190,15 @@ internal object SslNegotiator {
         
         if (config.rootCertPath != null) {
             val cf = CertificateFactory.getInstance("X.509")
-            val certs = FileInputStream(config.rootCertPath).use { cf.generateCertificates(it) }
+            val certs = try {
+                FileInputStream(config.rootCertPath).use { cf.generateCertificates(it) }
+            } catch (e: Exception) {
+                throw InitializationException(
+                    InitializationExceptionReason.SSL_ERROR,
+                    "Failed to load the root certificate '${config.rootCertPath}'.",
+                    e
+                )
+            }
             val keyStore = KeyStore.getInstance(KeyStore.getDefaultType())
             keyStore.load(null, null)
             for ((index, cert) in certs.withIndex()) {

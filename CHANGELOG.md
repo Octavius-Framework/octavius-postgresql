@@ -37,6 +37,12 @@
   also where the connection is lost while the rest is drained, with the `NetworkException` suppressed on it. The
   `NetworkException` came instead, and what had failed first was nowhere to be found.
 
+- A login that fails while TLS is being negotiated raises an exception of the driver's, where a bare `EOFException`,
+  `SocketException` or `FileNotFoundException` got past every `catch` for an `OctaviusException`, and on a JDBC
+  connection for a `SQLException`. A connection dropped before the server answers the `SSLRequest` is
+  `NetworkException(CONNECTION_ERROR)`; one dropped during the handshake, and an `sslrootcert` that cannot be read, are
+  `InitializationException(SSL_ERROR)`.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver

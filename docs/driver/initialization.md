@@ -253,16 +253,17 @@ accepts.
 
 ### What moves the search on
 
-| At a server                                                                                                 | The search                     |
-|:------------------------------------------------------------------------------------------------------------|:-------------------------------|
-| Nothing answers at the address, or the login does not finish within `loginTimeout`                          | Goes on to the next address    |
-| It takes no connections now: starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
-| It is not the kind `target_session_attrs` asks for                                                          | Goes on to the next server     |
-| It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                         | Goes on to the next server     |
-| Anything else: a rejected password, a TLS failure, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
+| At a server                                                                                                                                        | The search                     |
+|:---------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------|
+| Nothing answers at the address, or the login does not finish within `loginTimeout`                                                                 | Goes on to the next address    |
+| It takes no connections now: starting up, shutting down, in recovery (`57P03`)                                                                     | Goes on to the next server     |
+| It is not the kind `target_session_attrs` asks for                                                                                                 | Goes on to the next server     |
+| It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                                                                | Goes on to the next server     |
+| Anything else: a rejected password, a TLS failure, a connection dropped during the login, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
 
-What the last row covers would fail the same way on every server. `loginTimeout` is spent per address, so three servers
-that do not answer can take three times as long.
+What the last row covers would fail the same way on every server, all but the dropped connection, which ends the search
+as it does in libpq. `loginTimeout` is spent per address, so three servers that do not answer can take three times as
+long.
 
 Where nothing in the list could be used, the `InitializationException(CONNECTION_ERROR)` lists every server and address
 tried and why each was passed over, and carries their exceptions as suppressed. A single server at a single address

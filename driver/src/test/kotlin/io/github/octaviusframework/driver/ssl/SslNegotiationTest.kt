@@ -4,6 +4,8 @@ import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.initialization.OctaviusConnectionFactory
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -19,8 +21,10 @@ import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 import kotlin.io.path.exists
 import kotlin.io.path.inputStream
+import kotlin.io.path.writeText
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -95,6 +99,71 @@ class SslNegotiationTest {
         // The server hung up mid-handshake, as a pooler that expects an SSLRequest does.
         assertEquals(InitializationExceptionReason.SSL_ERROR, exception.reason)
         assertTrue(exception.details!!.contains("sslnegotiation=postgres"), exception.details)
+    }
+
+    /**
+     * The failure of a login at a server that reads the first message, sends [answer] and hangs up, with a reset where
+     * [reset] says so. The leading bytes it reads are an `SSLRequest`, or the start of a ClientHello under direct TLS.
+     */
+    private fun loginFailure(parameters: String, answer: String, reset: Boolean): Exception {
+        val serverSocket = ServerSocket(0)
+        val worker = thread(isDaemon = true) {
+            try {
+                serverSocket.accept().use { socket ->
+                    val input = DataInputStream(socket.getInputStream())
+                    input.skipNBytes(8)
+                    socket.getOutputStream().apply { write(answer.toByteArray()); flush() }
+                    if (reset) {
+                        // A reset discards what the client has not read yet, and it says more only once it has the answer
+                        if (answer.isNotEmpty()) input.readByte()
+                        socket.setSoLinger(true, 0)
+                    }
+                }
+            } catch (_: IOException) {
+                // The client dropped the socket
+            }
+        }
+        return try {
+            assertThrows<Exception> {
+                OctaviusConnectionFactory.createConnection("jdbc:octavius://localhost:${serverSocket.localPort}/curia?$parameters")
+            }
+        } finally {
+            serverSocket.close()
+            worker.join(5_000)
+        }
+    }
+
+    @Test
+    fun `a connection dropped in place of an answer to the SSLRequest is a NetworkException`() {
+        for (mode in listOf("prefer", "require")) for (reset in listOf(false, true)) {
+            val exception = assertIs<NetworkException>(loginFailure("sslmode=$mode", answer = "", reset), "$mode, reset=$reset")
+            assertEquals(NetworkExceptionReason.CONNECTION_ERROR, exception.reason)
+        }
+    }
+
+    @Test
+    fun `a connection dropped during the handshake is SSL_ERROR, by a close and by a reset alike`() {
+        val direct = "sslmode=require&sslnegotiation=direct"
+        for ((parameters, answer) in listOf("sslmode=prefer" to "S", "sslmode=require" to "S", direct to "")) {
+            for (reset in listOf(false, true)) {
+                val exception = assertIs<InitializationException>(loginFailure(parameters, answer, reset), "$parameters, reset=$reset")
+                assertEquals(InitializationExceptionReason.SSL_ERROR, exception.reason)
+            }
+        }
+    }
+
+    @Test
+    fun `a root certificate that cannot be read is SSL_ERROR, naming the file`(@TempDir dir: Path) {
+        val missing = dir.resolve("missing.pem")
+        val notACertificate = dir.resolve("edict.pem").apply { writeText("SENATUS POPULUSQUE ROMANUS") }
+        for (path in listOf(missing, notACertificate)) {
+            val file = path.toString().replace('\\', '/')
+            val exception = assertIs<InitializationException>(
+                loginFailure("sslmode=verify-ca&sslrootcert=$file", answer = "S", reset = false)
+            )
+            assertEquals(InitializationExceptionReason.SSL_ERROR, exception.reason)
+            assertTrue(exception.details!!.contains(file), exception.details)
+        }
     }
 
     @Test
