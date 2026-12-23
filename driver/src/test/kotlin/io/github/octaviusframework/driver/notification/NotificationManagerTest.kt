@@ -57,7 +57,7 @@ class NotificationManagerTest : AbstractIntegrationTest() {
         val e = assertFailsWith<InvalidOperationException> {
             session.notifications.runListenerLoop(100)
         }
-        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, e.reason)
+        assertEquals(InvalidOperationExceptionReason.TRANSACTION_OPEN, e.reason)
 
         session.rollback()
         assertEquals(1, session.createNativeQuery("SELECT 1").fetchField<Int>())

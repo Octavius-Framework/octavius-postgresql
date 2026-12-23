@@ -57,7 +57,7 @@ interface OctaviusSessionOperations {
 
     /**
      * The session's isolation level. A level given to [TransactionBlocks.required] belongs to that transaction
-     * and does not show here.
+     * and does not show here. Setting it is refused with `TRANSACTION_OPEN` once a statement has begun a transaction.
      */
     var transactionIsolationLevel: TransactionIsolationLevel
 

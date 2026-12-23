@@ -9,6 +9,16 @@
   a `bit(8)` column took a value only where its last bit was set. Code that has a `BitSet` states the length:
   `PgBits(8) { bitSet[it] }`.
 
+- **[BREAKING]** `readOnly` and `transactionIsolationLevel` are refused with
+  `InvalidOperationException(TRANSACTION_OPEN)` once a statement has begun a transaction. The change was sent, and a
+  rollback undid it on the server alone: a session that said `readOnly = true` could write, and the pool's next borrower
+  could be given a connection that was read-only or `SERIALIZABLE`. Set them before the first statement, or pass them to
+  `transaction.required` for that transaction alone.
+
+- **[BREAKING]** `runListenerLoop` started while a transaction is open is refused with
+  `InvalidOperationException(TRANSACTION_OPEN)`, where the reason was `CONNECTION_BUSY`, which now stands only for a
+  `COPY` or a result still being read.
+
 - **[BREAKING]** An IPv6 address in an `inet` or `cidr` reads as PostgreSQL writes it, `2001:db8::1`, where it was
   `2001:db8:0:0:0:0:0:1`. Code that compares it with an address in the long form has to change.
 
@@ -49,6 +59,10 @@
 
 - A session closed after an `unlistenAll()` that a rollback undid no longer hands its subscriptions to the pool's next
   borrower.
+
+- `autoCommit = true` leaves auto-commit off where the server refuses the commit it sends, such as over a deferred
+  constraint. On a pooled connection the session said `false` while each statement was already committed on its own, and
+  a `rollback()` was refused with `AUTO_COMMIT_VIOLATION`.
 
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 

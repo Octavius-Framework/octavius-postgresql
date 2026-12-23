@@ -38,7 +38,7 @@ class NotificationManager internal constructor(private val session: OctaviusSess
      * @param dispatcher `null` for virtual threads.
      * @param keepalive How often the loop checks that the server still answers, `null` for never.
      * @throws NetworkException `CONNECTION_TIMEOUT` where the server leaves a check unanswered for [keepalive].
-     * @throws InvalidOperationException `CONNECTION_BUSY` where a transaction is open, which would hold back every
+     * @throws InvalidOperationException `TRANSACTION_OPEN` where a transaction is open, which would hold back every
      * notification; `INVALID_ARGUMENT` where [keepalive] is not positive.
      */
     suspend fun runListenerLoop(
@@ -123,7 +123,7 @@ class NotificationManager internal constructor(private val session: OctaviusSess
     private fun refuseOpenTransaction() {
         if (connection.transactionControl.serverState == TransactionState.IDLE) return
         throw InvalidOperationException(
-            InvalidOperationExceptionReason.CONNECTION_BUSY,
+            InvalidOperationExceptionReason.TRANSACTION_OPEN,
             details = "A transaction is open on this connection, and PostgreSQL delivers no notification to it until " +
                 "the transaction ends - which nothing could do while the loop holds the connection. Commit or roll " +
                 "back before starting the loop."

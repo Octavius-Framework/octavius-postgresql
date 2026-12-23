@@ -26,11 +26,13 @@ enum class InvalidOperationExceptionReason {
     UNEXPECTED_RESULT,
     /** A row count the terminal forbids: none for a `fetch*Strict`, several for a single-row fetch. */
     INCORRECT_RESULT_SIZE,
+    /** The connection is busy with a `COPY` or a result still being read. `details` says which. */
+    CONNECTION_BUSY,
     /**
-     * The connection is busy with a `COPY` or a result still being read, or, for a listener loop, an open
-     * transaction. `details` says which.
+     * A listener loop started, or the session's isolation level or read-only mode set, while a transaction is open.
+     * Commit or roll back first.
      */
-    CONNECTION_BUSY
+    TRANSACTION_OPEN
 }
 
 /**
@@ -58,5 +60,6 @@ private fun generateDeveloperMessage(reason: InvalidOperationExceptionReason): S
         InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED -> "This feature is not supported by the Octavius Driver."
         InvalidOperationExceptionReason.UNEXPECTED_RESULT -> "The statement produced a result this call does not take: rows where none were expected, a COPY outside session.copy, or not the copy asked for. See the details for which."
         InvalidOperationExceptionReason.INCORRECT_RESULT_SIZE -> "The query returned a number of rows the chosen fetch method forbids. See the details for what was expected and what arrived."
-        InvalidOperationExceptionReason.CONNECTION_BUSY -> "This connection is already carrying something that has to finish first - an exchange, or for a listener loop a transaction. See the details for what is running and how to let it finish."
+        InvalidOperationExceptionReason.CONNECTION_BUSY -> "This connection is already carrying an exchange that has to finish first. See the details for what is running and how to let it finish."
+        InvalidOperationExceptionReason.TRANSACTION_OPEN -> "This cannot be done while a transaction is open on the connection. Commit or roll back first; the details say what it was."
     }
