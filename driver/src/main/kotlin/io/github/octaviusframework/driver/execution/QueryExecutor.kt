@@ -351,6 +351,8 @@ internal class QueryExecutor(
         var rowMetadata: RowMetadata? = null
         var errorResponse: ErrorOrNoticeMessage? = null
         var executionError: OctaviusException? = null
+        // Raised once the result is drained.
+        var converterError: Error? = null
 
         while (true) {
             val msg = stream.receiveMessage()
@@ -365,7 +367,7 @@ internal class QueryExecutor(
                 }
                 is NoDataMessage -> { /* Expected if query returns no rows */ }
                 is DataRowMessage -> {
-                    if (executionError == null && errorResponse == null) {
+                    if (executionError == null && errorResponse == null && converterError == null) {
                         try {
                             rows.add(transform(
                                 Row(
@@ -385,6 +387,8 @@ internal class QueryExecutor(
                                 "Exception in row mapping: ${e.message}",
                                 e
                             )
+                        } catch (e: Error) {
+                            converterError = e
                         }
                     }
                 }
@@ -398,6 +402,8 @@ internal class QueryExecutor(
             }
         }
 
+        if (converterError != null) throw converterError
+
         raiseFailure(beginRefusal, errorResponse, executionError)
 
         traceDone(startedAt) { "${rows.size} rows" }
@@ -406,10 +412,8 @@ internal class QueryExecutor(
 
     /**
      * Runs a query and hands each row through [transform] to [block], fetching [fetchSize] rows at a time, or all
-     * of them under `0`. Anything [block] throws that is not an [OctaviusException] is rethrown as it came, once the
-     * result is drained: an `IOException` stays one, a coroutine cancelled inside the block ends cancelled rather than
-     * failed, and an interrupted thread still learns of it. The interrupt flag is not set again: on a virtual thread it would close
-     * the socket at the next read or write, the rollback after this failure among them.
+     * of them under `0`. Anything [block] throws is rethrown as it came once the result is drained, with a connection
+     * lost meanwhile suppressed on it.
      *
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [fetchSize] is negative.
      */
@@ -438,9 +442,8 @@ internal class QueryExecutor(
             var rowMetadata: RowMetadata? = null
             var errorResponse: ErrorOrNoticeMessage? = null
             var executionError: OctaviusException? = null
-            // What the caller's block threw that is not the driver's: an IOException, a signal to stop. It is the
-            // caller's own, so it goes back as it came, which the stack trace already ties to the block's line.
-            var blockFailure: Exception? = null
+            // What the block threw that is not an OctaviusException.
+            var blockFailure: Throwable? = null
             // Counted whatever the log level: cheaper than a branch per row.
             var rowCount = 0L
 
@@ -482,7 +485,7 @@ internal class QueryExecutor(
                             } catch (e: OctaviusException) {
                                 executionError = e
                                 break@fetchLoop
-                            } catch (e: Exception) {
+                            } catch (e: Throwable) {
                                 blockFailure = e
                                 break@fetchLoop
                             }
@@ -502,20 +505,26 @@ internal class QueryExecutor(
                 }
             }
 
-            stream.writeMessage(SyncMessage())
-            stream.flush()
+            try {
+                stream.writeMessage(SyncMessage())
+                stream.flush()
 
-            while (true) {
-                when (val msg = stream.receiveMessage()) {
-                    is ReadyForQueryMessage -> break
-                    // One Sync, so at most one error here too: the statement's own, where NoData ended the loop
-                    // above, or one that came after a block threw.
-                    is ErrorOrNoticeMessage -> errorResponse = msg
-                    // A COPY answers Describe with NoData, so it starts here, past the Sync.
-                    is CopyInResponseMessage, is CopyOutResponseMessage ->
-                        executionError = refuseCopy(msg, syncAfterFail = true)
-                    else -> { /* The rest of the statement, the data of a refused COPY TO STDOUT among it */ }
+                while (true) {
+                    when (val msg = stream.receiveMessage()) {
+                        is ReadyForQueryMessage -> break
+                        // One Sync, so at most one error here too: the statement's own, where NoData ended the loop
+                        // above, or one that came after a block threw.
+                        is ErrorOrNoticeMessage -> errorResponse = msg
+                        // A COPY answers Describe with NoData, so it starts here, past the Sync.
+                        is CopyInResponseMessage, is CopyOutResponseMessage ->
+                            executionError = refuseCopy(msg, syncAfterFail = true)
+                        else -> { /* The rest of the statement, the data of a refused COPY TO STDOUT among it */ }
+                    }
                 }
+            } catch (lost: OctaviusException) {
+                val failure = blockFailure ?: executionError ?: throw lost
+                failure.addSuppressed(lost)
+                throw failure
             }
 
             // Ahead of an error the server sent meanwhile: a block that threw has given up on the result.

@@ -273,7 +273,7 @@ touch that same session; see [below](#do-not-re-enter-the-session-while-rows-are
 
 **An exception from your block comes back as it was.** The driver reads the rest of the result off the connection
 first, so the session stays usable, and then throws what the block threw, ahead of any error the server sent in the
-meantime. An `IOException` from a write that broke off reaches a handler waiting for one, a coroutine cancelled inside
+meantime. A connection lost in the meantime does not replace it either, and is suppressed on it. An `IOException` from a write that broke off reaches a handler waiting for one, a coroutine cancelled inside
 the block, through `ensureActive()` for one, ends cancelled rather than failed, and a thread interrupted while the block
 waited, under `runInterruptible` among others, gets its `InterruptedException` back.
 

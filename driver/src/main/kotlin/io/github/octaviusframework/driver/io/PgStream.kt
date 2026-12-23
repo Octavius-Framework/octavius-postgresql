@@ -470,7 +470,7 @@ internal class PgStream(
                 if (noticeHandler != null) {
                     try {
                         noticeHandler.handleNotice(notice)
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
                     }
                 }

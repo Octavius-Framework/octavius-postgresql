@@ -27,6 +27,16 @@
   refused with `CodecException(ENCODING)`. An empty string went out as `127.0.0.1`, `10.1` as `10.0.0.1`, and a host name
   was looked up in DNS. For PostgreSQL's shortened forms, cast in the SQL: `$1::cidr`.
 
+- An `Error` thrown by a `ResultConverter` or by the block of `forEachRow`, `forEachObject` or `forEachField`, such as
+  the `NotImplementedError` of a `TODO()`, no longer leaves the rest of the result on the connection. On a result large
+  enough, the next statement on it failed, an `INSERT` though it had been carried out, and the ones after it could each
+  be answered with the result of the one before. A `NoticeHandler` that throws an `Error` is logged as one that throws
+  an exception is, and a stream that throws one into `copyIn` or `copyOut` ends the `COPY`.
+
+- An exception thrown by the block of a `forEach…` method, or by the stream given to `copyIn` or `copyOut`, comes back
+  also where the connection is lost while the rest is drained, with the `NetworkException` suppressed on it. The
+  `NetworkException` came instead, and what had failed first was nowhere to be found.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver

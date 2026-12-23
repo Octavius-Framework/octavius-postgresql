@@ -112,10 +112,8 @@ class CopyManager internal constructor(
                 copyIn.writeToCopy(buffer, 0, bytesRead)
             }
             return copyIn.endCopy()
-        } catch (e: Exception) {
-            if (copyIn.isActive) {
-                copyIn.cancelCopy()
-            }
+        } catch (e: Throwable) {
+            cancelAfter(e, copyIn)
             throw e
         }
     }
@@ -137,11 +135,18 @@ class CopyManager internal constructor(
                 totalBytes += chunk.size
             }
             return totalBytes
-        } catch (e: Exception) {
-            if (copyOut.isActive) {
-                copyOut.cancelCopy()
-            }
+        } catch (e: Throwable) {
+            cancelAfter(e, copyOut)
             throw e
+        }
+    }
+
+    /** Cancels [operation], unless it is over, because of [failure], on which a cancel that fails in turn is suppressed. */
+    private fun cancelAfter(failure: Throwable, operation: CopyOperation) {
+        try {
+            operation.cancelCopy()
+        } catch (cancelFailure: Exception) {
+            failure.addSuppressed(cancelFailure)
         }
     }
 }

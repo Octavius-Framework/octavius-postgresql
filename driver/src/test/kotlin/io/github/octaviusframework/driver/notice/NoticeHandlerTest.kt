@@ -108,4 +108,23 @@ class NoticeHandlerTest : AbstractIntegrationTest() {
         assertEquals(listOf("the omens are favourable"), received)
         assertNull(TestNoticeHandler.lastNotice)
     }
+
+    @Test
+    fun `a handler that throws, an Error too, leaves the statement that raised the notice as it was`() {
+        val failures = listOf<() -> Throwable>({ IllegalStateException("no augur on duty") }, { NotImplementedError() })
+        for (failure in failures) {
+            val dataSource = OctaviusDataSource().apply {
+                url = TestDatabase.URL
+                user = TestDatabase.USER
+                password = TestDatabase.PASSWORD
+                noticeHandler = object : NoticeHandler {
+                    override fun handleNotice(notice: PgNotice) = throw failure()
+                }
+            }
+            dataSource.getOctaviusSession().use { session ->
+                session.createNativeQuery("DO $$ BEGIN RAISE NOTICE 'the augurs report a flight of crows'; END; $$;").execute()
+                assertEquals(7, session.createNativeQuery("SELECT $1").fetchField<Int>(7))
+            }
+        }
+    }
 }
