@@ -86,20 +86,6 @@ internal class QueryExecutor(
     }
 
     /**
-     * Raises what went wrong in an exchange, its cause first: a refused `BEGIN`, of which the statement's own error
-     * is only the failed transaction refusing it, then the server's error, then the driver's.
-     */
-    private fun raiseFailure(
-        beginRefusal: ErrorOrNoticeMessage?,
-        errorResponse: ErrorOrNoticeMessage?,
-        executionError: OctaviusException?
-    ) {
-        if (beginRefusal != null) throw ExceptionTranslator.translate(beginRefusal)
-        if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
-        if (executionError != null) throw executionError
-    }
-
-    /**
      * Refuses [sql] holding a NUL, which would end it on the wire and leave the rest to be read as other fields. Called
      * before anything is written, a waiting `BEGIN` included.
      */
@@ -201,34 +187,31 @@ internal class QueryExecutor(
         val beginMessages = if (beginFirst) sendWaitingBegin() else 0
         stream.writeMessage(SimpleQueryMessage(sql))
         stream.flush()
-        val beginRefusal = receiveBegin(beginMessages)
+        val failure = ExchangeFailure()
+        failure.beginRefusal = receiveBegin(beginMessages)
 
-        var errorResponse: ErrorOrNoticeMessage? = null
-        var executionError: OctaviusException? = null
         while (true) {
             val msg = stream.receiveMessage()
             when (msg) {
-                is ErrorOrNoticeMessage -> errorResponse = msg
+                is ErrorOrNoticeMessage -> failure.serverError = msg
                 is ReadyForQueryMessage -> break
                 is RowDescriptionMessage, is DataRowMessage -> {
-                    if (!ignoreRows && errorResponse == null && executionError == null) {
-                        executionError = InvalidOperationException(
+                    if (!ignoreRows && !failure.occurred) {
+                        failure.refuse(InvalidOperationException(
                             InvalidOperationExceptionReason.UNEXPECTED_RESULT,
                             "Method execute() received result rows. Use a fetch* method for DQL queries, " +
                                 "or execute(ignoreRows = true) for a script whose rows are not wanted."
-                        )
+                        ))
                     }
                 }
                 is CommandCompleteMessage, is EmptyQueryResponseMessage -> { /* Ignore - expected */ }
-                is CopyInResponseMessage, is CopyOutResponseMessage -> {
-                    val refusal = refuseCopy(msg, syncAfterFail = false)
-                    if (executionError == null) executionError = refusal
-                }
+                is CopyInResponseMessage, is CopyOutResponseMessage ->
+                    failure.refuse(refuseCopy(msg, syncAfterFail = false))
                 else -> { /* Ignore */ }
             }
         }
 
-        raiseFailure(beginRefusal, errorResponse, executionError)
+        failure.raise()
 
         traceDone(startedAt) { "done" }
     }
@@ -284,11 +267,10 @@ internal class QueryExecutor(
         stream.writeMessage(SyncMessage())
 
         stream.flush()
-        val beginRefusal = receiveBegin(beginMessages)
+        val failure = ExchangeFailure()
+        failure.beginRefusal = receiveBegin(beginMessages)
 
         var rowsAffected = 0L
-        var errorResponse: ErrorOrNoticeMessage? = null
-        var executionError: OctaviusException? = null
 
         while (true) {
             val msg = stream.receiveMessage()
@@ -296,23 +278,23 @@ internal class QueryExecutor(
                 is ParseCompleteMessage, is BindCompleteMessage, is NoDataMessage -> { /* Expected */ }
                 is CommandCompleteMessage -> rowsAffected = msg.rowCount
                 is DataRowMessage, is RowDescriptionMessage -> {
-                    if (errorResponse == null && executionError == null) {
-                        executionError = InvalidOperationException(
+                    if (!failure.occurred) {
+                        failure.refuse(InvalidOperationException(
                             InvalidOperationExceptionReason.UNEXPECTED_RESULT,
                             "Method executeUpdate() received result rows. Use a fetch* method for DQL queries."
-                        )
+                        ))
                     }
                 }
                 is CopyInResponseMessage, is CopyOutResponseMessage ->
-                    executionError = refuseCopy(msg, syncAfterFail = true)
+                    failure.refuse(refuseCopy(msg, syncAfterFail = true))
                 // At most one error: the server skips everything up to the Sync after one.
-                is ErrorOrNoticeMessage -> errorResponse = msg
+                is ErrorOrNoticeMessage -> failure.serverError = msg
                 is ReadyForQueryMessage -> break
                 else -> { /* Ignore */ }
             }
         }
 
-        raiseFailure(beginRefusal, errorResponse, executionError)
+        failure.raise()
 
         // A val: the trace lambda capturing the var would box it on every statement, tracing or not.
         val affected = rowsAffected
@@ -345,66 +327,44 @@ internal class QueryExecutor(
         stream.writeMessage(SyncMessage())
 
         stream.flush()
-        val beginRefusal = receiveBegin(beginMessages)
+        val failure = ExchangeFailure()
+        failure.beginRefusal = receiveBegin(beginMessages)
 
         val rows = mutableListOf<R>()
         var rowMetadata: RowMetadata? = null
-        var errorResponse: ErrorOrNoticeMessage? = null
-        var executionError: OctaviusException? = null
-        // Raised once the result is drained.
-        var converterError: Error? = null
 
         while (true) {
-            val msg = stream.receiveMessage()
+            val msg = failure.draining { stream.receiveMessage() }
             when (msg) {
                 is ParseCompleteMessage, is BindCompleteMessage, is PortalSuspendedMessage -> { /* Expected */ }
                 is RowDescriptionMessage -> {
                     try {
                         rowMetadata = RowMetadata(msg.fields, mapper.catalog.dictionary)
                     } catch (e: OctaviusException) {
-                        if (executionError == null) executionError = e
+                        failure.thrown = e
                     }
                 }
                 is NoDataMessage -> { /* Expected if query returns no rows */ }
                 is DataRowMessage -> {
-                    if (executionError == null && errorResponse == null && converterError == null) {
+                    if (!failure.occurred) {
                         try {
-                            rows.add(transform(
-                                Row(
-                                    msg.rawData,
-                                    msg.columnOffsets,
-                                    msg.columnLengths,
-                                    rowMetadata!!,
-                                    mapper.catalog,
-                                    mapper
-                                )
-                            ))
-                        } catch (e: OctaviusException) {
-                            executionError = e
-                        } catch (e: Exception) {
-                            executionError = MappingException(
-                                MappingExceptionReason.CONVERSION_ERROR,
-                                "Exception in row mapping: ${e.message}",
-                                e
-                            )
-                        } catch (e: Error) {
-                            converterError = e
+                            rows.add(transform(Row(msg.rawData, msg.columnOffsets, msg.columnLengths, rowMetadata!!, mapper)))
+                        } catch (e: Throwable) {
+                            failure.thrown = e
                         }
                     }
                 }
                 is CommandCompleteMessage -> { /* Ignored in DQL queries */ }
                 is CopyInResponseMessage, is CopyOutResponseMessage ->
-                    executionError = refuseCopy(msg, syncAfterFail = true)
+                    failure.refuse(refuseCopy(msg, syncAfterFail = true))
                 // One Sync, so at most one error.
-                is ErrorOrNoticeMessage -> errorResponse = msg
+                is ErrorOrNoticeMessage -> failure.serverError = msg
                 is ReadyForQueryMessage -> break
                 else -> { /* Ignore */ }
             }
         }
 
-        if (converterError != null) throw converterError
-
-        raiseFailure(beginRefusal, errorResponse, executionError)
+        failure.raise()
 
         traceDone(startedAt) { "${rows.size} rows" }
         return rows
@@ -437,13 +397,9 @@ internal class QueryExecutor(
             val startedAt = traceStart(sql, params)
 
             var beginMessages = sendParseBindDescribe(sql, params, parameterSerializer)
-            var beginRefusal: ErrorOrNoticeMessage? = null
+            val failure = ExchangeFailure()
 
             var rowMetadata: RowMetadata? = null
-            var errorResponse: ErrorOrNoticeMessage? = null
-            var executionError: OctaviusException? = null
-            // What the block threw that is not an OctaviusException.
-            var blockFailure: Throwable? = null
             // Counted whatever the log level: cheaper than a branch per row.
             var rowCount = 0L
 
@@ -454,7 +410,7 @@ internal class QueryExecutor(
                 // Only after the first Execute: the BEGIN goes out in the same write as the statement, and a
                 // refused term leaves the statement to be refused in turn, which the loop below reads as usual.
                 if (beginMessages > 0) {
-                    beginRefusal = receiveBegin(beginMessages)
+                    failure.beginRefusal = receiveBegin(beginMessages)
                     beginMessages = 0
                 }
 
@@ -465,28 +421,16 @@ internal class QueryExecutor(
                             try {
                                 rowMetadata = RowMetadata(msg.fields, mapper.catalog.dictionary)
                             } catch (e: OctaviusException) {
-                                executionError = e
+                                failure.thrown = e
                                 break@fetchLoop
                             }
                         }
                         is DataRowMessage -> {
                             try {
-                                block(transform(
-                                    Row(
-                                        msg.rawData,
-                                        msg.columnOffsets,
-                                        msg.columnLengths,
-                                        rowMetadata!!,
-                                        mapper.catalog,
-                                        mapper
-                                    )
-                                ))
+                                block(transform(Row(msg.rawData, msg.columnOffsets, msg.columnLengths, rowMetadata!!, mapper)))
                                 rowCount++
-                            } catch (e: OctaviusException) {
-                                executionError = e
-                                break@fetchLoop
                             } catch (e: Throwable) {
-                                blockFailure = e
+                                failure.thrown = e
                                 break@fetchLoop
                             }
                         }
@@ -497,7 +441,7 @@ internal class QueryExecutor(
                             break@fetchLoop
                         }
                         is ErrorOrNoticeMessage -> {
-                            errorResponse = msg
+                            failure.serverError = msg
                             break@fetchLoop
                         }
                         else -> { /* Ignore */ }
@@ -505,7 +449,7 @@ internal class QueryExecutor(
                 }
             }
 
-            try {
+            failure.draining {
                 stream.writeMessage(SyncMessage())
                 stream.flush()
 
@@ -514,23 +458,16 @@ internal class QueryExecutor(
                         is ReadyForQueryMessage -> break
                         // One Sync, so at most one error here too: the statement's own, where NoData ended the loop
                         // above, or one that came after a block threw.
-                        is ErrorOrNoticeMessage -> errorResponse = msg
+                        is ErrorOrNoticeMessage -> failure.serverError = msg
                         // A COPY answers Describe with NoData, so it starts here, past the Sync.
                         is CopyInResponseMessage, is CopyOutResponseMessage ->
-                            executionError = refuseCopy(msg, syncAfterFail = true)
+                            failure.refuse(refuseCopy(msg, syncAfterFail = true))
                         else -> { /* The rest of the statement, the data of a refused COPY TO STDOUT among it */ }
                     }
                 }
-            } catch (lost: OctaviusException) {
-                val failure = blockFailure ?: executionError ?: throw lost
-                failure.addSuppressed(lost)
-                throw failure
             }
 
-            // Ahead of an error the server sent meanwhile: a block that threw has given up on the result.
-            if (blockFailure != null) throw blockFailure
-
-            raiseFailure(beginRefusal, errorResponse, executionError)
+            failure.raise()
 
             // A val, as in executeUpdate().
             val streamed = rowCount

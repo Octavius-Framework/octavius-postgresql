@@ -226,7 +226,7 @@ internal class PgOutputDecoder(val types: StreamTypes) {
      */
     private fun row(data: ByteArray, metadata: RowMetadata, tuple: Tuple, included: BooleanArray?): Row {
         val mapper = types.mapper()
-        if (included == null) return Row(data, tuple.offsets, tuple.lengths, metadata, mapper.catalog, mapper)
+        if (included == null) return Row(data, tuple.offsets, tuple.lengths, metadata, mapper)
 
         val offsets = IntArray(metadata.size)
         val lengths = IntArray(metadata.size)
@@ -237,7 +237,7 @@ internal class PgOutputDecoder(val types: StreamTypes) {
             lengths[column] = tuple.lengths[i]
             column++
         }
-        return Row(data, offsets, lengths, metadata, mapper.catalog, mapper)
+        return Row(data, offsets, lengths, metadata, mapper)
     }
 
     private fun unexpected(what: String) = InvalidOperationException(

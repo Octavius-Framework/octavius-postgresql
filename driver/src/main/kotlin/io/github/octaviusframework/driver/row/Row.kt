@@ -7,7 +7,6 @@ import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.exception.TypeException
 import io.github.octaviusframework.driver.exception.TypeExceptionReason
-import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.type.PgType
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
@@ -21,7 +20,6 @@ class Row internal constructor(
     columnOffsets: IntArray,
     columnLengths: IntArray,
     val metadata: RowMetadata,
-    catalog: TypeCatalog,
     private val resultMapper: ResultMapper
 ) {
 
@@ -32,7 +30,7 @@ class Row internal constructor(
             val offset = columnOffsets[index]
             val column = metadata.columns[index]
             try {
-                val codec = catalog.codecs.getCodecByOid<Any>(column.oid)
+                val codec = resultMapper.catalog.codecs.getCodecByOid<Any>(column.oid)
                     ?: throw TypeException(TypeExceptionReason.MISSING_CODEC, oid = column.oid, details = "Row")
                 codec.decodeSafely(rawData, offset, colLength)
             } catch (e: OctaviusException) {

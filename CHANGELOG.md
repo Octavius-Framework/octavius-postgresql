@@ -33,9 +33,13 @@
   be answered with the result of the one before. A `NoticeHandler` that throws an `Error` is logged as one that throws
   an exception is, and a stream that throws one into `copyIn` or `copyOut` ends the `COPY`.
 
-- An exception thrown by the block of a `forEach…` method, or by the stream given to `copyIn` or `copyOut`, comes back
-  also where the connection is lost while the rest is drained, with the `NetworkException` suppressed on it. The
-  `NetworkException` came instead, and what had failed first was nowhere to be found.
+- An exception thrown by the block of a `forEach…` method, by a `ResultConverter`, or by the stream given to `copyIn` or
+  `copyOut`, comes back also where the connection is lost while the rest is drained, with the `NetworkException`
+  suppressed on it. The `NetworkException` came instead, and what had failed first was nowhere to be found.
+
+- An `OctaviusException` thrown by the block of a `forEach…` method, or by mapping a row, comes back ahead of an error the
+  server sends afterwards, as any other exception from the block does. The server's error came instead, with no trace of
+  what had failed first.
 
 - A login that fails while TLS is being negotiated raises an exception of the driver's, where a bare `EOFException`,
   `SocketException` or `FileNotFoundException` got past every `catch` for an `OctaviusException`, and on a JDBC

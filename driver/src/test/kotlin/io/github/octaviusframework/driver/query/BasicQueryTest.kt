@@ -18,6 +18,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -208,7 +209,7 @@ class BasicQueryTest : AbstractIntegrationTest() {
         openSession().use { session ->
             assertFailsWith<NotImplementedError> {
                 session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
-                    .registerResultConverter(UnfinishedConverter)
+                    .registerResultConverter(MilestoneConverter { TODO("the road ends here") })
                     .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
             }
 
@@ -233,6 +234,55 @@ class BasicQueryTest : AbstractIntegrationTest() {
         }
     }
 
+    @Test
+    fun `an exception of the driver's from a streaming block wins over an error the server sends after it as well`() {
+        openSession().use { session ->
+            val broken = assertFailsWith<InvalidOperationException> { session.commit() }
+            val failure = assertFailsWith<InvalidOperationException> {
+                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                    .forEachRow(fetchSize = 0) { throw broken }
+            }
+
+            assertSame(broken, failure)
+        }
+    }
+
+    @Test
+    fun `a row that cannot be mapped wins over an error the server sends after it`() {
+        openSession().use { session ->
+            val broken = IOException("the aqueduct is dry")
+            fun milestones() = session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                .registerResultConverter(MilestoneConverter { throw broken })
+
+            assertSame(broken, assertFailsWith<MappingException> { milestones().fetchFields<Milestone>() }.cause)
+            assertSame(broken, assertFailsWith<MappingException> {
+                milestones().forEachField<Milestone>(fetchSize = 0) { }
+            }.cause)
+        }
+    }
+
+    @Test
+    fun `what a converter throws survives a connection lost while the result is drained`() {
+        val broken = IOException("the aqueduct is dry")
+        val unfinished = NotImplementedError("the road ends here")
+        for (thrown in listOf(broken, unfinished)) {
+            openSession().use { session ->
+                val converter = MilestoneConverter {
+                    session.octaviusConnection.stream.abortSocket()
+                    throw thrown
+                }
+                val failure = assertFails {
+                    session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
+                        .registerResultConverter(converter)
+                        .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
+                }
+
+                assertSame(thrown, if (thrown is Error) failure else assertIs<MappingException>(failure).cause)
+                assertIs<NetworkException>(failure.suppressed.single())
+            }
+        }
+    }
+
     /** Slow ones, so that an answer left over from the statement before is all there is to read at first. */
     private fun assertStatementsReadTheirOwnResults(session: OctaviusSession) {
         val answers = (1..3).map { n ->
@@ -243,7 +293,7 @@ class BasicQueryTest : AbstractIntegrationTest() {
 
     private class Milestone
 
-    private object UnfinishedConverter : ResultConverter<Int, Milestone> {
+    private class MilestoneConverter(private val build: () -> Milestone) : ResultConverter<Int, Milestone> {
         override val supportedSourceClass = Int::class
 
         override fun canConvert(
@@ -252,7 +302,7 @@ class BasicQueryTest : AbstractIntegrationTest() {
 
         override fun convert(
             source: Int, expectedType: KType, sourceType: PgType, context: DeserializationContext
-        ): Milestone = TODO("the road ends here")
+        ): Milestone = build()
     }
 
     private companion object {
