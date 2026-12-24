@@ -8,12 +8,12 @@ these lines are written for somebody watching a deployment, and are worth what t
 `migrations` logs through [SLF4J](https://www.slf4j.org/), like the driver, and is set up in your logging config. If it
 is silent at every level, there is usually [no backend](../driver/logging.md#you-supply-the-backend).
 
-| Logger                                                                | What it carries                                                            |
-|:----------------------------------------------------------------------|:---------------------------------------------------------------------------|
-| `io.github.octaviusframework.migrations.OctaviusMigrator`             | The run: each migration as it starts, and what it came to                  |
-| `io.github.octaviusframework.migrations.discovery.MigrationDiscovery` | What was found, and where                                                  |
-| `io.github.octaviusframework.migrations.history.MigrationLock`        | The wait for the migration lock, and a lock or `lock_timeout` not put back |
-| `io.github.octaviusframework.migrations.execution.MigrationRunner`    | A history row that could not be closed off                                 |
+| Logger                                                                | What it carries                                            |
+|:----------------------------------------------------------------------|:-----------------------------------------------------------|
+| `io.github.octaviusframework.migrations.OctaviusMigrator`             | The run: each migration as it starts, and what it came to  |
+| `io.github.octaviusframework.migrations.discovery.MigrationDiscovery` | What was found, and where                                  |
+| `io.github.octaviusframework.migrations.history.MigrationLock`        | The wait for the migration lock, and a lock not given back |
+| `io.github.octaviusframework.migrations.execution.MigrationRunner`    | A history row that could not be closed off                 |
 
 ## What each level says
 
@@ -28,7 +28,7 @@ Octavius applied 3 migrations in 412ms
 ```
 
 `Applying` is written before the migration runs, so a run that dies names the one it died in. With nothing to do, it is
-`Database is up to date; nothing to apply`. After a run that applied anything, the driver adds
+`Database is up to date; nothing to apply`. After either, the driver adds
 [a line of its own](../driver/logging.md#info-is-the-catalog) about reading the types again.
 
 **`debug` adds two lines:** every migration found, by name and place, and the wait for the lock, written before it
@@ -44,7 +44,7 @@ Waiting for the migration lock (1445965678, -1505473738), up to 30s
 |:----------------------------------------------------------|:--------|
 | Nothing was found to run                                  | `warn`  |
 | The database has run migrations from a newer release      | `warn`  |
-| The lock or `lock_timeout` could not be put back          | `warn`  |
+| The lock could not be given back                          | `warn`  |
 | A history row could not be closed off and stays `RUNNING` | `error` |
 
 * **Nothing found** is most often a typo in a location. On a new database this line is the only sign of it, so leave
@@ -77,11 +77,11 @@ run is stuck on:
 A run keeps to one session, so all its driver lines carry the same `[PID: …]`, and those after an `Applying` line belong
 to that migration. A file is one statement there, unless it runs
 [outside a transaction](writing-migrations.md#the-migration-that-cannot-run-in-a-transaction). A `>` line with no `<`
-after it has not come back yet. If it is this one, another instance is still migrating:
+after it has not come back yet. Where this one keeps coming back, another instance is still migrating:
 
 ```
 [PID: 41288] >
-SELECT pg_advisory_lock(1445965678, -1505473738)
+SELECT pg_try_advisory_lock(1445965678, -1505473738)
 ```
 
 > [!IMPORTANT]

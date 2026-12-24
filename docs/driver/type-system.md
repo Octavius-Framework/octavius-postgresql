@@ -52,8 +52,8 @@ session.reloadTypes()
 ```
 
 * `CREATE TABLE` counts too, since a table has a row type.
-  [`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) reloads by itself after a run that
-  applied anything.
+  [`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) reloads by itself at the end
+  of a run.
 * A reload reaches every session on the database and keeps everything registered. A query already running
   [finishes with the catalog it started with](concurrency.md#what-is-shared-beyond-the-connection).
 

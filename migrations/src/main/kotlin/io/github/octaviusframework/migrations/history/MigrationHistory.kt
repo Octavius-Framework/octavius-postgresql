@@ -14,25 +14,27 @@ internal class MigrationHistory(private val schema: String, private val table: S
     private val qualifiedName = "${schema.quoteAsPgIdentifier()}.${table.quoteAsPgIdentifier()}"
 
     /**
-     * Creates the table if it is not there, and brings an older one up to date.
+     * Creates the table, and its schema where that is not there either, for the reason given on
+     * `MigratorConfig.historySchema`.
      *
-     * The statements below are the whole upgrade path, which holds as long as three rules do: **a new column
-     * is nullable or has a default**, **an existing column never changes meaning**, and **the set of `state`
-     * values only ever grows**. Break one of those and an older migrator reading this table starts guessing.
+     * Called only where there is no table: PostgreSQL asks for the right to create even where `IF NOT EXISTS` finds
+     * nothing to do, and a role that runs migrations may well not have it.
      *
-     * The schema is created too, for the reason given on `MigratorConfig.historySchema`.
+     * A column added later is a step of its own, for the tables already there, and three rules hold: **a new column is
+     * nullable or has a default**, **an existing column never changes meaning**, and **the set of `state` values only
+     * ever grows**. Break one of those and an older migrator reading this table starts guessing.
      */
     fun bootstrap(session: OctaviusSessionOperations) {
+        val quotedSchema = schema.quoteAsPgIdentifier()
+        val schemaExists = session.createNativeQuery("SELECT to_regnamespace($1) IS NOT NULL")
+            .fetchFieldStrict<Boolean>(quotedSchema)
+
+        // In auto-commit this query is one implicit transaction, so all of it is there or none.
         session.createNativeQuery(
             """
-            -- Each statement here answers an object that is already there with an "already exists, skipping"
-            -- notice, which the driver would log on every start. In auto-commit this query is one implicit
-            -- transaction, so the setting ends with it.
-            SET LOCAL client_min_messages = warning;
+            ${if (schemaExists) "" else "CREATE SCHEMA $quotedSchema;"}
 
-            CREATE SCHEMA IF NOT EXISTS ${schema.quoteAsPgIdentifier()};
-
-            CREATE TABLE IF NOT EXISTS $qualifiedName (
+            CREATE TABLE $qualifiedName (
                 id                bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 version           text,
                 description       text        NOT NULL,
@@ -53,19 +55,16 @@ internal class MigrationHistory(private val schema: String, private val table: S
             -- either way, and there is no reason to index them here. The script one has to be partial - it
             -- is the arbiter `ON CONFLICT (script) WHERE version IS NULL` infers when a repeatable migration
             -- is written again, and a versioned migration's script is deliberately not unique.
-            CREATE UNIQUE INDEX IF NOT EXISTS ${indexName("version")}
+            CREATE UNIQUE INDEX ${indexName("version")}
                 ON $qualifiedName (version) WHERE version IS NOT NULL;
 
-            CREATE UNIQUE INDEX IF NOT EXISTS ${indexName("script")}
+            CREATE UNIQUE INDEX ${indexName("script")}
                 ON $qualifiedName (script) WHERE version IS NULL;
-
-            -- A column added later goes here, as ALTER TABLE ... ADD COLUMN IF NOT EXISTS. There are none
-            -- yet; this is the shape the table was born in.
             """.trimIndent()
         ).execute()
     }
 
-    /** Whether this database has a history table at all - asked before bootstrap, to recognise a fresh one. */
+    /** Whether this database has a history table at all - which is what [bootstrap] is for where it has none. */
     fun exists(session: OctaviusSessionOperations): Boolean =
         session.createNativeQuery("SELECT to_regclass($1) IS NOT NULL").fetchFieldStrict(qualifiedName)
 
@@ -101,15 +100,14 @@ internal class MigrationHistory(private val schema: String, private val table: S
      * neither does. One running without a transaction calls it before it starts, with
      * [MigrationState.RUNNING], and then [complete] afterwards.
      *
-     * @param checksum What to record, which is the migration's own except for a class, where the number
-     * belongs to the instance and the instance is what the caller has.
+     * @param checksum What the file hashes to, or what the class declares, which may be nothing.
      */
     fun record(
         session: OctaviusSessionOperations,
         migration: DiscoveredMigration,
         state: MigrationState,
         executionTimeMs: Long,
-        checksum: Long? = migration.checksum
+        checksum: Long?
     ): Long =
         if (migration.version == null) {
             recordRepeatable(session, migration, state, executionTimeMs, checksum)

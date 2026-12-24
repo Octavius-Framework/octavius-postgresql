@@ -73,4 +73,29 @@ class MigratorConcurrencyTest {
         }
         assertEquals(3L, rows, "three migrations, three rows, however many migrators there were")
     }
+
+    @Test
+    fun `a migrator waiting for its turn does not hold up an index built CONCURRENTLY`(@TempDir dir: Path) {
+        // The build ends by waiting out every snapshot older than it, and a statement waiting for the lock would hold
+        // one. The sleep lets the second migrator start waiting before the build does.
+        dir.resolve("V1__castra.sql").writeText("CREATE TABLE $schema.castra (nomen text);")
+        dir.resolve("V2__nomen_index.sql").writeText(
+            """
+            -- octavius:no-transaction
+            SELECT pg_sleep(0.5);
+            CREATE INDEX CONCURRENTLY castra_nomen ON $schema.castra (nomen);
+            """.trimIndent()
+        )
+
+        val results = raceOf(count = 2, dir = dir)
+
+        results.forEachIndexed { index, result ->
+            assertTrue(result.isSuccess, "migrator $index failed: ${result.exceptionOrNull()}")
+        }
+        val valid = MigrationTestDatabase.session().use { session ->
+            session.createNativeQuery("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)")
+                .fetchFieldStrict<Boolean>("$schema.castra_nomen")
+        }
+        assertTrue(valid, "the index should have been built to the end")
+    }
 }

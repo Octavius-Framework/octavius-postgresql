@@ -194,6 +194,22 @@ class MigratorRealSqlTest {
         assertEquals("ON_CAMPAIGN", status)
     }
 
+    @Test
+    fun `a type another instance created reads after a run that had nothing left to apply`(@TempDir dir: Path) {
+        dir.resolve("V1__castra.sql").writeText("CREATE TABLE $schema.castra (id int);")
+        OctaviusMigrator(MigrationTestDatabase.dataSource(), migrationConfig(dir)).migrate()
+        // Behind the catalog's back, as another process would.
+        onSession { it.createNativeQuery("CREATE TYPE $schema.legio_status AS ENUM ('IN_GARRISON')").execute() }
+
+        val report = OctaviusMigrator(MigrationTestDatabase.dataSource(), migrationConfig(dir)).migrate()
+
+        assertTrue(report.isEmpty())
+        val status = onSession { session ->
+            session.createNativeQuery("SELECT 'IN_GARRISON'::$schema.legio_status").fetchFieldStrict<String>()
+        }
+        assertEquals("IN_GARRISON", status)
+    }
+
     // ------------------------------------------------------ the session afterwards
 
     @Test

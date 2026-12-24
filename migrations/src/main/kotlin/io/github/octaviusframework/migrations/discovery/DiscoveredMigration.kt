@@ -31,16 +31,15 @@ internal sealed interface DiscoveredMigration {
      */
     val origin: String
 
-    /** The number that decides whether this changed since it ran, or `null` for "do not check". */
-    val checksum: Long?
-
     /** A migration read out of a `.sql` file. */
     class Sql(
         override val version: MigrationVersion?,
         override val description: String,
         override val script: String,
         override val origin: String,
-        override val checksum: Long,
+
+        /** The number that decides whether the file changed since it ran. */
+        val checksum: Long,
 
         /** Whether to wrap it in a transaction - `false` where the file asked not to be. */
         val transactional: Boolean,
@@ -66,7 +65,7 @@ internal sealed interface DiscoveredMigration {
 
         /**
          * The class, loaded by the scan but not initialised, and constructed when this migration's turn
-         * comes.
+         * comes, or to compare a checksum it declared.
          *
          * Carried rather than looked up again by name: ClassGraph resolved it against the loaders it scanned
          * with, and a later `Class.forName` would have to guess at the same answer - wrongly, wherever this
@@ -74,9 +73,6 @@ internal sealed interface DiscoveredMigration {
          */
         val migrationClass: Class<*>
     ) : DiscoveredMigration {
-
-        /** Always `null` here: a class's checksum, if it declares one, is on the instance. */
-        override val checksum: Long? get() = null
 
         /** The class's full name, which is what the history files it under. */
         val className: String get() = script

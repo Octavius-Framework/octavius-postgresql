@@ -52,7 +52,7 @@ already run is a change to it, and the run will say so.
 
 A migration written in Kotlin records no checksum unless it
 [declares one](writing-migrations.md#the-checksum-a-class-does-not-have); validation skips what it has no
-checksum for.
+checksum for, and compares a declared one as it does a file's.
 
 **Placeholders do not enter into it.** A `.sql` file is hashed as it was written, before `${name}` is filled
 in, so a value that differs between two deployments is not a change to the migration, and the same file runs
@@ -167,9 +167,9 @@ instance that lost the race starts a moment later. `lockTimeout` (thirty seconds
 that wait alone: the migrations wait for the locks they take as long as the session's own `lock_timeout` says, which is
 no limit unless the connection or the migration sets one.
 
-Running out of it is `ConcurrencyException(LOCK_NOT_AVAILABLE)`: the other run is a long one, or a session is holding the
-lock and not finishing. The exception prints the `SELECT pg_advisory_lock(…)` that waited, and the second number in it
-finds the holder:
+Running out of it is `ConcurrencyException(LOCK_NOT_AVAILABLE)`: the other run is a long one, or a session is holding
+the lock and not finishing. The exception prints the `SELECT pg_advisory_lock(…)` that was refused, and the second
+number in it finds the holder:
 
 ```sql
 SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = -1505473738 AND granted;

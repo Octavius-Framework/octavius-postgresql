@@ -55,7 +55,7 @@ internal class MigrationRunner(private val history: MigrationHistory) {
 
     private fun runSqlWithoutTransaction(session: OctaviusSession, migration: DiscoveredMigration.Sql) {
         val statements = SqlScript.split(migration.content)
-        val id = history.record(session, migration, MigrationState.RUNNING, executionTimeMs = 0)
+        val id = history.record(session, migration, MigrationState.RUNNING, 0, migration.checksum)
         val startedAt = System.nanoTime()
         var reached = 0
 
@@ -75,8 +75,7 @@ internal class MigrationRunner(private val history: MigrationHistory) {
     // ------------------------------------------------------------------ code
 
     private fun runCode(session: OctaviusSession, migration: DiscoveredMigration.Code) {
-        // Built here and nowhere earlier: the scan reads names, and this is the first moment anything of
-        // yours is allowed to run. Its flags are read off the instance because that is where they live.
+        // The scan reads names only. The flags are read off the instance because that is where they live.
         val instance = instantiate(migration)
 
         if (instance.transactional) {
@@ -93,16 +92,6 @@ internal class MigrationRunner(private val history: MigrationHistory) {
             history.complete(session, id, MigrationState.SUCCESS, elapsedMs(startedAt))
         }
     }
-
-    /** Builds the migration from the class the scan loaded, which is also where its static initialiser runs. */
-    private fun instantiate(migration: DiscoveredMigration.Code): OctaviusMigration =
-        try {
-            migration.migrationClass.getDeclaredConstructor().newInstance() as OctaviusMigration
-        } catch (e: InvocationTargetException) {
-            throw failureOf(migration, e.targetException)
-        } catch (e: Throwable) {
-            throw failureOf(migration, e)
-        }
 
     // ------------------------------------------------------------------ the two shapes
 
@@ -147,33 +136,6 @@ internal class MigrationRunner(private val history: MigrationHistory) {
         }
     }
 
-    /**
-     * What [migration] failing with [thrown] leaves the run as, with the migration on its path: an
-     * [OctaviusException] as itself, so a retry still matches its type, and anything else as the cause of a
-     * `MIGRATION_FAILED`. Of a static initialiser that threw, it is what that threw.
-     *
-     * @param transactional Whether the failure took the migration's work with it; the path says where it did not.
-     * @param statement Which statement of the file it was, where they were sent one by one.
-     */
-    private fun failureOf(
-        migration: DiscoveredMigration,
-        thrown: Throwable,
-        transactional: Boolean = true,
-        statement: String? = null
-    ): OctaviusException {
-        // The JVM's wrapper has no message of its own.
-        val reason = if (thrown is ExceptionInInitializerError) thrown.cause ?: thrown else thrown
-        val failure = reason as? OctaviusException ?: MigrationException(
-            MigrationExceptionReason.MIGRATION_FAILED,
-            "It threw ${reason::class.simpleName}: ${reason.message}",
-            cause = reason
-        )
-        if (statement != null) failure.path.add(statement)
-        val outside = if (transactional) "" else ", outside a transaction"
-        failure.path.add("migration ${migration.label} (${migration.origin})$outside")
-        return failure
-    }
-
     /** `statement 2 of 5, line 11`, or `null` for a file with no statement in it. */
     private fun describe(migration: DiscoveredMigration.Sql, statements: List<SqlStatement>, index: Int): String? =
         statements.getOrNull(index)?.let {
@@ -181,4 +143,43 @@ internal class MigrationRunner(private val history: MigrationHistory) {
         }
 
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
+
+    companion object {
+        /** Builds the migration from the class the scan loaded, which is also where its static initialiser runs. */
+        fun instantiate(migration: DiscoveredMigration.Code): OctaviusMigration =
+            try {
+                migration.migrationClass.getDeclaredConstructor().newInstance() as OctaviusMigration
+            } catch (e: InvocationTargetException) {
+                throw failureOf(migration, e.targetException)
+            } catch (e: Throwable) {
+                throw failureOf(migration, e)
+            }
+
+        /**
+         * What [migration] failing with [thrown] leaves the run as, with the migration on its path: an
+         * [OctaviusException] as itself, so a retry still matches its type, and anything else as the cause of a
+         * `MIGRATION_FAILED`. Of a static initialiser that threw, it is what that threw.
+         *
+         * @param transactional Whether the failure took the migration's work with it; the path says where it did not.
+         * @param statement Which statement of the file it was, where they were sent one by one.
+         */
+        private fun failureOf(
+            migration: DiscoveredMigration,
+            thrown: Throwable,
+            transactional: Boolean = true,
+            statement: String? = null
+        ): OctaviusException {
+            // The JVM's wrapper has no message of its own.
+            val reason = if (thrown is ExceptionInInitializerError) thrown.cause ?: thrown else thrown
+            val failure = reason as? OctaviusException ?: MigrationException(
+                MigrationExceptionReason.MIGRATION_FAILED,
+                "It threw ${reason::class.simpleName}: ${reason.message}",
+                cause = reason
+            )
+            if (statement != null) failure.path.add(statement)
+            val outside = if (transactional) "" else ", outside a transaction"
+            failure.path.add("migration ${migration.label} (${migration.origin})$outside")
+            return failure
+        }
+    }
 }

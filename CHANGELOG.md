@@ -92,6 +92,27 @@
   in `doSelect(locking = "FOR UPDATE")`, locks the row that was there whether it comes back or not. PostgreSQL 18
   refuses the statement with `StatementException(SYNTAX_ERROR)`.
 
+### Migrations
+
+#### Fixed
+
+- Two instances starting together no longer end in a deadlock where a migration builds an index `CONCURRENTLY`. The
+  instance waiting for the migration lock held a snapshot the build waits for, so the build failed, left an invalid
+  index and a `FAILED` row, and every later start was refused over it until somebody cleaned up by hand. The lock is now
+  asked for every 200 ms instead of waited for in one statement. `lockTimeout = Duration.ZERO` is one try, where it
+  waited for ever.
+
+- `migrate()` ends with `reloadTypes()` also where it applied nothing. An instance that waited while another one
+  migrated kept the type catalog from before, and a column of a new type failed with `TypeException(TYPE_NOT_FOUND)`
+  until it was restarted.
+
+- A `checksum` declared on a Kotlin migration is compared, as the documentation says it is. It was recorded and never
+  looked at: a versioned migration that changed it passed, and a repeatable one ran at every start.
+
+- `migrate()` runs under a role that has no `CREATE` on the database where the history schema is there, and creates
+  nothing at all where the history table is. It sent `CREATE SCHEMA IF NOT EXISTS` every time, which PostgreSQL refuses
+  such a role whether or not there is anything to create.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver

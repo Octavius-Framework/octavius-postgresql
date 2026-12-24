@@ -57,8 +57,8 @@ logger.info { "Octavius: $report" }
 ```
 
 That is the whole entry point. It borrows one session, takes the migration lock, creates its history table if
-this database has never seen it, applies what is missing, has the driver read its type catalogue again if it
-applied anything, and gives the session back.
+this database has never seen it, applies what is missing, has the driver read its type catalogue again, and
+gives the session back.
 
 The report is worth logging either way: `MigrationReport(nothing to do, 3ms)` is an answer too.
 
@@ -139,10 +139,10 @@ runs afterwards is invisible to it until the catalogue is read again. `CREATE TY
 `CREATE TYPE ... AS (...)` and, because a table has a row type, a plain `CREATE TABLE` all leave it a version
 behind.
 
-So a run that applied anything ends with
-[`reloadTypes()`](../driver/type-system.md#keeping-the-catalog-fresh-reloadtypes) on its own session, and
-`migrate()` returns with the catalogue current. There is one catalogue per database, not one per session or per
-pool, so the next query maps the types the migrations created whichever pool in the process it runs on.
+So a run ends with [`reloadTypes()`](../driver/type-system.md#keeping-the-catalog-fresh-reloadtypes) on its
+own session, and `migrate()` returns with the catalogue current, also where another instance had applied
+everything first. There is one catalogue per database, not one per session or per pool, so the next query maps
+the types the migrations created whichever pool in the process it runs on.
 
 That holds inside the process that ran the migrations. A run from [Gradle](#from-gradle) or a pipeline re-reads
 the catalogue of its own process, and an application that was already up when the schema changed under it calls
@@ -203,7 +203,7 @@ by whoever wrote it instead of by the first `migrate()` that gets there.
 | `classLoader`     | `null` (the scan's own)      | Where to look for classes and classpath resources, for an application whose own are not on the loader the scan would otherwise find: an OSGi container, a plugin host.                                                                                      |
 | `historySchema`   | `public`                     | Schema the history table lives in, created if it is not there.                                                                                                                                                                                              |
 | `historyTable`    | `octavius_migration_history` | What that table is called. Worth changing only where two applications keep separate histories in one database, and then they take separate locks too, the key being a CRC32 of `schema.table`.                                                              |
-| `lockTimeout`     | 30 seconds                   | How long to wait for the migration lock. Applied as the session's `lock_timeout` for that wait alone, so the migrations run under its own; see [Two instances starting together](history-and-validation.md#two-instances-starting-together).                |
+| `lockTimeout`     | 30 seconds                   | How long to wait for the migration lock, and for that alone: the locks the migrations take are under the session's own `lock_timeout`; see [Two instances starting together](history-and-validation.md#two-instances-starting-together).                    |
 | `outOfOrder`      | `false`                      | Whether to apply a migration whose version is below one already applied; see [`target` and `outOfOrder`](history-and-validation.md#target-and-outoforder).                                                                                                  |
 | `baselineVersion` | none                         | The version an existing database is taken to already be at, written once when this migrator first meets a database with no history table; see [Adopting a database that already exists](history-and-validation.md#adopting-a-database-that-already-exists). |
 | `target`          | none (all of them)           | The highest version to apply, for a release that ships the migrations before the code that needs them.                                                                                                                                                      |

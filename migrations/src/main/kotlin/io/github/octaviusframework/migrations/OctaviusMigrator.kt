@@ -79,8 +79,8 @@ class OctaviusMigrator private constructor(
      * What the server or the connection reports, in a migration or in the wait for the lock, is thrown as the
      * driver's own exception.
      *
-     * A run that applied anything ends with `reloadTypes()`, so a type the migrations created maps from the next
-     * query on, whichever session runs it.
+     * A run ends with `reloadTypes()`, so a type the migrations created maps from the next query on, whichever session
+     * runs it and whichever instance applied them.
      *
      * @return What was applied, read back from the history table. Empty where the database was already up
      * to date.
@@ -93,13 +93,15 @@ class OctaviusMigrator private constructor(
         val discovered = MigrationDiscovery.discover(config)
 
         val report = lock.withLock(session) {
-            // Asked before the bootstrap, because "this database has no history table" is what makes it a
-            // database that can still be adopted at a baseline.
-            val fresh = !history.exists(session)
-            history.bootstrap(session)
-            if (fresh && baselineVersion != null) {
-                logger.info { "No history table here yet - adopting this database at version ${baselineVersion.canonical}" }
-                history.recordBaseline(session, baselineVersion)
+            // A database with no history table is also the only one that can still be adopted at a baseline.
+            if (!history.exists(session)) {
+                history.bootstrap(session)
+                if (baselineVersion != null) {
+                    logger.info {
+                        "No history table here yet - adopting this database at version ${baselineVersion.canonical}"
+                    }
+                    history.recordBaseline(session, baselineVersion)
+                }
             }
 
             val infos = MigrationValidation.merge(discovered, history.readAll(session), target)
@@ -133,8 +135,9 @@ class OctaviusMigrator private constructor(
             report
         }
 
-        // The catalog was read when the first connection opened, before these migrations created their types.
-        if (!report.isEmpty()) session.reloadTypes()
+        // The catalog was read when the first connection opened, before the migrations created their types. Also where
+        // this run applied nothing: another instance may have applied them since.
+        session.reloadTypes()
         report
     }
 

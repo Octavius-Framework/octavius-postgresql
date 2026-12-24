@@ -116,6 +116,9 @@ has no content to hash the way a file does. Declare one if you want the check:
 override val checksum: Long get() = 3
 ```
 
+From then on a run that finds another number is refused, as with a file that was edited. The number is read off an
+instance, so a class that declared one is built again at every run, where any other is built only to run.
+
 On a **repeatable** migration written in Kotlin, `null` means it runs on every run, there being no way to tell
 that it changed. A repeatable migration has to be idempotent regardless.
 
