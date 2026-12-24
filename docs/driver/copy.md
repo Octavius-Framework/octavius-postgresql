@@ -117,7 +117,9 @@ session.transaction.required {
 ```
 
 Either way one bad row takes the whole copy with it, unless the SQL says `ON_ERROR ignore`, which skips the rows whose
-values do not parse.
+values do not parse. Leave out `LOG_VERBOSITY verbose` where many rows may be bad: the server sends a notice for each,
+the driver reads them only between chunks, and once they fill the network buffers the two wait for each other.
+`session.abort()` from another thread ends that.
 
 ## Error handling
 

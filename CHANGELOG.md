@@ -92,6 +92,13 @@
   constraint. On a pooled connection the session said `false` while each statement was already committed on its own, and
   a `rollback()` was refused with `AUTO_COMMIT_VIOLATION`.
 
+- Over TLS, `copyIn` stops reading its input once the server rejects a row, as it does in plaintext. What the server had
+  sent went unseen until the end, so a bad first row was reported only after the whole input had been sent, and a copy
+  with `ON_ERROR ignore, LOG_VERBOSITY verbose` hung over a number of bad rows that did not stop it in plaintext.
+
+- `abort()`, and a `close()` from another thread, end a write that is stuck over TLS. The TLS close waited for that write,
+  so neither the thread writing nor the one that called `abort()` went on.
+
 ### Client
 
 #### Added
