@@ -104,7 +104,7 @@ class PgOutputTest : AbstractIntegrationTest() {
 
     // A publication belongs to the database, not to a schema, so the reset that drops the tables leaves it.
     override val schema = """
-        DROP PUBLICATION IF EXISTS senatus;
+        DROP PUBLICATION IF EXISTS senatus, veterani, cohortes;
         CREATE TYPE legio_status AS ENUM ('ON_CAMPAIGN', 'IN_GARRISON');
         CREATE DOMAIN cognomen AS text CHECK (VALUE <> '');
         CREATE TABLE senator (id int PRIMARY KEY, cognomen cognomen NOT NULL, toga text, status legio_status);
@@ -114,7 +114,19 @@ class PgOutputTest : AbstractIntegrationTest() {
         ALTER TABLE legion ALTER COLUMN motto SET STORAGE EXTERNAL;
         CREATE TABLE tribute (id serial PRIMARY KEY, amount int);
         CREATE TABLE edictum (id int PRIMARY KEY);
-        CREATE PUBLICATION senatus FOR TABLE senator, legion, edictum;
+        CREATE TABLE epistula (incipit text PRIMARY KEY, sent boolean);
+        ALTER TABLE epistula ALTER COLUMN incipit SET STORAGE EXTERNAL;
+        CREATE PUBLICATION senatus FOR TABLE senator, legion, edictum, epistula;
+        CREATE TABLE veteran (id int NOT NULL, status text NOT NULL, toga text);
+        ALTER TABLE veteran ALTER COLUMN toga SET STORAGE EXTERNAL;
+        CREATE UNIQUE INDEX veteran_id_status ON veteran (id, status);
+        ALTER TABLE veteran REPLICA IDENTITY USING INDEX veteran_id_status;
+        CREATE PUBLICATION veterani FOR TABLE veteran WHERE (status = 'RECALLED');
+        CREATE TABLE cohors (id int, legion int, motto text, PRIMARY KEY (id, legion)) PARTITION BY LIST (legion);
+        CREATE TABLE cohors_x PARTITION OF cohors FOR VALUES IN (10);
+        ALTER TABLE cohors_x ALTER COLUMN motto SET STORAGE EXTERNAL;
+        ALTER TABLE cohors REPLICA IDENTITY FULL;
+        CREATE PUBLICATION cohortes FOR TABLE cohors WITH (publish_via_partition_root = true);
     """.trimIndent()
 
     private val slot = "octavius_test_pgoutput"
@@ -232,6 +244,7 @@ class PgOutputTest : AbstractIntegrationTest() {
         assertEquals(ReplicaIdentity.DEFAULT, insert.relation.replicaIdentity)
         assertEquals(listOf("id"), insert.relation.keyColumns)
         assertEquals(PgOutputSenator(1, "Cicero", "praetexta", "IN_GARRISON"), insert.new.toObject<PgOutputSenator>())
+        assertEquals(emptySet(), insert.unchanged)
         val queried = openSession().use { it.createNativeQuery("SELECT 'Cicero'::cognomen").fetchRowStrict() }
         assertEquals(queried.getOid(0), insert.new.getOid(1), "A domain column is described as a query describes it")
 
@@ -287,6 +300,47 @@ class PgOutputTest : AbstractIntegrationTest() {
         assertEquals("Legio X Gemina", update.new.get<String>("name"))
         assertEquals(emptySet(), update.unchanged)
         assertEquals("y".repeat(10000), update.new.get<String>("motto"))
+    }
+
+    @Test
+    fun `an old row that came with its key alone gives the new one no NULLs`() {
+        // Set on the root, FULL does not reach the partition, which logs its key alone. pgoutput announces the root, and
+        // with it a whole old row.
+        run("INSERT INTO cohors VALUES (1, 10, repeat('m', 10000))")
+        run("UPDATE cohors SET id = 2 WHERE id = 1")
+
+        val (_, updated) = startPgOutput(TestDatabase.URL, TestDatabase.properties(), slot, listOf("cohortes"))
+            .use { it.collect(2) }
+
+        val update = assertIs<Change.Update>(updated.single())
+        assertEquals(setOf("motto"), update.unchanged)
+        assertEquals(listOf("id", "legion"), update.new.columnNames)
+    }
+
+    @Test
+    fun `a key too large for its row comes in the new row of an update that left it alone`() {
+        run("INSERT INTO epistula VALUES (repeat('e', 2500), false)")
+        run("UPDATE epistula SET sent = true")
+
+        val (_, updated) = start().use { it.collect(2) }
+
+        val update = assertIs<Change.Update>(updated.single())
+        assertEquals(emptySet(), update.unchanged)
+        assertEquals("e".repeat(2500), update.new.get<String>("incipit"))
+    }
+
+    @Test
+    fun `an update that brings a row into a filtered publication is an insert that names what it left unchanged`() {
+        run("INSERT INTO veteran VALUES (1, 'RETIRED', repeat('t', 10000))")
+        run("UPDATE veteran SET status = 'RECALLED' WHERE id = 1")
+
+        val (inserted) = startPgOutput(TestDatabase.URL, TestDatabase.properties(), slot, listOf("veterani"))
+            .use { it.collect(1) }
+
+        val insert = assertIs<Change.Insert>(inserted.single())
+        assertEquals(setOf("toga"), insert.unchanged)
+        assertEquals(listOf("id", "status"), insert.new.columnNames)
+        assertEquals("RECALLED", insert.new.get<String>("status"))
     }
 
     @Test

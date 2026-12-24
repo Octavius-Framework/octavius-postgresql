@@ -137,7 +137,7 @@ memory than the row being read. That makes three rules:
 
 | Change            | What it carries                                                                                                    |
 |:------------------|:-------------------------------------------------------------------------------------------------------------------|
-| `Change.Insert`   | `relation`, and the `new` row                                                                                      |
+| `Change.Insert`   | `relation`, the `new` row, and its [`unchanged`](#columns-an-update-did-not-send) columns                          |
 | `Change.Update`   | `relation`, the `old` row or `null`, the `new` row, and the [`unchanged`](#columns-an-update-did-not-send) columns |
 | `Change.Delete`   | `relation`, and the `old` row                                                                                      |
 | `Change.Truncate` | The truncated `relations`, `cascade` and `restartIdentity`                                                         |
@@ -186,11 +186,15 @@ the others. Reading one of those by name throws `MappingException(COLUMN_NOT_FOU
 > `null` as a toga that is `NULL`. Tests with short values never see either, since only a value large enough to be
 > TOASTed goes unsent.
 
+An insert can lack a value the same way. In a publication with a row filter, an update that brings a row in comes as an
+insert, without the TOASTed values it left as they were, and `Change.Insert.unchanged` names them.
+
 Two ways keep a class from meeting a column that did not come:
 
-* **`REPLICA IDENTITY FULL`** on the table. The old row then carries every value, the driver fills in those the new
-  one came without, and `unchanged` is always empty. PostgreSQL then writes the whole old row to the WAL for every
-  update and delete.
+* **`REPLICA IDENTITY FULL`** on the table. The old row then carries every value, the driver fills in those the new one
+  came without, and `unchanged` is always empty. PostgreSQL then writes the whole old row to the WAL for every update
+  and delete. A partitioned table needs it on each partition: set on the root alone it does not reach them, and with
+  `publish_via_partition_root` the `old` row then reads `NULL` for every column but the key.
 * **A class without the large columns**, such as `SenatorName(id, cognomen)`, or a `Map<String, V>`, which holds the
   columns that came.
 

@@ -10,8 +10,16 @@ sealed interface Change : TransactionEntry {
         val relation: PgRelation
     }
 
-    /** The [new] row of [relation]. */
-    class Insert internal constructor(override val relation: PgRelation, val new: Row) : OfRow {
+    /** The [new] row of [relation], which holds every column but the [unchanged] ones. */
+    class Insert internal constructor(
+        override val relation: PgRelation,
+        val new: Row,
+        /**
+         * The columns the server did not send. None, unless the insert was made of an update that brought the row into
+         * a publication with a row filter: those whose TOASTed values that update left as they were.
+         */
+        val unchanged: Set<String>
+    ) : OfRow {
         override fun toString(): String = "Insert($relation)"
     }
 
@@ -26,7 +34,7 @@ sealed interface Change : TransactionEntry {
         val new: Row,
         /**
          * The columns whose TOASTed values the update left as they were, which the server does not send; none
-         * under [ReplicaIdentity.FULL].
+         * where the [old] row came whole.
          */
         val unchanged: Set<String>
     ) : OfRow {

@@ -82,8 +82,8 @@ internal class PgOutputDecoder(val types: StreamTypes) {
             'I' -> {
                 val relation = relationOf(reader.int())
                 reader.expect('N')
-                val new = row(reader.data, relation.metadata, tuple(reader, relation), included = null)
-                PgOutputFrame.Of(Change.Insert(relation, new))
+                val tuple = tuple(reader, relation)
+                PgOutputFrame.Of(Change.Insert(relation, new(reader.data, relation, tuple), unchanged(relation, tuple)))
             }
             'U' -> PgOutputFrame.Of(update(reader, relationOf(reader.int())))
             'D' -> {
@@ -108,8 +108,9 @@ internal class PgOutputDecoder(val types: StreamTypes) {
     }
 
     /**
-     * Reads an update of [relation]. A whole old row, under `REPLICA IDENTITY FULL`, gives the values the new one
-     * came without; the new row carries only the columns that came, and the update names the others.
+     * Reads an update of [relation]. The old row gives the values the new one came without: all of them under
+     * `REPLICA IDENTITY FULL`, and otherwise a key too large for its row. A `NULL` in it stands for a value that was
+     * not sent, since a value left out of the new row is never `NULL`.
      */
     private fun update(reader: Reader, relation: PgRelation): Change.Update {
         val oldKind = reader.char()
@@ -119,22 +120,29 @@ internal class PgOutputDecoder(val types: StreamTypes) {
         }
         val newTuple = tuple(reader, relation)
 
-        if (oldKind == 'O' && oldTuple != null) {
+        if (oldTuple != null) {
             for (i in newTuple.lengths.indices) {
-                if (newTuple.lengths[i] == UNCHANGED && oldTuple.lengths[i] != UNCHANGED) {
+                if (newTuple.lengths[i] == UNCHANGED && oldTuple.lengths[i] >= 0) {
                     newTuple.offsets[i] = oldTuple.offsets[i]
                     newTuple.lengths[i] = oldTuple.lengths[i]
                 }
             }
         }
         val old = oldTuple?.let { old(reader.data, relation, it, oldKind) }
-        val sent = BooleanArray(newTuple.lengths.size) { newTuple.lengths[it] != UNCHANGED }
-        if (sent.all { it }) {
-            return Change.Update(relation, old, row(reader.data, relation.metadata, newTuple, included = null), emptySet())
-        }
-        val unchanged = relation.metadata.columnNames.filterIndexedTo(LinkedHashSet()) { i, _ -> !sent[i] }
+        return Change.Update(relation, old, new(reader.data, relation, newTuple), unchanged(relation, newTuple))
+    }
+
+    /** The columns of [relation] that [tuple] came without. */
+    private fun unchanged(relation: PgRelation, tuple: Tuple): Set<String> =
+        if (UNCHANGED !in tuple.lengths) emptySet()
+        else relation.metadata.columnNames.filterIndexedTo(LinkedHashSet()) { i, _ -> tuple.lengths[i] == UNCHANGED }
+
+    /** The new row of [relation], of the columns of [tuple] that came. */
+    private fun new(data: ByteArray, relation: PgRelation, tuple: Tuple): Row {
+        if (UNCHANGED !in tuple.lengths) return row(data, relation.metadata, tuple, included = null)
+        val sent = BooleanArray(tuple.lengths.size) { tuple.lengths[it] != UNCHANGED }
         val metadata = RowMetadata(relation.fields.filterIndexed { i, _ -> sent[i] }, types.mapper().catalog.dictionary)
-        return Change.Update(relation, old, row(reader.data, metadata, newTuple, sent), unchanged)
+        return row(data, metadata, tuple, sent)
     }
 
     /** The old row of [relation]: whole for [kind] `'O'`, of the key columns alone for `'K'`. */

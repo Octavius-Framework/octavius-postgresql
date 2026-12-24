@@ -66,6 +66,15 @@
   afterwards, as any other exception from the block does. The server's error came instead, and is now suppressed on
   what the block threw, whichever exception that is.
 
+- A logical replication stream reads an insert that comes without an unchanged TOASTed value, which an update makes when
+  it brings a row into a publication with a row filter. It ended with `IllegalArgumentException: 0 > -2`, and so did
+  every stream started from the slot after it. The new row lacks the column, and `Change.Insert.unchanged` names it, as
+  an update's does.
+
+- The new row of a replicated update no longer reads `NULL` for a large value the update left alone, where a partitioned
+  table is published through its root and only the root has `REPLICA IDENTITY FULL`. The column is named in `unchanged`.
+  A key too large for its row is in the new row, where it was missing.
+
 - A session opened from a URL or from properties fails with an exception of the driver's where TLS could not be
   negotiated. A bare `EOFException`, `SocketException` or `FileNotFoundException` got past every `catch` for an
   `OctaviusException`. A connection dropped before the server answers the `SSLRequest` is
