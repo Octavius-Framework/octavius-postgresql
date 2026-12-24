@@ -235,7 +235,8 @@ Without it each statement commits on its own, the descriptor is gone by the firs
 
 Failures leave `execute` as the driver's own `OctaviusException`s, the ones a session used directly throws, with their
 reason, SQLSTATE and query context intact. A connection the pool would not hand over is an `InitializationException`,
-with the driver's reason where there was one underneath and `CONNECTION_UNAVAILABLE` where the pool had none free.
+with the driver's reason where there was one underneath and `CONNECTION_UNAVAILABLE` where the pool had none free. One
+lost during its login is a `NetworkException`.
 Exceptions of your own thrown inside the block leave unchanged.
 
 The transaction manager does the same. It reports a connection it could not obtain as above, where Spring's own

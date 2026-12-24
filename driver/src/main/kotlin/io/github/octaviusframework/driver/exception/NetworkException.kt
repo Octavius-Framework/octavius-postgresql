@@ -7,7 +7,7 @@ enum class NetworkExceptionReason {
      * session was set to something the driver cannot work with. `details` says which.
      */
     CONNECTION_ERROR,
-    /** A read, the connect or the login timed out. */
+    /** A read or the login timed out. */
     CONNECTION_TIMEOUT,
     /** The connection was closed on this side, by `close()`, an abort or a pool; a call that raises this sent no statement. */
     CONNECTION_CLOSED

@@ -74,7 +74,8 @@ class OnConflictClause internal constructor() {
 
     /**
      * Leaves the existing row alone and hands it to `RETURNING`, which this action requires. [whereCondition]
-     * limits which conflicting rows are returned, and [locking] locks them, `FOR` included: `"FOR UPDATE"`.
+     * limits which conflicting rows are returned, and [locking] locks each of them, returned or not, `FOR` included:
+     * `"FOR UPDATE"`.
      *
      * Needs PostgreSQL 19; an older server refuses the statement as a syntax error.
      */

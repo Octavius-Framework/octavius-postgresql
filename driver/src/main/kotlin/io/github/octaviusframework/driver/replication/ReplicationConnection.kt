@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.replication
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import io.github.octaviusframework.driver.identifier.quoteAsPgIdentifier
@@ -44,6 +45,7 @@ private val logger = KotlinLogging.logger {}
  * @throws InvalidOperationException `INVALID_ARGUMENT` if [publications] is empty, [statusInterval] is not positive,
  *   [newSlot] comes with a [startLsn], or [typeSource] reaches another database than [url].
  * @throws InitializationException if no connection could be opened.
+ * @throws NetworkException if the connection was lost during the login.
  * @throws StatementException if the server refused the slot: a new one that exists, or one that does not.
  * @throws Throwable what [NewSlot.copy] threw, once the slot it was copying for is gone.
  */
@@ -104,6 +106,7 @@ fun startPgOutput(
  * @param statusInterval How often the stream tells the server what it has received and what was acknowledged.
  * @throws InvalidOperationException `INVALID_ARGUMENT` if [statusInterval] is not positive.
  * @throws InitializationException if no connection could be opened.
+ * @throws NetworkException if the connection was lost during the login.
  * @throws StatementException if the server refused the slot, such as one that does not exist.
  */
 fun startLogical(

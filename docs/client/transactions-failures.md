@@ -197,7 +197,7 @@ two reasons on one, which is what lets them land on opposite sides of this table
 | An operation the session's state forbids           | A statement that ran out of time                         |
 | A transaction whose state forbids the statement    | A session the server ended                               |
 | A routine's own assertion, falsified by the data   | Anything the driver gains later                          |
-| A session that could not be obtained at all        |                                                          |
+| A session that could not be obtained at all        | A connection lost, while logging in as well              |
 
 Everything on the left is a defect rather than an outcome (most of it the same on every run, the rest for the
 reasons given below), so a `Failure` branch would be a slower way of reaching a stack trace. Everything

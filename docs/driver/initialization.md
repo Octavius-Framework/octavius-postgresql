@@ -157,8 +157,9 @@ val pool = HikariDataSource(HikariConfig().apply {
 ### Failures, closing and auto-commit
 
 Constructing the pool opens a connection, so a driver failure surfaces there as HikariCP's `PoolInitializationException`
-with the driver's exception as its cause, which `e.findOctaviusCause() ?: e` gets. A borrow throws the
-`InitializationException` itself.
+with the driver's exception as its cause, which `e.findOctaviusCause() ?: e` gets. A borrow throws the driver's
+exception itself: an [`InitializationException`](exceptions.md#4-initializationexception), or a `NetworkException` where
+the connection was lost during the login.
 
 Closing a session borrowed from a pool returns its connection, and anything asked of the session afterwards is refused
 with `InvalidOperationException(RESOURCE_CLOSED)`, as it is when `connection.close()` returned the connection first.

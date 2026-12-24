@@ -350,9 +350,10 @@ val tribeId = db.insertInto("tribes")
 It needs `returning`, and it needs PostgreSQL 19. The builder does not check the server's version: PostgreSQL 18
 refuses the statement with `StatementException(SYNTAX_ERROR)`.
 
-`doSelect(whereCondition = …)` returns only the conflicting rows that meet the condition, with `excluded` in scope
-as in `doUpdate`. `doSelect(locking = "FOR UPDATE")` locks the row it returns, for a transaction that goes on to
-change it. The clause is written with `FOR` in it, as in [`locking`](#clauses-that-disappear).
+`doSelect(whereCondition = …)` returns only the conflicting rows that meet the condition, with `excluded` in scope as in
+`doUpdate`. `doSelect(locking = "FOR UPDATE")` locks the row that was already there, for a transaction that goes on to
+change it, and does so also where a `whereCondition` leaves that row out of the result. The clause is written with `FOR`
+in it, as in [`locking`](#clauses-that-disappear).
 
 On PostgreSQL 18, `doUpdate` is the way to the same id: an `UPDATE` happened, so `RETURNING` reports it. Where there
 is nothing worth updating, the idiom is to assign a column to itself: `doUpdate("name = excluded.name")`. That is a

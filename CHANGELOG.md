@@ -22,6 +22,23 @@
 - **[BREAKING]** An IPv6 address in an `inet` or `cidr` reads as PostgreSQL writes it, `2001:db8::1`, where it was
   `2001:db8:0:0:0:0:0:1`. Code that compares it with an address in the long form has to change.
 
+- **[BREAKING]** An IPv4-mapped IPv6 address, such as `::ffff:10.0.0.1`, stays IPv6 in an `inet` or `cidr`, both ways.
+  It was read and sent as the IPv4 address, and with a prefix length over 32 the server refused it. Code that looks for
+  `10.0.0.1` in what it reads has to change.
+
+- **[BREAKING]** A `String` sent as `inet` or `cidr` has to be a whole address, with a prefix length or without, and
+  anything else is refused with `CodecException(ENCODING)`. An empty string went out as `127.0.0.1`, `10.1` as
+  `10.0.0.1`, and a host name was looked up in DNS. For PostgreSQL's shortened forms, cast in the SQL: `$1::cidr`. A
+  zone, as in `fe80::1%eth0`, went missing on the way and has to be cut off first.
+
+- **[BREAKING]** A row that cannot be mapped fails the call with its own exception, a `MappingException`,
+  `CodecException` or `TypeException`, also where the server reports an error after it. The server's error came instead,
+  with no trace of what had failed first, and is now suppressed on what is thrown.
+
+- **[BREAKING]** Where a `DataSource` opens a connection and it drops before the server answers the `SSLRequest`, the
+  borrow throws `NetworkException(CONNECTION_ERROR)`, as for a drop later in the login. It was an
+  `InitializationException`.
+
 #### Fixed
 
 - A `JsonArray` in a collection goes out as one element of the `jsonb[]`, where it was taken for a dimension of the
@@ -29,13 +46,6 @@
   inserted a row for each of their elements; `listOf(JsonArray(emptyList()))` went out as `{}`; and a list mixing
   arrays with other documents was refused as not rectangular. An empty `List<JsonArray>` property is typed by
   `toDataMap()` as well.
-
-- An IPv4-mapped IPv6 address, such as `::ffff:10.0.0.1`, stays IPv6 in an `inet` or `cidr`, both ways. It was read and
-  sent as the IPv4 address, and with a prefix length over 32 the server refused it.
-
-- A `String` sent as `inet` or `cidr` has to be a whole address, with a prefix length or without, and anything else is
-  refused with `CodecException(ENCODING)`. An empty string went out as `127.0.0.1`, `10.1` as `10.0.0.1`, and a host name
-  was looked up in DNS. For PostgreSQL's shortened forms, cast in the SQL: `$1::cidr`.
 
 - An `Error` thrown by a `ResultConverter` or by the block of `forEachRow`, `forEachObject` or `forEachField`, such as
   the `NotImplementedError` of a `TODO()`, no longer leaves the rest of the result on the connection. On a result large
@@ -47,13 +57,13 @@
   `copyOut`, comes back also where the connection is lost while the rest is drained, with the `NetworkException`
   suppressed on it. The `NetworkException` came instead, and what had failed first was nowhere to be found.
 
-- An `OctaviusException` thrown by the block of a `forEach…` method, or by mapping a row, comes back ahead of an error the
-  server sends afterwards, as any other exception from the block does. The server's error came instead, with no trace of
-  what had failed first. It is suppressed now on what is thrown, whichever exception that is.
+- An `OctaviusException` thrown by the block of a `forEach…` method comes back ahead of an error the server sends
+  afterwards, as any other exception from the block does. The server's error came instead, and is now suppressed on
+  what the block threw, whichever exception that is.
 
-- A login that fails while TLS is being negotiated raises an exception of the driver's, where a bare `EOFException`,
-  `SocketException` or `FileNotFoundException` got past every `catch` for an `OctaviusException`, and on a JDBC
-  connection for a `SQLException`. A connection dropped before the server answers the `SSLRequest` is
+- A session opened from a URL or from properties fails with an exception of the driver's where TLS could not be
+  negotiated. A bare `EOFException`, `SocketException` or `FileNotFoundException` got past every `catch` for an
+  `OctaviusException`. A connection dropped before the server answers the `SSLRequest` is
   `NetworkException(CONNECTION_ERROR)`; one dropped during the handshake, and an `sslrootcert` that cannot be read, are
   `InitializationException(SSL_ERROR)`.
 
@@ -73,9 +83,9 @@
 #### Added
 
 - `onConflict { doSelect() }` renders PostgreSQL 19's `ON CONFLICT … DO SELECT`, so `returning("id")` gives the id of a
-  row that was already there without writing to it. `whereCondition` limits which rows come back and `locking` locks
-  them, as in `doSelect(locking = "FOR UPDATE")`. PostgreSQL 18 refuses the statement with
-  `StatementException(SYNTAX_ERROR)`.
+  row that was already there without writing to it. `whereCondition` limits which rows come back, and `locking`, as
+  in `doSelect(locking = "FOR UPDATE")`, locks the row that was there whether it comes back or not. PostgreSQL 18
+  refuses the statement with `StatementException(SYNTAX_ERROR)`.
 
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
