@@ -3,6 +3,7 @@ package io.github.octaviusframework.client.query
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -215,6 +216,28 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
                 }
                 .toSql()
         )
+    }
+
+    @Test
+    fun `ON CONFLICT DO SELECT puts the lock before the condition, and leaves out what is blank`() {
+        fun insert(action: OnConflictClause.() -> Unit) = db.insertInto("legions").value("name")
+            .onConflict {
+                onColumns("name")
+                action()
+            }
+            .returning("id")
+            .toSql()
+
+        assertEquals(
+            "INSERT INTO legions (name)\nVALUES (@name)\nON CONFLICT (name) DO SELECT\nRETURNING id",
+            insert { doSelect() }
+        )
+        assertEquals(
+            "INSERT INTO legions (name)\nVALUES (@name)\n" +
+                "ON CONFLICT (name) DO SELECT FOR UPDATE WHERE legions.strength > 0\nRETURNING id",
+            insert { doSelect(whereCondition = "legions.strength > 0", locking = "FOR UPDATE") }
+        )
+        assertEquals(insert { doSelect() }, insert { doSelect(whereCondition = " ", locking = " ") })
     }
 
     @Test
@@ -456,6 +479,37 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
         val rows = db.select("name", "strength").from("builder_legions").fetchRows()
         assertEquals(1, rows.size)
         assertEquals(5000, rows.single().get<Int>("strength"))
+    }
+
+    @Test
+    fun `ON CONFLICT DO SELECT returns the row already there, unchanged`() {
+        val version = db.rawQuery("SELECT current_setting('server_version_num')::int").fetchFieldStrict<Int>()
+        assumeTrue(version >= 190000, "ON CONFLICT DO SELECT needs PostgreSQL 19.")
+
+        val insert = db.insertInto("builder_legions")
+            .values(listOf("name", "strength"))
+            .returning("id", "name", "strength")
+        val plain = insert.copy().onConflict {
+            onColumns("name")
+            doSelect()
+        }
+        val conditional = insert.copy().onConflict {
+            onColumns("name")
+            doSelect(whereCondition = "builder_legions.strength < excluded.strength", locking = "FOR UPDATE")
+        }
+
+        val created = plain.fetchObjectStrict<Legion>("name" to "IX Hispana", "strength" to 4800)
+        assertEquals(4800, created.strength)
+        assertEquals(created, plain.fetchObjectStrict<Legion>("name" to "IX Hispana", "strength" to 5000))
+
+        assertEquals(
+            listOf(created),
+            conditional.fetchObjects<Legion>("name" to "IX Hispana", "strength" to 5000)
+        )
+        assertEquals(
+            emptyList(),
+            conditional.fetchObjects<Legion>("name" to "IX Hispana", "strength" to 100)
+        )
     }
 
     @Test

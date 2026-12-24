@@ -72,10 +72,24 @@ class OnConflictClause internal constructor() {
         doUpdate(setMap.entries.joinToString(", ") { (column, expression) -> "$column = $expression" }, whereCondition)
     }
 
+    /**
+     * Leaves the existing row alone and hands it to `RETURNING`, which this action requires. [whereCondition]
+     * limits which conflicting rows are returned, and [locking] locks them, `FOR` included: `"FOR UPDATE"`.
+     *
+     * Needs PostgreSQL 19; an older server refuses the statement as a syntax error.
+     */
+    fun doSelect(whereCondition: String? = null, locking: String? = null) {
+        action = buildString {
+            append("DO SELECT")
+            if (!locking.isNullOrBlank()) append(' ').append(locking)
+            if (!whereCondition.isNullOrBlank()) append(" WHERE ").append(whereCondition)
+        }
+    }
+
     internal fun render(): String {
         val chosen = action
         requireBuildable(chosen != null) {
-            "ON CONFLICT was opened but no action was chosen; call doNothing() or doUpdate()."
+            "ON CONFLICT was opened but no action was chosen; call doNothing(), doUpdate() or doSelect()."
         }
         return buildString {
             append("\nON CONFLICT")

@@ -256,13 +256,13 @@ db.insertInto("census")
 
 Two decisions go in it. **What to conflict on**: `onColumns("citizen_id", …)` for a unique index over those
 columns, `onColumns("citizen_id", where = "revoked_at IS NULL")` for a partial one, or
-`onConstraint("census_citizen_uq")` for a named constraint. **What to do about it**: `doNothing()`, or
-`doUpdate(…)`.
+`onConstraint("census_citizen_uq")` for a named constraint. **What to do about it**: `doNothing()`,
+`doUpdate(…)`, or on PostgreSQL 19 `doSelect(…)`.
 
 The target is optional and the action is not: a clause saying what to conflict on and nothing about what to do
 is not a clause, and it is refused when the query renders. Whether you may leave the target out is
 PostgreSQL's rule rather than this builder's: it infers one for `DO NOTHING`, and requires one for
-`DO UPDATE`.
+`DO UPDATE` and `DO SELECT`.
 
 `doUpdate` takes the `SET` body as it stands, as column-to-expression pairs, or as a map, the same assignment
 three ways:
@@ -323,18 +323,43 @@ as readily as a column name.
 > which says "nothing was inserted" and is not the id of the row that is sitting there. Reach for it when that
 > was the question; it is no use when the id was.
 >
-> **When you want the id either way, `doUpdate` is the answer**: an `UPDATE` happened, so `RETURNING` reports
-> it. Where there is nothing worth updating, the idiom is to assign a column to itself:
-> `doUpdate("citizen_id = excluded.citizen_id")`. That is a real write, not a no-op: the row is rewritten in
-> place of being left alone, so an upsert run hot leaves dead tuples behind for rows that did not change. A
-> `whereCondition` excluding the row puts you back in the empty-result case, for the same reason as
-> `DO NOTHING`.
+> When you want the id either way, use [`doSelect`](#the-row-that-was-already-there) or `doUpdate`.
 >
 > The whole matrix is under
 > [Nullability and the Strict variants](../driver/queries.md#nullability-and-the-strict-variants).
 
 Bulk upserts are a different shape and belong to the driver: one `UNNEST` statement with `ON CONFLICT` over it
 beats a loop of these by the round trips alone. See [Bulk Writes](../driver/bulk-writes.md#upserts).
+
+### The row that was already there
+
+`doSelect()` leaves the existing row alone and returns it, so one statement gives the id of a row it has just
+inserted and of one that was there before:
+
+```kotlin
+val tribeId = db.insertInto("tribes")
+    .value("name")
+    .onConflict {
+        onColumns("name")
+        doSelect()
+    }
+    .returning("id")
+    .fetchFieldStrict<Int>("name" to "Cornelia")
+```
+
+It needs `returning`, and it needs PostgreSQL 19. The builder does not check the server's version: PostgreSQL 18
+refuses the statement with `StatementException(SYNTAX_ERROR)`.
+
+`doSelect(whereCondition = …)` returns only the conflicting rows that meet the condition, with `excluded` in scope
+as in `doUpdate`. `doSelect(locking = "FOR UPDATE")` locks the row it returns, for a transaction that goes on to
+change it. The clause is written with `FOR` in it, as in [`locking`](#clauses-that-disappear).
+
+On PostgreSQL 18, `doUpdate` is the way to the same id: an `UPDATE` happened, so `RETURNING` reports it. Where there
+is nothing worth updating, the idiom is to assign a column to itself: `doUpdate("name = excluded.name")`. That is a
+real write, not a no-op: the row is rewritten in place of being left alone, so an upsert run hot leaves dead tuples
+behind for rows that did not change.
+
+With either action, a `whereCondition` that excludes the row leaves the result empty, as `DO NOTHING` does.
 
 ## A Query Is a Value
 

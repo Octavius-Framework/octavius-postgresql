@@ -68,6 +68,15 @@
   constraint. On a pooled connection the session said `false` while each statement was already committed on its own, and
   a `rollback()` was refused with `AUTO_COMMIT_VIOLATION`.
 
+### Client
+
+#### Added
+
+- `onConflict { doSelect() }` renders PostgreSQL 19's `ON CONFLICT … DO SELECT`, so `returning("id")` gives the id of a
+  row that was already there without writing to it. `whereCondition` limits which rows come back and `locking` locks
+  them, as in `doSelect(locking = "FOR UPDATE")`. PostgreSQL 18 refuses the statement with
+  `StatementException(SYNTAX_ERROR)`.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver
