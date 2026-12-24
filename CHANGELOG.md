@@ -92,6 +92,19 @@
   in `doSelect(locking = "FOR UPDATE")`, locks the row that was there whether it comes back or not. PostgreSQL 18
   refuses the statement with `StatementException(SYNTAX_ERROR)`.
 
+#### Fixed
+
+- `value`, `values`, `setValue` and `setValues` refuse a quoted column with `InvalidOperationException(INVALID_ARGUMENT)`.
+  `setValue("\"order\"")` rendered `"order" = @"order"`, which is no parameter but PostgreSQL's `@` operator: a numeric
+  column was set to the absolute value of what it held, the value passed was dropped, and the call returned 1. Name the
+  parameter with `setExpression("\"order\"", "@position")`, or `valueExpression` in an `INSERT`.
+
+- A class registered as a dynamic type without `@Serializable` is refused with
+  `InvalidOperationException(INVALID_ARGUMENT)`, by hand or by the scan, where an exception of kotlinx.serialization came
+  out.
+
+- `registerAnnotatedTypes` registers annotated classes that are `private`. It went past them without a word.
+
 ### Migrations
 
 #### Fixed

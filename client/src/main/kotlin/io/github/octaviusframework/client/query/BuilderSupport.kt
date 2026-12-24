@@ -14,6 +14,18 @@ internal inline fun requireBuildable(value: Boolean, message: () -> String) {
 }
 
 /**
+ * The `@column` placeholder for [column]. A quoted name is refused, with [expressionMethod] to go through instead:
+ * `@"order"` is no parameter but PostgreSQL's own `@`, the absolute value of what the column already holds.
+ */
+internal fun placeholderOf(column: String, expressionMethod: String): String {
+    requireBuildable('"' !in column) {
+        "A quoted column cannot name its own parameter. Name the parameter yourself: " +
+            "$expressionMethod(column, \"@name\") for $column."
+    }
+    return "@$column"
+}
+
+/**
  * The `WITH` clause every builder carries. A field rather than a base class, so `with` and `recursive` return
  * each builder's own type.
  */

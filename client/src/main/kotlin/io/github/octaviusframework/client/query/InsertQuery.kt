@@ -142,10 +142,12 @@ class InsertQuery internal constructor(
     fun recursive(): InsertQuery = apply { cte.recursive = true }
 
     /** Declares one column, taking its value from the `@column` parameter. */
-    fun value(column: String): InsertQuery = apply { addAssignment(column, "@$column") }
+    fun value(column: String): InsertQuery = apply {
+        addAssignment(column, placeholderOf(column, "valueExpression"))
+    }
 
     /** Declares columns, each taking its value from the parameter of the same name. */
-    fun values(columns: List<String>): InsertQuery = apply { columns.forEach { addAssignment(it, "@$it") } }
+    fun values(columns: List<String>): InsertQuery = apply { columns.forEach { value(it) } }
 
     /**
      * Declares columns from [data]'s keys, each taking its value from the parameter of the same name. The map's

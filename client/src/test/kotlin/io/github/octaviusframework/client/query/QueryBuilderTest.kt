@@ -309,6 +309,16 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `a quoted column is refused where it would have to name its own parameter`() {
+        // Left alone, @"order" is PostgreSQL's own @ operator on the column: its absolute value, and the parameter lost.
+        val quoted = "\"order\""
+        assertRefuses("setValue") { db.update("legions").setValue(quoted) }
+        assertRefuses("setValues") { db.update("legions").setValues(mapOf(quoted to 1)) }
+        assertRefuses("value") { db.insertInto("legions").value(quoted) }
+        assertRefuses("values") { db.insertInto("legions").values(listOf("id", quoted)) }
+    }
+
+    @Test
     fun `an update without a where is refused`() {
         // Not a limitation - a decision. rawQuery() is where a whole-table update is written, and there it
         // is visible to whoever reads the diff.

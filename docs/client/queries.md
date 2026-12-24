@@ -85,6 +85,9 @@ import io.github.octaviusframework.driver.identifier.quoteAsPgIdentifier
 db.select("*").from(tenantTable.quoteAsPgIdentifier()).fetchRows()
 ```
 
+A quoted column cannot name its own parameter, so `value` and `setValue` refuse one. Name the parameter
+yourself there, as in `setExpression(column.quoteAsPgIdentifier(), "@value")`.
+
 ### The four builders
 
 | Builder                | Required before it renders                                     |

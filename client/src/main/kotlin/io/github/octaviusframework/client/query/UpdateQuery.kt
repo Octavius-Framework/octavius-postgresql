@@ -35,10 +35,12 @@ class UpdateQuery internal constructor(
     fun recursive(): UpdateQuery = apply { cte.recursive = true }
 
     /** Assigns one column from the `@column` parameter. */
-    fun setValue(column: String): UpdateQuery = apply { addAssignment(column, "@$column") }
+    fun setValue(column: String): UpdateQuery = apply {
+        addAssignment(column, placeholderOf(column, "setExpression"))
+    }
 
     /** Assigns each column from the parameter of the same name. */
-    fun setValues(columns: List<String>): UpdateQuery = apply { columns.forEach { addAssignment(it, "@$it") } }
+    fun setValues(columns: List<String>): UpdateQuery = apply { columns.forEach { setValue(it) } }
 
     /**
      * Assigns the columns named by [data]'s keys, each from the parameter of the same name. The map's values are

@@ -129,7 +129,7 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
 
     /** Registers [T], which has to be `@Serializable`, under [typeName]. */
     inline fun <reified T : Any> register(typeName: String) {
-        register(T::class, serializer<T>(), typeName)
+        register(T::class, serializerOf(T::class) { serializer<T>() }, typeName)
     }
 
     /**
@@ -137,7 +137,7 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
      * overloads taking a name ignore the annotation.
      */
     inline fun <reified T : Any> register() {
-        register(T::class, serializer<T>(), declaredTypeNameOf(T::class))
+        register(T::class, serializerOf(T::class) { serializer<T>() }, declaredTypeNameOf(T::class))
     }
 
     /**
@@ -195,10 +195,21 @@ class DynamicTypes internal constructor(private val client: OctaviusClient) {
         }
     }
 
+    /** What [find] finds for [kClass], refused as `INVALID_ARGUMENT` where kotlinx.serialization has nothing. */
+    @PublishedApi
+    internal inline fun <S> serializerOf(kClass: KClass<*>, find: () -> S): S = try {
+        find()
+    } catch (e: IllegalArgumentException) {
+        throw InvalidOperationException(
+            InvalidOperationExceptionReason.INVALID_ARGUMENT,
+            details = "${kClass.simpleName} cannot be registered as a dynamic type: ${e.message}"
+        )
+    }
+
     /** Registers [kClass], which has to be `@Serializable`, with the serializer its type resolves to. */
     @Suppress("UNCHECKED_CAST")
     fun register(kClass: KClass<*>, typeName: String) {
-        val serializer = serializer(kClass.createType()) as KSerializer<Any>
+        val serializer = serializerOf(kClass) { serializer(kClass.createType()) } as KSerializer<Any>
         register(kClass as KClass<Any>, serializer, typeName)
     }
 

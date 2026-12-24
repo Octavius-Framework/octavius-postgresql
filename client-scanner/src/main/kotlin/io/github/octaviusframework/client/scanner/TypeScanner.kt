@@ -165,6 +165,7 @@ private class Annotated(
 private fun findAnnotated(packages: List<String>, classLoader: ClassLoader?): Annotated {
     val graph = ClassGraph()
         .enableAnnotationInfo()
+        .ignoreClassVisibility()
         .acceptPackages(*packages.toTypedArray())
         .let { if (classLoader != null) it.overrideClassLoaders(classLoader) else it }
 

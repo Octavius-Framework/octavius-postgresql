@@ -113,11 +113,11 @@ dataSource.getOctaviusSession().use { second -> … }
 db.transaction(propagation = TransactionPropagation.REQUIRES_NEW) { … }
 ```
 
-| Mode           | Inside an existing transaction                                                                                  |
-|----------------|-----------------------------------------------------------------------------------------------------------------|
-| `REQUIRED`     | Joins it. The inner block does not commit; the outermost one decides, and a failure anywhere takes it all down. |
-| `REQUIRES_NEW` | Suspends it and runs on a session of its own. Neither can roll the other back.                                  |
-| `NESTED`       | Runs inside a savepoint. A failure rolls back to it and leaves the surrounding transaction usable.              |
+| Mode           | Inside an existing transaction                                                                                                                     |
+|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `REQUIRED`     | Joins it. The inner block does not commit; the outermost one decides, and a failure that leaves it, or that the server reports, takes it all down. |
+| `REQUIRES_NEW` | Suspends it and runs on a session of its own. Neither can roll the other back.                                                                     |
+| `NESTED`       | Runs inside a savepoint. A failure rolls back to it and leaves the surrounding transaction usable.                                                 |
 
 `REQUIRED` is the default and the one that makes a repository function composable.
 
