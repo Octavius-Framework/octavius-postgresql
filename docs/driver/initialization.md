@@ -189,6 +189,11 @@ for the next borrower. The typed API is the tracked path, `session.transactionIs
 `session.notifications.listen`, and a per-connection default belongs in a [startup parameter](#startup-parameters),
 which every connection starts with. Ordinary queries leave nothing behind on the server.
 
+**Read-only and the isolation level are set on the pool instead**, as HikariCP's `isReadOnly` and
+`transactionIsolation`, which a connection goes back to after a session changed either. A
+`default_transaction_read_only` or `default_transaction_isolation` from a startup parameter, the role or the database is
+lost at that point: the next borrower can write, or runs at `READ COMMITTED`.
+
 ## Session health and lifecycle
 
 `isValid(timeout)` proves the connection alive with a protocol `Sync`, which runs no statement, and is what HikariCP
