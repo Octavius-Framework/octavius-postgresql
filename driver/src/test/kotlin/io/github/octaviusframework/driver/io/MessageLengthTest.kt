@@ -123,6 +123,21 @@ class MessageLengthTest {
     }
 
     @Test
+    fun `a row the heap has no room for breaks the stream rather than leave it halfway through the message`() {
+        // Left as it was, the stream would give the next exchange the row's own bytes as messages.
+        val huge = byteArrayOf('D'.code.toByte(), 0x7f, -1, -1, -1, 0, 2) + ByteArray(64)
+        login(loggedIn + nameColumns + huge) { stream, _ ->
+            stream.receiveMessage()
+            assertThrows<OutOfMemoryError> { stream.receiveMessage() }
+
+            assertTrue(stream.isBroken)
+            assertEquals("A message was left half-read, so the connection was closed", stream.brokenBecause)
+            val next = assertThrows<NetworkException> { stream.beginExchange() }
+            assertEquals(NetworkExceptionReason.CONNECTION_ERROR, next.reason)
+        }
+    }
+
+    @Test
     fun `a DataRow of another number of columns than its RowDescription breaks the stream`() {
         // Taken in, the second row's nomen would be the first row's, left in the shared buffer.
         val short = row("Marcus")

@@ -437,6 +437,11 @@ internal class PgStream(
             val because = "A read failed: ${e.message}"
             markBroken(because)
             throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
+        } catch (e: Error) {
+            // A constant: after an OutOfMemoryError there may be no room to build a text.
+            markBroken("A message was left half-read, so the connection was closed")
+            dropSocket()
+            throw e
         }
     }
 

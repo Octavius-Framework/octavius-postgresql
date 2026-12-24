@@ -361,6 +361,8 @@ internal class QueryExecutor(
                             rows.add(transform(Row(msg.rawData, msg.columnOffsets, msg.columnLengths, rowMetadata!!, mapper)))
                         } catch (e: Throwable) {
                             failure.thrown = e
+                            // Nobody gets them now, and where they filled the heap, the rest could not be read.
+                            rows.clear()
                         }
                     }
                 }

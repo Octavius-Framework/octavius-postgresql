@@ -53,6 +53,11 @@
   be answered with the result of the one before. A `NoticeHandler` that throws an `Error` is logged as one that throws
   an exception is, and a stream that throws one into `copyIn` or `copyOut` ends the `COPY`.
 
+- A result that does not fit in memory no longer spoils the connection it came on. After an `OutOfMemoryError` over one
+  large value the rest of that value stayed unread, so the next statement, on a pool the next borrower's, failed or
+  waited for an answer that was not coming; the connection is closed now, and a pool opens another. Where it was the
+  number of rows, the ones already read are let go, so that the rest can be read past and the connection kept.
+
 - An exception thrown by the block of a `forEach…` method, by a `ResultConverter`, or by the stream given to `copyIn` or
   `copyOut`, comes back also where the connection is lost while the rest is drained, with the `NetworkException`
   suppressed on it. The `NetworkException` came instead, and what had failed first was nowhere to be found.
