@@ -122,6 +122,14 @@ class MigrationDiscoveryTest {
     }
 
     @Test
+    fun `an object is refused at the scan, its constructor being private`() {
+        val e = assertThrows<MigrationException> { discover(codePackages = listOf("$fixtures.objects")) }
+
+        assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
+        assertTrue(e.details!!.contains("V61__Is_an_object"), "should name the class: ${e.details}")
+    }
+
+    @Test
     fun `a class whose name is not a migration name is refused`() {
         val e = assertThrows<MigrationException> { discover(codePackages = listOf("$fixtures.badname")) }
         assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)

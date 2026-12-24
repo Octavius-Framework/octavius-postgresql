@@ -113,6 +113,18 @@
   nothing at all where the history table is. It sent `CREATE SCHEMA IF NOT EXISTS` every time, which PostgreSQL refuses
   such a role whether or not there is anything to create.
 
+- A Kotlin migration that is `private` is found and runs, where the scan went past it without a word. A `private` helper
+  that implements `OctaviusMigration` in a scanned package is held to the naming rule from now on, as a public one is.
+
+- An `object`, or a class with a private constructor, is refused as a migration during the scan, where it failed when its
+  turn came, with the migrations before it already committed.
+
+- A `.sql` file saved with a byte-order mark runs, where it failed with `StatementException(SYNTAX_ERROR)`, and its
+  `octavius:no-transaction` is read.
+
+- The history table and the baseline row are written in one transaction. A run that died between them left a table with
+  no baseline in it, and the next one would have applied every migration below it to a database that has them.
+
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
 ### Driver

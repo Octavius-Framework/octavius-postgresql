@@ -15,8 +15,9 @@ import kotlin.io.path.readText
  *
  * @property fileName The name on its own, which is the migration's identity.
  * @property origin Where it was found, which is not - see [DiscoveredMigration.origin].
- * @property content The text, decoded as UTF-8. Migrations are read as UTF-8 wherever they come from; a file
- * saved in something else arrives with replacement characters in it, and its checksum records them.
+ * @property content The text, decoded as UTF-8 and without a byte-order mark. Migrations are read as UTF-8 wherever
+ * they come from; a file saved in something else arrives with replacement characters in it, and its checksum records
+ * them.
  */
 internal data class FoundFile(val fileName: String, val origin: String, val content: String)
 
@@ -34,6 +35,9 @@ internal object SqlSources {
 
     private const val CLASSPATH_PREFIX = "classpath:"
     private const val FILESYSTEM_PREFIX = "filesystem:"
+
+    /** What some editors open a UTF-8 file with, and PostgreSQL would read as the start of the first word. */
+    private const val BYTE_ORDER_MARK = "\uFEFF"
 
     /** Every migration file in [locations], in no particular order - ordering is decided later, by version. */
     fun findAll(locations: List<String>, classLoader: ClassLoader?): List<FoundFile> {
@@ -64,7 +68,7 @@ internal object SqlSources {
                     FoundFile(
                         fileName = resource.path.substringAfterLast('/'),
                         origin = "$CLASSPATH_PREFIX${resource.path}",
-                        content = resource.use { it.load().decodeToString() }
+                        content = resource.use { it.load().decodeToString() }.removePrefix(BYTE_ORDER_MARK)
                     )
                 }
         }
@@ -87,7 +91,7 @@ internal object SqlSources {
         return Files.walk(root).use { paths ->
             paths.filter { it.isRegularFile() }
                 .filter { it.name.endsWith(SUFFIX, ignoreCase = true) }
-                .map { file -> FoundFile(file.name, file.toString(), file.readText()) }
+                .map { file -> FoundFile(file.name, file.toString(), file.readText().removePrefix(BYTE_ORDER_MARK)) }
                 .toList()
         }
     }

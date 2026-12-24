@@ -29,7 +29,6 @@ internal class MigrationHistory(private val schema: String, private val table: S
         val schemaExists = session.createNativeQuery("SELECT to_regnamespace($1) IS NOT NULL")
             .fetchFieldStrict<Boolean>(quotedSchema)
 
-        // In auto-commit this query is one implicit transaction, so all of it is there or none.
         session.createNativeQuery(
             """
             ${if (schemaExists) "" else "CREATE SCHEMA $quotedSchema;"}

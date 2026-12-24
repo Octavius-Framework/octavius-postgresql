@@ -148,7 +148,10 @@ internal class MigrationRunner(private val history: MigrationHistory) {
         /** Builds the migration from the class the scan loaded, which is also where its static initialiser runs. */
         fun instantiate(migration: DiscoveredMigration.Code): OctaviusMigration =
             try {
-                migration.migrationClass.getDeclaredConstructor().newInstance() as OctaviusMigration
+                val constructor = migration.migrationClass.getDeclaredConstructor()
+                // The constructor of a `private` class is public and out of reach all the same.
+                constructor.isAccessible = true
+                constructor.newInstance() as OctaviusMigration
             } catch (e: InvocationTargetException) {
                 throw failureOf(migration, e.targetException)
             } catch (e: Throwable) {

@@ -90,9 +90,11 @@ class V3__Backfill_provinces : OctaviusMigration {
 }
 ```
 
-It needs a constructor taking no arguments, and it is built once, immediately before it runs: it is not a
-bean, and nothing of yours runs at startup for a migration that was applied months ago. A class with no such
-constructor is refused by name during the scan rather than when its turn comes.
+It needs a constructor taking no arguments, and it is built immediately before it runs: it is not a bean, and
+nothing of yours runs at startup for a migration that was applied months ago, unless it
+[declared a checksum](#the-checksum-a-class-does-not-have). A class with no such constructor, or with a
+private one, as an `object` has, is refused by name during the scan rather than when its turn comes. A `private`
+class does as well as any.
 
 Inside `migrate` the session is the driver's own, and a transaction is already open unless the migration said
 otherwise:

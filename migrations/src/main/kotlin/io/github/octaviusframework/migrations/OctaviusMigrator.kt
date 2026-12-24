@@ -94,13 +94,16 @@ class OctaviusMigrator private constructor(
 
         val report = lock.withLock(session) {
             // A database with no history table is also the only one that can still be adopted at a baseline.
+            // In one transaction, or a run that died in between would leave a table that says it was not adopted.
             if (!history.exists(session)) {
-                history.bootstrap(session)
-                if (baselineVersion != null) {
-                    logger.info {
-                        "No history table here yet - adopting this database at version ${baselineVersion.canonical}"
+                session.transaction.required {
+                    history.bootstrap(this)
+                    if (baselineVersion != null) {
+                        logger.info {
+                            "No history table here yet - adopting this database at version ${baselineVersion.canonical}"
+                        }
+                        history.recordBaseline(this, baselineVersion)
                     }
-                    history.recordBaseline(session, baselineVersion)
                 }
             }
 

@@ -1,5 +1,6 @@
 package io.github.octaviusframework.migrations
 
+import io.github.octaviusframework.driver.exception.PermissionDeniedException
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import io.github.octaviusframework.driver.notice.NoticeHandler
@@ -507,6 +508,35 @@ class OctaviusMigratorTest {
         }
     }
 
+    // ---------------------------------------------------------------- what a migration may look like
+
+    @Test
+    fun `a private class runs as any other does`() {
+        val report = migrate(
+            MigratorConfig(
+                sqlLocations = emptyList(),
+                codePackages = listOf("io.github.octaviusframework.migrations.fixtures.hidden"),
+                historySchema = schema,
+                historyTable = "history"
+            )
+        )
+
+        assertEquals(listOf("Is private"), report.applied.map { it.description })
+    }
+
+    @Test
+    fun `a file saved with a byte-order mark runs, directive included, and is the same file without it`(@TempDir dir: Path) {
+        val table = dir.resolve("V1__first.sql")
+        table.writeText("\uFEFF" + creates("first"))
+        // Refused in a transaction, so it runs only where the directive was read.
+        dir.resolve("V2__vacuum.sql").writeText("\uFEFF-- octavius:no-transaction\nVACUUM $schema.first;")
+
+        assertEquals(2, migrate(migrationConfig(dir)).applied.size)
+
+        table.writeText(creates("first"))
+        assertEquals(MigrationStatus.APPLIED, validate(migrationConfig(dir)).first().status)
+    }
+
     // ---------------------------------------------------------------- a checksum declared in Kotlin
 
     private val declared = MigratorConfig(
@@ -561,6 +591,30 @@ class OctaviusMigratorTest {
             // With the history table there, a run that has nothing to apply creates nothing at all.
             execute("REVOKE CREATE ON SCHEMA $schema FROM $LEGATE")
             assertTrue(migrateAsLegate().isEmpty())
+        } finally {
+            execute("DROP OWNED BY $LEGATE; DROP ROLE $LEGATE")
+        }
+    }
+
+    @Test
+    fun `a baseline that could not be written leaves no history table to be mistaken for an adopted database`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+
+        // Lets the role create the history table and refuses it the row.
+        execute(
+            """
+            CREATE ROLE $LEGATE; GRANT USAGE, CREATE ON SCHEMA $schema TO $LEGATE;
+            ALTER DEFAULT PRIVILEGES FOR ROLE $LEGATE REVOKE INSERT ON TABLES FROM $LEGATE
+            """.trimIndent()
+        )
+        try {
+            assertThrows<PermissionDeniedException> {
+                onSession { session ->
+                    session.createNativeQuery("SET ROLE $LEGATE").execute()
+                    OctaviusMigrator.onSession(session, migrationConfig(dir).copy(baselineVersion = "1")).migrate()
+                }
+            }
+            assertFalse(tableExists("history"))
         } finally {
             execute("DROP OWNED BY $LEGATE; DROP ROLE $LEGATE")
         }
