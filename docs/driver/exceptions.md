@@ -79,7 +79,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
-* What failed first is what is thrown. An error the server sends after a row could not be mapped does not replace the mapping failure.
+* What failed first is what is thrown. An error the server sends after a row could not be mapped does not replace the mapping failure and is suppressed on it.
 * Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are not wrapped. They are thrown as they came, once the rest of the result is drained and ahead of any error the server sent meanwhile: an `IOException` stays an `IOException`, a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it. The stack trace already points at the block's line, which is all a wrapper would have added.
 
 ## Message format and logging

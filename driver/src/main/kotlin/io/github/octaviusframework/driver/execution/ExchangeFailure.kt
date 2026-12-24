@@ -39,11 +39,17 @@ internal class ExchangeFailure {
         throw first
     }
 
-    /** Throws what the exchange failed with, if anything: [thrown] first, and a refusal last. */
+    /**
+     * Throws what the exchange failed with, if anything: [thrown] first, with the server's error suppressed on it, and
+     * a refusal last.
+     */
     fun raise() {
-        thrown?.let { throw it }
-        beginRefusal?.let { throw ExceptionTranslator.translate(it) }
-        serverError?.let { throw ExceptionTranslator.translate(it) }
+        val fromServer = (beginRefusal ?: serverError)?.let { ExceptionTranslator.translate(it) }
+        thrown?.let { first ->
+            if (fromServer != null) first.addSuppressed(fromServer)
+            throw first
+        }
+        fromServer?.let { throw it }
         refusal?.let { throw it }
     }
 }

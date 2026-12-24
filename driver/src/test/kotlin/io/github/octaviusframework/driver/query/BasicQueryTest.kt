@@ -2,6 +2,8 @@ package io.github.octaviusframework.driver.query
 
 import io.github.octaviusframework.driver.converter.result.mapper.DeserializationContext
 import io.github.octaviusframework.driver.converter.result.mapper.ResultConverter
+import io.github.octaviusframework.driver.exception.DataException
+import io.github.octaviusframework.driver.exception.DataExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
@@ -244,6 +246,7 @@ class BasicQueryTest : AbstractIntegrationTest() {
             }
 
             assertSame(broken, failure)
+            assertDividedByZero(failure.suppressed.single())
         }
     }
 
@@ -254,10 +257,14 @@ class BasicQueryTest : AbstractIntegrationTest() {
             fun milestones() = session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
                 .registerResultConverter(MilestoneConverter { throw broken })
 
-            assertSame(broken, assertFailsWith<MappingException> { milestones().fetchFields<Milestone>() }.cause)
-            assertSame(broken, assertFailsWith<MappingException> {
-                milestones().forEachField<Milestone>(fetchSize = 0) { }
-            }.cause)
+            val failures = listOf(
+                assertFailsWith<MappingException> { milestones().fetchFields<Milestone>() },
+                assertFailsWith<MappingException> { milestones().forEachField<Milestone>(fetchSize = 0) { } }
+            )
+            for (failure in failures) {
+                assertSame(broken, failure.cause)
+                assertDividedByZero(failure.suppressed.single())
+            }
         }
     }
 
@@ -292,6 +299,9 @@ class BasicQueryTest : AbstractIntegrationTest() {
     }
 
     private class Milestone
+
+    private fun assertDividedByZero(error: Throwable) =
+        assertEquals(DataExceptionReason.DIVISION_BY_ZERO, assertIs<DataException>(error).reason)
 
     private class MilestoneConverter(private val build: () -> Milestone) : ResultConverter<Int, Milestone> {
         override val supportedSourceClass = Int::class

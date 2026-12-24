@@ -49,7 +49,7 @@
 
 - An `OctaviusException` thrown by the block of a `forEach…` method, or by mapping a row, comes back ahead of an error the
   server sends afterwards, as any other exception from the block does. The server's error came instead, with no trace of
-  what had failed first.
+  what had failed first. It is suppressed now on what is thrown, whichever exception that is.
 
 - A login that fails while TLS is being negotiated raises an exception of the driver's, where a bare `EOFException`,
   `SocketException` or `FileNotFoundException` got past every `catch` for an `OctaviusException`, and on a JDBC
