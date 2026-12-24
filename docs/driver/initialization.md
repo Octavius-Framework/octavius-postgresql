@@ -190,9 +190,9 @@ for the next borrower. The typed API is the tracked path, `session.transactionIs
 which every connection starts with. Ordinary queries leave nothing behind on the server.
 
 **Read-only and the isolation level are set on the pool instead**, as HikariCP's `isReadOnly` and
-`transactionIsolation`, which a connection goes back to after a session changed either. A
+`transactionIsolation`. Once a session has changed one of them, its connection goes back to the pool's setting, and a
 `default_transaction_read_only` or `default_transaction_isolation` from a startup parameter, the role or the database is
-lost at that point: the next borrower can write, or runs at `READ COMMITTED`.
+gone from it: the next borrower can write, or runs at `READ COMMITTED`.
 
 ## Session health and lifecycle
 
@@ -267,9 +267,9 @@ accepts.
 | It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                                                                | Goes on to the next server     |
 | Anything else: a rejected password, a TLS failure, a connection dropped during the login, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
 
-What the last row covers would fail the same way on every server, all but the dropped connection, which ends the search
-as it does in libpq. `loginTimeout` is spent per address, so three servers that do not answer can take three times as
-long.
+What the last row covers would fail the same way on every server. A dropped connection might not, and it ends the search
+all the same, as in libpq. `loginTimeout` is spent per address, so three servers that do not answer can take three times
+as long.
 
 Where nothing in the list could be used, the `InitializationException(CONNECTION_ERROR)` lists every server and address
 tried and why each was passed over, and carries their exceptions as suppressed. A single server at a single address

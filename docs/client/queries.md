@@ -44,9 +44,9 @@ What the builder contributes is the mechanical part:
 - the column list paired with its own `@name` placeholders, so the two cannot drift apart,
 - the clauses that disappear when they have nothing to say.
 
-[`toCountQuery()`](#a-query-is-a-value) goes one step past that. It turns a `select` into a count of the rows it
-matches on every page, and leaves out its ordering, its paging and its locking clause to do it, chosen by which
-clause each is, with what is written in them still unread.
+[`toCountQuery()`](#a-query-is-a-value) goes one step past that. It turns a `select` into one that counts
+every row it matches, not just those of one page. The ordering, the paging and the locking clause are left out
+whole, and what is written in them is still not read.
 
 Every builder carries `with(name, query)` and `recursive()` for a `WITH` clause, so a CTE, recursive or not,
 needs no raw SQL either.
@@ -360,7 +360,8 @@ is nothing worth updating, the idiom is to assign a column to itself: `doUpdate(
 real write, not a no-op: the row is rewritten in place of being left alone, so an upsert run hot leaves dead tuples
 behind for rows that did not change.
 
-With either action, a `whereCondition` that excludes the row leaves the result empty, as `DO NOTHING` does.
+With `doUpdate` and `doSelect` alike, a `whereCondition` that excludes the row leaves the result empty, as
+`DO NOTHING` does.
 
 ## A Query Is a Value
 

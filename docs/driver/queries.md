@@ -139,7 +139,7 @@ The rest of the surface is metadata, for when the shape of the result is not kno
 |:-----------------------|:----------------------------------------------------------------------------------|
 | `columnNames`          | Every column name, in order.                                                      |
 | `getColumnIndex(name)` | The index for a name, or `MappingException(COLUMN_NOT_FOUND)`.                    |
-| `hasColumn(name)`      | Whether a column carries that name, which `getColumnIndex` answers by throwing.    |
+| `hasColumn(name)`      | Whether a column carries that name. Where none does, `getColumnIndex` throws.      |
 | `getRaw(index)`        | The decoded value *before* conversion: `Int`, `String`, `PgComposite`, `PgArray`. |
 | `getOid(index)`        | The PostgreSQL OID of that column's type.                                         |
 | `metadata`             | `RowMetadata`: what the result says about its own columns.                        |
@@ -271,12 +271,12 @@ statement from the first batch to the last, and whatever your block does happens
 **The session is busy for the duration.** Your block runs while the driver is still reading the result, so it must not
 touch that same session; see [below](#do-not-re-enter-the-session-while-rows-are-being-read).
 
-**An exception from your block comes back as it was.** The driver reads the rest of the result off the connection first,
-so the session stays usable, and then throws what the block threw. An error the server sent in the meantime, or a
-connection lost in it, does not replace it and is suppressed on it. An `IOException` from a write that broke off reaches
-a handler waiting for one, a coroutine cancelled inside the block, through `ensureActive()` for one, ends cancelled
-rather than failed, and a thread interrupted while the block waited, under `runInterruptible` among others, gets its
-`InterruptedException` back.
+**An exception from your block comes back as it was.** The driver first reads the rest of the result off the connection,
+to leave the session usable, and then throws what the block threw. Whatever fails in the meantime, a statement the
+server gives up on or the connection itself, is suppressed on it. An `IOException` from a write that broke off still
+reaches the handler waiting for it. A coroutine cancelled inside the block, by `ensureActive()` for example, ends
+cancelled rather than failed. A thread interrupted while the block waited, under `runInterruptible` among others, gets
+its `InterruptedException` back.
 
 ## Do not re-enter the session while rows are being read
 

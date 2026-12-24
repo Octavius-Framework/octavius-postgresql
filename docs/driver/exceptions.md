@@ -80,7 +80,7 @@ and the failed write rides along as a suppressed exception. At login every refus
 Decoding and mapping happen *while* the result stream is being consumed, so a mapping failure is handled the same careful way: the exception is held, the loop keeps draining until `ReadyForQuery`, and only then is it thrown. Two consequences worth knowing:
 
 * What failed first is what is thrown. An error the server sends after a row could not be mapped, or a connection lost after it, does not replace the mapping failure and is suppressed on it. After a lost connection the session is finished, as it is after a `NetworkException`, and the next call on it fails.
-* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`; only an `Error` comes as it is. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException` in either layer: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are not wrapped. They are thrown as they came, once the rest of the result is drained and ahead of any error the server sent meanwhile: an `IOException` stays an `IOException`, a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it. The stack trace already points at the block's line, which is all a wrapper would have added.
+* Whatever a converter throws reaches you as `MappingException(CONVERSION_ERROR)` with the original as `cause`, and whatever a codec throws as a `CodecException`; only an `Error` comes as it is. A `MappingException` from a nested conversion passes as it is, with its `path` extended, and so does a `TypeException`, whether a converter or a codec threw it: it names a type the catalog lacks, one that is not the container it is declared as, or one with no codec, wherever the driver meets it. **Exceptions thrown by your own code** inside `forEachRow` / `forEachObject` / `forEachField` blocks are not wrapped. They are thrown as they came, once the rest of the result is drained and ahead of any error the server sent meanwhile: an `IOException` stays an `IOException`, a coroutine cancelled inside the block ends cancelled rather than failed, and an interrupted thread still learns of it. The stack trace already points at the block's line, which is all a wrapper would have added.
 
 ## Message format and logging
 
@@ -282,10 +282,10 @@ handshake is `SSL_ERROR`.
 
 ### 5. `NetworkException`
 
-Once this is thrown the connection is finished: every later call on it fails, on a broken one with `CONNECTION_ERROR`
-and how it broke in `details`, and it counts as closed, which is what makes a pool evict it rather than hand it on.
-The SQLSTATE below is the driver's own, for a pool to read. A class-`08` `ERROR` from the server is never this: the
-session goes on after it, and the [routing table](#sqlstate-routing) says what it becomes.
+Once this is thrown the connection is finished: every later call on it fails, and where the connection broke, that is
+with `CONNECTION_ERROR` and how it broke in `details`. It counts as closed, which is what makes a pool evict it rather
+than hand it on. The SQLSTATE below is the driver's own, for a pool to read. A class-`08` `ERROR` from the server is
+never this: the session goes on after it, and the [routing table](#sqlstate-routing) says what it becomes.
 
 | Reason (`NetworkExceptionReason`) | SQLSTATE | Note                                                                              |
 |:----------------------------------|:---------|:----------------------------------------------------------------------------------|

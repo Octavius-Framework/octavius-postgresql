@@ -197,7 +197,7 @@ two reasons on one, which is what lets them land on opposite sides of this table
 | An operation the session's state forbids           | A statement that ran out of time                         |
 | A transaction whose state forbids the statement    | A session the server ended                               |
 | A routine's own assertion, falsified by the data   | Anything the driver gains later                          |
-| A session that could not be obtained at all        | A connection lost, while logging in as well              |
+| A connection refused, or none free in the pool     | A connection lost, while logging in as well              |
 
 Everything on the left is a defect rather than an outcome (most of it the same on every run, the rest for the
 reasons given below), so a `Failure` branch would be a slower way of reaching a stack trace. Everything
@@ -261,7 +261,7 @@ and PostgreSQL would carry the commit out as a rollback while reporting none. Th
 with `InvalidOperationException(COMMIT_OF_FAILED_TRANSACTION)`: nothing is saved and nothing pretends
 otherwise, but the failure surfaces at the end of the block rather than where it happened, and as the refusal
 rather than as itself. One the server never saw (a `Failure` the block made itself and carried on past) dooms
-nothing, and there the business stands: the transaction commits over it.
+nothing: the transaction commits.
 
 The boundary belongs around the transaction. There the failure is still a throw while the transaction is open,
 so the transaction rolls back on it, and what comes out as the value is the failure itself rather than a refused
