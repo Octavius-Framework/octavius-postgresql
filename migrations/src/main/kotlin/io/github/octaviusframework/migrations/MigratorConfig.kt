@@ -32,9 +32,9 @@ import kotlin.time.Duration.Companion.seconds
  * @property outOfOrder Whether to apply a migration whose version is below one already applied. Off by
  * default, because the usual cause is a branch merged late and the usual consequence is two databases
  * that ran the same migrations in different orders.
- * @property baselineVersion The version an existing database is taken to already be at, written once when
- * this migrator first meets a database with no history table. Everything at or below it is skipped rather
- * than run - which is how a database that predates the migrator gets adopted instead of rebuilt.
+ * @property baselineVersion The version an existing database is taken to already be at, written while the
+ * history has no row in it and ignored after that. Everything at or below it is skipped rather than run -
+ * which is how a database that predates the migrator gets adopted instead of rebuilt.
  * @property target The highest version to apply, or `null` for all of them. For a release that ships the
  * migrations before the code that needs them.
  */

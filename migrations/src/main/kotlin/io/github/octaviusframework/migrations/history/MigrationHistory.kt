@@ -172,8 +172,8 @@ internal class MigrationHistory(private val schema: String, private val table: S
     /**
      * Writes the marker saying this database was adopted at [version], everything below it taken as run.
      *
-     * Written once, when this migrator first meets a database that has no history table at all. A database
-     * that already has one has already been adopted, and a second baseline would be rewriting that answer.
+     * Written only into an empty history. One with a row in it has had something run, or was adopted already, and a
+     * second baseline would be rewriting that answer.
      */
     fun recordBaseline(session: OctaviusSessionOperations, version: MigrationVersion) {
         session.createNativeQuery(

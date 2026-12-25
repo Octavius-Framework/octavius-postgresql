@@ -93,21 +93,17 @@ class OctaviusMigrator private constructor(
         val discovered = MigrationDiscovery.discover(config)
 
         val report = lock.withLock(session) {
-            // A database with no history table is also the only one that can still be adopted at a baseline.
-            // In one transaction, or a run that died in between would leave a table that says it was not adopted.
-            if (!history.exists(session)) {
-                session.transaction.required {
-                    history.bootstrap(this)
-                    if (baselineVersion != null) {
-                        logger.info {
-                            "No history table here yet - adopting this database at version ${baselineVersion.canonical}"
-                        }
-                        history.recordBaseline(this, baselineVersion)
-                    }
-                }
+            if (!history.exists(session)) history.bootstrap(session)
+
+            var recorded = history.readAll(session)
+            // An empty history, not a missing one: a run that failed on its first migration leaves the table behind.
+            if (baselineVersion != null && recorded.isEmpty()) {
+                logger.info { "Nothing has run here yet - adopting this database at version ${baselineVersion.canonical}" }
+                history.recordBaseline(session, baselineVersion)
+                recorded = history.readAll(session)
             }
 
-            val infos = MigrationValidation.merge(discovered, history.readAll(session), target)
+            val infos = MigrationValidation.merge(discovered, recorded, target)
             MigrationValidation.refuse(infos, config.outOfOrder)
 
             val newer = infos.filter { it.status == MigrationStatus.NEWER }

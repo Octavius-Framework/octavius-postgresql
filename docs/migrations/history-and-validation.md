@@ -97,10 +97,11 @@ connection before it could write down how the migration ended, so it may even be
 MigratorConfig(baselineVersion = "7")
 ```
 
-It is written once, when the migrator first meets a database with no history table, and ignored after that.
+It is written once, while the history has no row in it, and ignored after that. So where a run without it failed on its
+first migration, on a table that was already there, set it and run again.
 
 > [!IMPORTANT]
-> **An empty database has no history table either.** With `baselineVersion` set, a new one is taken to be at version 7
+> **An empty database has no history either.** With `baselineVersion` set, a new one is taken to be at version 7
 > as well, and never gets migrations 1 to 7. Set it only where the database was there before the migrator.
 
 ## `target` and `outOfOrder`

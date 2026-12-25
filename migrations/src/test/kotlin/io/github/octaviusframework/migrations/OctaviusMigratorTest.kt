@@ -1,6 +1,5 @@
 package io.github.octaviusframework.migrations
 
-import io.github.octaviusframework.driver.exception.PermissionDeniedException
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import io.github.octaviusframework.driver.notice.NoticeHandler
@@ -405,6 +404,19 @@ class OctaviusMigratorTest {
     }
 
     @Test
+    fun `a baseline given after a run that failed on what was already there adopts the database`(@TempDir dir: Path) {
+        execute(creates("first"))
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        dir.resolve("V2__second.sql").writeText(creates("second"))
+        val failure = assertThrows<StatementException> { migrate(migrationConfig(dir)) }
+        assertEquals("42P07", failure.sqlState)
+
+        val report = migrate(migrationConfig(dir).copy(baselineVersion = "1"))
+
+        assertEquals(listOf("2"), report.applied.map { it.version?.canonical })
+    }
+
+    @Test
     fun `a baseline is only written for a database with no history at all`(@TempDir dir: Path) {
         dir.resolve("V1__first.sql").writeText(creates("first"))
         migrate(migrationConfig(dir))
@@ -591,30 +603,6 @@ class OctaviusMigratorTest {
             // With the history table there, a run that has nothing to apply creates nothing at all.
             execute("REVOKE CREATE ON SCHEMA $schema FROM $LEGATE")
             assertTrue(migrateAsLegate().isEmpty())
-        } finally {
-            execute("DROP OWNED BY $LEGATE; DROP ROLE $LEGATE")
-        }
-    }
-
-    @Test
-    fun `a baseline that could not be written leaves no history table to be mistaken for an adopted database`(@TempDir dir: Path) {
-        dir.resolve("V1__first.sql").writeText(creates("first"))
-
-        // Lets the role create the history table and refuses it the row.
-        execute(
-            """
-            CREATE ROLE $LEGATE; GRANT USAGE, CREATE ON SCHEMA $schema TO $LEGATE;
-            ALTER DEFAULT PRIVILEGES FOR ROLE $LEGATE REVOKE INSERT ON TABLES FROM $LEGATE
-            """.trimIndent()
-        )
-        try {
-            assertThrows<PermissionDeniedException> {
-                onSession { session ->
-                    session.createNativeQuery("SET ROLE $LEGATE").execute()
-                    OctaviusMigrator.onSession(session, migrationConfig(dir).copy(baselineVersion = "1")).migrate()
-                }
-            }
-            assertFalse(tableExists("history"))
         } finally {
             execute("DROP OWNED BY $LEGATE; DROP ROLE $LEGATE")
         }

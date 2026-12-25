@@ -176,8 +176,10 @@
 - A `.sql` file saved with a byte-order mark runs, where it failed with `StatementException(SYNTAX_ERROR)`, and its
   `octavius:no-transaction` is read.
 
-- The history table and the baseline row are written in one transaction. A run that died between them left a table with
-  no baseline in it, and the next one would have applied every migration below it to a database that has them.
+- `baselineVersion` adopts a database whose history table is there with no row in it. A first run without it creates the
+  table and fails on what the database already has, and the next one, with it set, ignored it without a word and failed
+  in the same place, until the table was dropped by hand. A run that died between creating the table and writing the
+  baseline left the same behind.
 
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
