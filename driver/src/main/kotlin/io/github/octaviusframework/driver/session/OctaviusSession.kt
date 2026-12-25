@@ -323,7 +323,7 @@ class OctaviusSession internal constructor(
     }
 }
 
-/** The transaction state the server last reported. */
+/** The state a session's transaction is in. */
 enum class TransactionState {
     /** No transaction. */
     IDLE,
