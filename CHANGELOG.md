@@ -104,6 +104,9 @@
   and left its persistent slot behind, and a large transaction read for longer than `transaction_timeout` ended the
   stream, and every later one at the same transaction.
 
+- `LogicalReplicationStream.poll(Duration.ZERO)` returns a message that has arrived, where it returned `null` without
+  looking.
+
 - `OctaviusTemplate` goes on working after a transaction inside a method that runs without one, under
   `Propagation.SUPPORTS` or `NOT_SUPPORTED`. The next `execute` failed with
   `InvalidOperationException(RESOURCE_CLOSED)`, since Spring had given the connection back to the pool for the time of

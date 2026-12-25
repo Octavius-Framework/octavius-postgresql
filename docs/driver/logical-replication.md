@@ -363,7 +363,8 @@ reader.join()
 ```
 
 One `forEach…` reads a stream at a time; a second throws `CONNECTION_BUSY`. Where the server ends the session,
-`forEach…` throws `SessionTerminatedException`, and where the connection fails, `NetworkException`.
+`forEach…` throws `SessionTerminatedException`, and where the connection fails, `NetworkException`. A server that shuts
+down gives its streams no reason, only a closed connection, so that is a `NetworkException` as well.
 
 **The stream keeps itself connected.** The server ends a replication connection that has told it nothing for
 `wal_sender_timeout`, a minute by default. The stream tells it what was received and acknowledged every

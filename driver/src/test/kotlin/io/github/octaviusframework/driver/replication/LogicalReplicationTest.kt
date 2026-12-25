@@ -108,6 +108,18 @@ class LogicalReplicationTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `a poll that may not wait returns what has arrived`() {
+        run("INSERT INTO senator VALUES (1, 'Cicero')")
+
+        start().use { stream ->
+            val giveUpAt = System.nanoTime() + 10.seconds.inWholeNanoseconds
+            var data: ReplicationData? = null
+            while (data == null && System.nanoTime() < giveUpAt) data = stream.poll(Duration.ZERO)
+            assertEquals("BEGIN", data?.payload?.decodeToString())
+        }
+    }
+
+    @Test
     fun `an acknowledged transaction is not delivered again, and one not acknowledged is`() {
         run("INSERT INTO senator VALUES (1, 'Cicero')")
         run("INSERT INTO senator VALUES (2, 'Cato')")
