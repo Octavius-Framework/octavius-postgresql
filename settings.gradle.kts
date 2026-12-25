@@ -1,3 +1,11 @@
+pluginManagement {
+    repositories {
+        // First, since the publishing plugin is published only here and the portal merely redirects to it.
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 dependencyResolutionManagement {
