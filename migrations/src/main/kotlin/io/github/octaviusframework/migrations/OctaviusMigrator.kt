@@ -148,10 +148,11 @@ class OctaviusMigrator private constructor(
      * What the run would do, without doing any of it.
      *
      * Takes no lock and creates nothing - a database with no history table answers with every migration
-     * [MigrationStatus.PENDING] rather than getting one. Nothing here refuses, either: a checksum that has
-     * drifted comes back as [MigrationStatus.CHANGED] to be looked at rather than thrown.
+     * [MigrationStatus.PENDING] rather than getting one. What the history disagrees with is listed, not refused: a
+     * checksum that has drifted comes back as [MigrationStatus.CHANGED].
      *
      * @return Every migration this application knows about and every one the database has run, merged.
+     * @throws MigrationException for a migration that cannot be used, such as one with a wrong name.
      */
     fun info(): List<MigrationInfo> = withSession { session ->
         merged(session, MigrationDiscovery.discover(config))
