@@ -290,6 +290,25 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `several expressions at once render as they do one by one`() {
+        assertEquals(
+            "INSERT INTO legions (name, enrolled_at, strength)\nVALUES (@name, now(), DEFAULT)",
+            db.insertInto("legions")
+                .value("name")
+                .valueExpressions(mapOf("enrolled_at" to "now()", "strength" to "DEFAULT"))
+                .toSql()
+        )
+        assertEquals(
+            "UPDATE legions\nSET name = @name, strength = strength - @lost, enrolled_at = now()\nWHERE id = @id",
+            db.update("legions")
+                .setValue("name")
+                .setExpressions(mapOf("strength" to "strength - @lost", "enrolled_at" to "now()"))
+                .where("id = @id")
+                .toSql()
+        )
+    }
+
+    @Test
     fun `delete renders using, where and returning`() {
         assertEquals(
             "DELETE FROM mandates\nUSING legions l\nWHERE mandates.legion_id = l.id AND l.disbanded\nRETURNING mandates.id",

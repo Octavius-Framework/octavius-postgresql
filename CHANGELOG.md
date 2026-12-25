@@ -128,6 +128,11 @@
   in `doSelect(locking = "FOR UPDATE")`, locks the row that was there whether it comes back or not. PostgreSQL 18
   refuses the statement with `StatementException(SYNTAX_ERROR)`.
 
+#### Changed
+
+- **[BREAKING]** `valuesExpressions` on `InsertQuery` is renamed `valueExpressions`, the plural of `valueExpression` as
+  `setExpressions` is of `setExpression`.
+
 #### Fixed
 
 - `value`, `values`, `setValue` and `setValues` refuse a quoted column with `InvalidOperationException(INVALID_ARGUMENT)`.

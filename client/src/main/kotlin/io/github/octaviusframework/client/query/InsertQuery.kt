@@ -159,7 +159,7 @@ class InsertQuery internal constructor(
     fun valueExpression(column: String, expression: String): InsertQuery = apply { addAssignment(column, expression) }
 
     /** As [valueExpression], for several columns at once. */
-    fun valuesExpressions(expressions: Map<String, String>): InsertQuery = apply {
+    fun valueExpressions(expressions: Map<String, String>): InsertQuery = apply {
         expressions.forEach { (column, expression) -> addAssignment(column, expression) }
     }
 

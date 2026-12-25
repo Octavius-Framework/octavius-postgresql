@@ -114,7 +114,7 @@ Beyond `with` / `recursive`, which all four carry, each has the clauses its stat
 | Builder                | Clauses                                                                                                                      |
 |------------------------|------------------------------------------------------------------------------------------------------------------------------|
 | `db.select(…)`         | `from`, `fromSubquery`, `where`, `groupBy`, `having`, `window`, `orderBy`, `limit`, `offset`, `page`, `locking`              |
-| `db.insertInto(table)` | `value`, `values`, `valueExpression`, `valuesExpressions`, `columns` + `fromSelect`, `overriding`, `onConflict`, `returning` |
+| `db.insertInto(table)` | `value`, `values`, `valueExpression`, `valueExpressions`, `columns` + `fromSelect`, `overriding`, `onConflict`, `returning`  |
 | `db.update(table)`     | `setValue`, `setValues`, `setExpression`, `setExpressions`, `from`, `where`, `returning`                                     |
 | `db.deleteFrom(table)` | `using`, `where`, `returning`                                                                                                |
 
@@ -221,7 +221,7 @@ db.insertInto("edicts")
     .fetchFieldStrict<Int>("province_id" to 3, "text" to body)
 ```
 
-`valueExpression(column, sql)` puts SQL on the right instead of a placeholder, and `valuesExpressions(map)`
+`valueExpression(column, sql)` puts SQL on the right instead of a placeholder, and `valueExpressions(map)`
 does several at once. `UPDATE` has the same pair under `setExpression` / `setExpressions`, and there it reaches
 the case a parameter cannot express at all: an expression may read the column it is assigning:
 
