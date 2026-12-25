@@ -453,10 +453,9 @@ SELECT pg_create_logical_replication_slot('curia_audit', 'test_decoding');
 
 ```kotlin
 startLogical(url, properties, "curia_audit", options = mapOf("include-xids" to "0")).use { stream ->
-    while (true) {
-        val data = stream.read() ?: break
-        audit.write(data.payload.decodeToString())
-        stream.acknowledge(data.lsn)
+    while (stream.isActive) {
+        stream.poll(1.seconds)?.let { audit.write(it.payload.decodeToString()) }
+        stream.acknowledge(stream.lastReceivedLsn)
     }
 }
 ```
@@ -465,6 +464,11 @@ Its `options` go to the plugin as they are. `read()` waits for the next `Replica
 and `payload`; `poll(timeout)` waits at most that long. Nothing is decoded and nothing is acknowledged for you:
 `acknowledge(lsn)` marks everything up to that position processed, and a transaction is settled once the position of
 its commit is acknowledged. Status and `close()` are as above.
+
+The loop above has processed whatever it was handed, so it acknowledges `lastReceivedLsn`, the furthest position the
+server reported, whether or not a message came with it. The `lsn` of the last message alone would leave the slot behind
+the WAL that holds nothing for it, and a server shutting down waits until its streams have acknowledged all of it. A
+reader that hands messages on to be processed elsewhere acknowledges the `lsn` of what is done.
 
 ## What it does not do
 

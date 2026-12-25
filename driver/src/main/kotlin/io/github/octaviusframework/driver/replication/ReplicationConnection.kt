@@ -148,6 +148,9 @@ internal class ReplicationConnection private constructor(
      */
     fun <T> streaming(setup: (ReplicationConnection) -> T): T {
         try {
+            // The server sits in a transaction of its own while a copy reads the slot's snapshot and while it sends one
+            // it decoded, and both last as long as the reader takes.
+            command("SET idle_in_transaction_session_timeout = 0; SET transaction_timeout = 0", expectsRow = false)
             return setup(this)
         } catch (e: Throwable) {
             made?.takeIf { !stream.isBroken }?.let { slot ->

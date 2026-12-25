@@ -21,6 +21,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -439,6 +441,20 @@ class PgOutputTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `a transaction may be read for longer than the server lets a transaction last on the stream's connection`() {
+        var read = 0
+        start { additionalProperties["transaction_timeout"] = "200" }.use { stream ->
+            // More than the network holds, so the server is still sending it while the block waits.
+            run("INSERT INTO senator SELECT i, 'Cicero', repeat('x', 1000), NULL FROM generate_series(1, 20000) i")
+            stream.forEachTransaction { transaction ->
+                for (change in transaction.changes) if (++read == 1) Thread.sleep(600)
+                stream.close()
+            }
+        }
+        assertEquals(20_000, read)
+    }
+
+    @Test
     fun `a transaction is acknowledged once its block returns, and holds the slot until then`() {
         run("INSERT INTO senator VALUES (1, 'Cicero', NULL, NULL)")
         val entered = CountDownLatch(1)
@@ -734,6 +750,24 @@ class PgOutputTest : AbstractIntegrationTest() {
         }
         assertSame(failure, thrown)
         assertNull(temporary(madeSlot), "The slot whose copy failed is gone")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["idle_in_transaction_session_timeout", "transaction_timeout"])
+    fun `a copy may take longer than the server lets a transaction last on the stream's connection`(timeout: String) {
+        val properties = TestDatabase.properties { additionalProperties[timeout] = "200" }
+
+        val inserted = TestDatabase.dataSource().use { pool ->
+            startPgOutput(
+                TestDatabase.URL, properties, madeSlot, publications,
+                newSlot = NewSlot(copy = { Thread.sleep(600) }),
+                typeSource = pool
+            ).use { stream ->
+                run("INSERT INTO senator VALUES (1, 'Cicero', NULL, NULL)")
+                stream.collect(1).single()
+            }
+        }
+        assertEquals("Cicero", assertIs<Change.Insert>(inserted.single()).new.get<String>("cognomen"))
     }
 
     @Test

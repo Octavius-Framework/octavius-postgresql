@@ -99,6 +99,11 @@
 - `abort()`, and a `close()` from another thread, end a write that is stuck over TLS. The TLS close waited for that write,
   so neither the thread writing nor the one that called `abort()` went on.
 
+- The server's `idle_in_transaction_session_timeout` and `transaction_timeout` no longer end a replication stream. Both
+  count the time its reader takes: a `NewSlot` copy longer than either failed with a `NetworkException` once it was done
+  and left its persistent slot behind, and a large transaction read for longer than `transaction_timeout` ended the
+  stream, and every later one at the same transaction.
+
 ### Client
 
 #### Added
