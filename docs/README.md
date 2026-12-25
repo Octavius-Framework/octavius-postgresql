@@ -1,7 +1,7 @@
 # Octavius Documentation
 
 *A Roman library shelved its scrolls in armaria: presses set along the wall and numbered, so that a
-catalogue could say which one a text stood in. A reader went to that press rather than searching the room.
+catalog could say which one a text stood in. A reader went to that press rather than searching the room.
 What made them one library was the reader who often wanted more than one of them open at once.*
 
 Three sets of guides, because there are three things here and they are used separately. The **driver** speaks

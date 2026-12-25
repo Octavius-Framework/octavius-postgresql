@@ -46,10 +46,9 @@ Everything else the driver understands, from the [configuration reference](initi
 goes on the URL as a query parameter. A key it does not recognize, like `search_path` above, goes to PostgreSQL as a
 [startup parameter](initialization.md#startup-parameters).
 
-`spring.datasource.hikari.*` configures the pool as for any other driver. Leave `auto-commit` at its default: turning it
-off gains `@Transactional` nothing, since switching auto-commit sends nothing to the server, and outside `@Transactional`
-it leaves every session in a transaction nobody commits, so writes made through `OctaviusTemplate` there are rolled back
-when the call ends.
+`spring.datasource.hikari.*` configures the pool as for any other driver. Leave `auto-commit` at its default: with it
+off, a write made through `OctaviusTemplate` outside `@Transactional` is rolled back when the call ends, and
+`@Transactional` [gains nothing](initialization.md#failures-closing-and-auto-commit).
 
 ## Auto-configuration
 
@@ -122,14 +121,13 @@ class Censor(private val template: OctaviusTemplate) {
 Inside a `@Transactional` transaction every `execute` works through the one session bound to that transaction. Outside
 one, `execute` borrows a connection for the call and gives it back when the call ends.
 
-Once the transaction or the call is over, what the session left on the connection is undone before the connection goes
-back to the pool: `LISTEN` registrations are dropped, and a transaction left open, never committed or opened by a
-hand-written `BEGIN`, is rolled back. An unfinished `COPY` cannot be reset, so that connection is evicted and the pool
-opens a fresh one. State you set by running the SQL yourself stays; see
-[What survives a return to the pool](initialization.md#what-survives-a-return-to-the-pool).
+When the transaction or the call ends, the session is cleaned up as
+[whenever one goes back to a pool](initialization.md#what-survives-a-return-to-the-pool): `LISTEN` registrations are
+dropped, and a transaction a hand-written `BEGIN` left open is rolled back. State you set by running the SQL yourself
+stays on the connection.
 
-Nothing that outlives the call belongs in a block. A listener loop would hold Spring's connection for as long as it
-runs, so give it a session of its own through [`getOctaviusSession`](initialization.md#getting-a-session).
+A listener loop does not belong in a block, where it would hold Spring's connection for as long as it runs. Give it a
+session of its own through [`getOctaviusSession`](initialization.md#getting-a-session).
 
 ## Registering types at startup
 
@@ -147,31 +145,29 @@ fun registerOctaviusTypes(template: OctaviusTemplate) = CommandLineRunner {
 }
 ```
 
-Registering per request is not only wasted work: a converter registered again is added again, and the lists grow
-without bound; see [Scope: a session handle over global state](type-system.md#scope-a-session-handle-over-global-state).
+Registered on every request instead, a converter is added again each time, and the list grows without bound; see
+[Scope: a session handle over global state](type-system.md#scope-a-session-handle-over-global-state).
 
-If the application creates types at runtime, in a schema bootstrap say, call `reloadTypes()` in a block once the DDL
-has run, so the catalog knows them before the first query needs them.
-[`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) does that itself after a run that
-applied anything.
+If the application creates types at runtime, in a schema bootstrap say, call `reloadTypes()` in a block once the DDL has
+run, so the catalog knows them before the first query needs them.
+[`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) ends every run with that itself.
 
 ## Transaction management
 
 `@Transactional` runs through the auto-configured manager, and `template.execute` inside it runs on the transaction's
 session. `Propagation.NESTED` runs the method under a savepoint of the running transaction.
 
-A client built with `OctaviusClient.fromDataSource` takes no part in this: its queries and its `db.transaction` borrow a
-connection of their own and commit apart from Spring's transaction, staying committed when it rolls back. Built with
-`fromSessionProvider` over the template and the transaction manager, it runs in Spring's transaction; see
+A client built with `OctaviusClient.fromDataSource` takes no part in this: it borrows connections of its own, and what
+it wrote stays committed when Spring's transaction rolls back. Built with `fromSessionProvider` over the template and
+the transaction manager, it runs in Spring's transaction; see
 [`SessionProvider`](../client/transactions-failures.md#sessionprovider).
 
 ### Timeouts
 
 `@Transactional(timeout = …)`, a `TransactionTemplate`'s timeout and `spring.transaction.default-timeout` are enforced
-by the server. The manager sends the timeout as a `SET LOCAL` when the transaction begins, so it ends with the
-transaction and nothing of it follows the connection back to the pool. That statement also sends the transaction's
-`BEGIN`, which the driver otherwise holds back until the first statement: a transaction with a timeout costs one round
-trip more, and the server's clock starts when the method does.
+by the server. The manager sends the timeout as a `SET LOCAL` when the transaction begins, which is one round trip more,
+and it ends with the transaction. The `BEGIN` goes out ahead of it, not with the method's first statement, so the
+server's clock starts when the method does.
 
 PostgreSQL has no timeout that bounds a whole transaction and leaves the connection standing, so `timeoutScope` chooses
 which setting the timeout goes out as:
@@ -182,13 +178,13 @@ which setting the timeout goes out as:
 | A statement that runs past it    | Cancelled: `ExecutionAbortedException`, and the connection stays                               | The server ends the session: `SessionTerminatedException(TRANSACTION_TIMEOUT)`, and the connection goes with it                      |
 | The transaction as a whole       | Not bounded: each statement gets the whole timeout, so several can run longer than it together | Bounded by the server, time between statements included: at the deadline it ends the session, even while your code is busy elsewhere |
 
-`STATEMENT` is the default because it never costs a connection. It is not `JdbcTemplate`'s timeout, which gives each
+`STATEMENT` is the default because it never costs a connection. Neither is `JdbcTemplate`'s timeout, which gives each
 statement only what is left of the transaction's time.
 
-`TRANSACTION` replaces any `transaction_timeout` the database or role sets by default. A transaction that ran out between
-statements is found by whatever touches it next, and at the commit that is `SessionTerminatedException(TRANSACTION_TIMEOUT)`
-instead of a commit. Every transaction that runs out costs the pool a connection, and timeouts come in crowds when a
-database is struggling: choose it where a lock held past its time is worse than a reconnect.
+`TRANSACTION` replaces any `transaction_timeout` the database or role sets by default. A transaction that runs out
+between statements fails at whatever touches it next, the commit included, with the same exception. Each one costs the
+pool a connection, and timeouts come in crowds when a database is struggling: choose it where a lock held past its time
+is worse than a reconnect.
 
 A customizer switches it on the auto-configured manager:
 
@@ -211,8 +207,8 @@ transaction fails with `TransactionStateException(READ_ONLY_TRANSACTION)`.
 ### `session.transaction` inside a block
 
 A block cannot end Spring's transaction: its receiver, `OctaviusSessionOperations`, has no `commit()`, `rollback()` or
-`autoCommit`. `transaction` is there and breaks nothing, since `required { }` joins the surrounding transaction and
-`nested { }` takes a savepoint, but under `@Transactional` it adds nothing. It is for code with no annotation to rely on.
+`autoCommit`. It has `transaction`, whose `required { }` joins the surrounding transaction and `nested { }` takes a
+savepoint in it. That is for code with no `@Transactional` to rely on.
 
 ### Large objects need a transaction
 
@@ -233,15 +229,12 @@ Without it each statement commits on its own, the descriptor is gone by the firs
 
 ## Exceptions
 
-Failures leave `execute` as the driver's own `OctaviusException`s, the ones a session used directly throws, with their
-reason, SQLSTATE and query context intact. A connection the pool would not hand over is an `InitializationException`,
-with the driver's reason where there was one underneath and `CONNECTION_UNAVAILABLE` where the pool had none free. One
-lost during its login is a `NetworkException`.
-Exceptions of your own thrown inside the block leave unchanged.
+Failures leave `execute` and the transaction manager as the driver's own `OctaviusException`s, with their reason,
+SQLSTATE and query context. What your own code throws inside a block leaves unchanged.
 
-The transaction manager does the same. It reports a connection it could not obtain as above, where Spring's own
-`JdbcTransactionManager` throws `CannotCreateTransactionException`, and a commit, rollback or savepoint that failed in
-the driver throws the driver's exception.
+A connection that could not be obtained is an [`InitializationException`](exceptions.md#4-initializationexception),
+`CONNECTION_UNAVAILABLE` where the pool had none free, or a `NetworkException` where it was lost during its login.
+Spring's own `JdbcTransactionManager` throws `CannotCreateTransactionException` there.
 
 So a handler names the driver's type:
 
@@ -256,13 +249,12 @@ fun handle(ex: ConstraintViolationException): ResponseEntity<*> {
 }
 ```
 
-None of these is a `DataAccessException`, so a `catch` or an `@ExceptionHandler` for one, or for any class of Spring's
-hierarchy, `DuplicateKeyException` included, does not see them. `@Transactional` still rolls back on them, as on every
-`RuntimeException`.
+None of these is a `DataAccessException`, so a handler for one, or for a subclass such as `DuplicateKeyException`, does
+not see them. `@Transactional` still rolls back on them, as on every `RuntimeException`.
 
-Spring's `spring.sql.init` runs its scripts itself, so a failing `schema.sql` or `data.sql` arrives as Spring's
-`ScriptStatementFailedException`, naming the statement, with the driver's exception in its cause chain, where
-`findOctaviusCause()` finds it.
+`spring.sql.init` runs its scripts itself, so a failing `schema.sql` or `data.sql` arrives as Spring's
+`ScriptStatementFailedException`, which names the statement. `findOctaviusCause()` gets the driver's exception out of
+it.
 
 The full hierarchy and the reasons worth branching on are in [Error Handling](exceptions.md#exception-reference).
 
@@ -270,33 +262,30 @@ The full hierarchy and the reasons worth branching on are in [Error Handling](ex
 
 A connection can go in the middle of a transaction: the driver aborts one whose stream broke or that was left in a
 `COPY`, `session.abort()` does it on request, and the server ends one at a `transaction_timeout`, on
-`pg_terminate_backend()` or at a shutdown. The manager answers differently at the two ends of a transaction:
+`pg_terminate_backend()` or at a shutdown. What the caller hears depends on what comes next:
 
-| Path         | What happens                                                                                                                                                                                                |
-|:-------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **Commit**   | Throws the server's reason, `SessionTerminatedException`, where the server ended the session, and `NetworkException(CONNECTION_CLOSED)` where the connection had already left, or left during the `COMMIT`. |
-| **Rollback** | Stays quiet, including when the rollback is what found the connection gone. The server discarded the transaction along with the connection, so there is nothing to do.                                      |
+| What comes next             | What happens                                                                                                                                                                                                    |
+|:----------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| The commit                  | Throws `SessionTerminatedException`, with the server's reason, where the server ended the session, and `NetworkException(CONNECTION_CLOSED)` where the connection had already left, or left during the `COMMIT` |
+| The rollback                | Stays quiet, so the exception that caused it is what the caller gets. The server discarded the transaction with the connection                                                                                  |
+| A `NESTED` method returns   | Throws `NetworkException(CONNECTION_CLOSED)`: what the method did went with the connection                                                                                                                      |
+| A `NESTED` method throws    | Its own exception leaves it                                                                                                                                                                                     |
+| A `NESTED` method is called | Throws `NetworkException(CONNECTION_CLOSED)` before the method runs                                                                                                                                             |
 
-A commit that did not happen has to be reported, or the caller is told its work is durable when it is not. A rollback
-has already got what it asked for, and throwing there would replace the exception that caused it.
+A commit that throws, for any reason, counts as a rollback, whatever `spring.transaction.rollback-on-commit-failure`
+says: a `TransactionSynchronization` hears of the transaction as rolled back, and an
+`@TransactionalEventListener(phase = AFTER_ROLLBACK)` runs.
 
-A `NESTED` method's savepoint follows the same rules. A method that returned releases its savepoint, which throws
-`NetworkException(CONNECTION_CLOSED)` on a connection that is gone: what it did went with the connection. A method that
-threw rolls back to its savepoint quietly, so its own exception is what leaves it. One begun on a connection already
-gone throws before it runs.
-
-A commit that throws, for any reason, is followed by Spring's rollback, whatever
-`spring.transaction.rollback-on-commit-failure` says: a `TransactionSynchronization` hears of the transaction as rolled
-back, and an `@TransactionalEventListener(phase = AFTER_ROLLBACK)` runs. Where the connection went while the `COMMIT`
-waited for its answer, say with `NetworkException(CONNECTION_TIMEOUT)` from a `socketTimeout` shorter than a commit held
-up by synchronous replication, they hear the same, though the server may have committed: nothing on this side of the
-connection can tell.
+They hear the same where the connection went while the `COMMIT` waited for its answer, though the server may have
+committed: nothing on this side of the connection can tell. A `socketTimeout` shorter than a commit held up by
+synchronous replication does that.
 
 ## What else in Spring works
 
-`driver-spring-integration` depends on `spring-boot-starter-jdbc`, so Boot creates `JdbcTemplate` and `JdbcClient` beans
-as well. They exist but do not work: they bind parameters through `PreparedStatement` and read rows through `ResultSet`,
-and Octavius implements neither; see [Octavius and JDBC](octavius-vs-jdbc.md).
+Boot creates `JdbcTemplate` and `JdbcClient` beans as well, since `driver-spring-integration` depends on
+`spring-boot-starter-jdbc`. They bind parameters through `PreparedStatement` and read rows through `ResultSet`, and
+[Octavius has neither](octavius-vs-jdbc.md#what-throws-and-what-to-use-instead): a call that needs one throws
+`InvalidOperationException(FEATURE_NOT_SUPPORTED)`, which is no `SQLException`, so Spring does not translate it.
 
 | Feature                                                    | Works | Notes                                                                                                           |
 |:-----------------------------------------------------------|:------|:----------------------------------------------------------------------------------------------------------------|
@@ -308,10 +297,6 @@ and Octavius implements neither; see [Octavius and JDBC](octavius-vs-jdbc.md).
 | `JdbcTemplate`, `NamedParameterJdbcTemplate`, `JdbcClient` | No    | Need `PreparedStatement` and `ResultSet`.                                                                       |
 | Spring Data JDBC, Spring Data JPA, Hibernate               | No    | The same, plus `DatabaseMetaData`.                                                                              |
 | Flyway, Liquibase                                          | No    | Both identify the database through `DatabaseMetaData`.                                                          |
-
-Something from the `No` rows fails with the raw `InvalidOperationException(FEATURE_NOT_SUPPORTED)` that
-`prepareStatement` throws, not with a Spring exception: it is not a `SQLException`, so `JdbcTemplate` has nothing to
-translate.
 
 Schema migrations need neither Flyway nor Liquibase: [`migrations`](../migrations/README.md) runs on the driver. A tool
 that needs full JDBC all the same gets a `DataSource` of its own on `pgjdbc`, with the Octavius one marked `@Primary`,

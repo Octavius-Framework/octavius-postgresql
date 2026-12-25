@@ -132,31 +132,20 @@ about how long it has run anywhere. So far its only user is the person who wrote
 
 ## Versioning
 
-All six artifacts carry one version and are released together, so a module can take a major release with none
-of its own work in it: 2.0.0 has a driver section in the changelog and no other, and `migrations` went to
-2.0.0 beside it untouched.
+All six artifacts carry one version and are released together, so a module can get a new version with nothing changed in
+it. The number says how far a change reaches:
 
-**The number is the reach of a change.** A major runs through everything, meaning something every query passes
-through, or the ground the library stands on: an artifact appearing or being renamed, the package root
-moving, the syntax a query is written in, the model a result is mapped by. 2.0.0 is one: every terminal,
-every converter and every codec reads one catalog pinned for the execution now, and much of the API they do
-it behind is unchanged. **An untouched signature does not make it a minor**: what counts is how much runs
-differently underneath. Every major carries a cognomen, and nothing else does.
+| Part  | What it takes                                                                                                                                                                                                                          |
+|:------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Major | Something every query passes through, or the ground the library stands on: an artifact appearing or being renamed, the package root, the syntax a query is written in, the model a result is mapped by. Every major carries a cognomen |
+| Minor | One capability, arrived or gone. It reaches only whoever wants that one thing                                                                                                                                                          |
+| Patch | A fix, or documentation                                                                                                                                                                                                                |
 
-**A minor is one capability, arrived or gone**, however much code it took: a whole mechanism you can decline
-to use is a minor, and so is a function that disappears, because either reaches only whoever wanted that one
-thing. **A patch is a fix, or documentation.**
-
-None of the three is a compatibility promise. Where a release changes what existing code already does, the
-changelog entry is tagged `[BREAKING]`: 1.1.0 was a minor and added a constant to a public enum, which is enough
-to stop an exhaustive `when` from compiling. Those entries are the ones to read before upgrading.
-
-Nothing is deprecated first. A name that goes is gone in the release that takes it, named in the changelog
-beside whatever replaced it.
-
-Every change is recorded in the [CHANGELOG](CHANGELOG.md), grouped by module under each version: one file,
-because one version covers all of them and a release where only half the repository moved reads oddly split
-across two.
+None of the three is a compatibility promise;
+[why it is not semver](DESIGN_PHILOSOPHY.md#why-the-version-number-is-not-semver) is in the design notes. A change
+existing code has to adapt to is tagged `[BREAKING]` in the [CHANGELOG](CHANGELOG.md), in a minor as well as in a major,
+and those entries are the ones to read before upgrading. Nothing is deprecated first: a name that goes is gone in the
+release that takes it, named in the changelog beside whatever replaced it.
 
 ## Documentation
 

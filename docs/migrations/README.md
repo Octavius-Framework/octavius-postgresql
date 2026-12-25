@@ -32,7 +32,7 @@ required nor consulted.
 5. **Refuses, or applies.** Everything that can stop a run stops it here, before a single migration runs: a
    name that is not a name, two migrations claiming one version, a file that has changed since it ran. What is
    left is applied in version order.
-6. **Releases the lock** and reports what it applied, after having the driver read its type catalogue again,
+6. **Releases the lock** and reports what it applied, after having the driver read its type catalog again,
    so the types the migrations created map on the next query, whichever instance applied them.
 
 Two instances of an application starting together therefore produce one migration run and one short wait,

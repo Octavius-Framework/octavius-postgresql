@@ -65,9 +65,9 @@ startPgOutput(
 }
 ```
 
-It takes the URL and the properties a session takes, and logs in as a session does: TLS, authentication, the choice
-among several listed servers. The connection is the stream's own, though. It runs no SQL, so publications are made and
-slots dropped through an ordinary session, it never comes from a pool, and it closes with the stream.
+It takes the URL and the properties a session takes, and logs in as one does. The connection is the stream's own: it
+never comes from a pool, and it closes with the stream. It runs no SQL, so publications are made and slots dropped
+through an ordinary session.
 
 `forEachTransaction` holds its thread until the stream ends, so a reader usually gets a thread of its own and is
 ended from another one; see [Closing, and staying connected](#closing-and-staying-connected).
@@ -88,7 +88,6 @@ What comes:
   nothing the publications cover.
 * **A transaction comes after its commit, whole.** Until then PostgreSQL keeps its changes on the server, however long
   it runs.
-* **Its changes carry rows of their table**, read as the rows of a query are.
 
 ## Slots
 
@@ -168,9 +167,7 @@ The `old` row of an update or a delete holds what the table's `REPLICA IDENTITY`
 A table with no identity, `NOTHING` or `DEFAULT` without a primary key, has neither: PostgreSQL refuses its `UPDATE`
 and `DELETE` while a publication publishes them.
 
-Under `DEFAULT` the old row of a delete holds the key and nothing else, so read the key by name:
-`change.old.get<Int>("id")`. An update that changed the key carries the old key in `old` and the new one in `new`; one
-that did not has `old` as `null`, and the key in `new`.
+Read the key by name, `change.old.get<Int>("id")`: except under `FULL`, the old row has no other column.
 
 ## Columns an update did not send
 
@@ -180,11 +177,10 @@ update and not in the next. The new row of an update holds the columns that came
 the others. Reading one of those by name throws `MappingException(COLUMN_NOT_FOUND)`.
 
 > [!WARNING]
-> **A property for an unchanged column fails the mapping.** The new row maps as the row of a query that left the column
-> out, so `change.new.toObject<Senator>()` throws `MappingException(REQUIRED_ATTRIBUTE_MISSING)` where the update did
-> not send the toga, `toga: String?` included. Declared `toga: String? = null`, it reads as `null` there: the same
-> `null` as a toga that is `NULL`. Tests with short values never see either, since only a value large enough to be
-> TOASTed goes unsent.
+> **A property for an unchanged column fails the mapping.** Where the update did not send the toga,
+> `change.new.toObject<Senator>()` throws `MappingException(REQUIRED_ATTRIBUTE_MISSING)`, `toga: String?` included.
+> Declared `toga: String? = null`, it reads as `null`, the same as a toga that is `NULL`. Tests with short values never
+> see either, since those are always sent.
 
 An insert can lack a value the same way. In a publication with a row filter, an update that brings a row in comes as an
 insert, without the TOASTed values it left as they were, and `Change.Insert.unchanged` names them.
@@ -192,8 +188,8 @@ insert, without the TOASTed values it left as they were, and `Change.Insert.unch
 Two ways keep a class from meeting a column that did not come:
 
 * **`REPLICA IDENTITY FULL`** on the table. The old row then carries every value, the driver fills in those the new one
-  came without, and `unchanged` is always empty. PostgreSQL then writes the whole old row to the WAL for every update
-  and delete. A partitioned table needs it on each partition: set on the root alone it does not reach them, and with
+  came without, and `unchanged` is always empty. It costs WAL: PostgreSQL writes the whole old row for every update and
+  delete. A partitioned table needs it on each partition. Set on the root alone it does not reach them, and with
   `publish_via_partition_root` the `old` row then reads `NULL` for every column but the key.
 * **A class without the large columns**, such as `SenatorName(id, cognomen)`, or a `Map<String, V>`, which holds the
   columns that came.
@@ -222,12 +218,12 @@ startPgOutput(url, properties, "dispatch", listOf("senatus"), messages = true).u
 }
 ```
 
-A message comes when its transaction does: after the commit, never after a rollback, in commit order. A transaction
-that wrote one comes for it even where it changed nothing the publications cover, which makes a message an outbox
-that needs no table: the event commits with the change it describes, or not at all.
+A message comes with its transaction, so never after a rollback, and it brings the transaction even where that changed
+nothing the publications cover. This makes an outbox that needs no table: the event commits with the change it
+describes, or not at all.
 
-Only transactional messages come. One written with `false` as the first argument goes into the WAL at once, whether
-its transaction commits or not, and the stream does not hand it out.
+Only transactional messages come. One written with `false` as the first argument goes into the WAL whether its
+transaction commits or not, and the stream does not hand it out.
 
 `entries` gives the changes and the messages together, in the order the transaction made and wrote them:
 
@@ -240,22 +236,20 @@ for (entry in transaction.entries) when (entry) {
 
 ## Types and converters
 
-A stream reads its rows through the type catalog of its database, the one sessions on that database share, with every
-enum, composite and converter registered on it. A table copied with a query and the stream of its changes therefore
-map the same way.
+A stream reads its rows through the type catalog the sessions on its database share, with every enum, composite and
+converter registered there. A table copied with a query and the stream of its changes therefore map the same way.
 
-Without a `typeSource`, that is the catalog of the stream's URL, keyed by host, port and database as
-[every catalog is](type-system.md#scope-a-session-handle-over-global-state), and read through a session opened on the
-URL where this JVM has not read it yet. Where the application's sessions reach the database under another address,
-what they registered is on another catalog. Pass their `DataSource` as `typeSource`, and the stream reads with its
-catalog and borrows its sessions to read it, and to run a new slot's [copy](#starting-from-a-copy-of-the-table):
+That catalog is [keyed by host, port and database](type-system.md#scope-a-session-handle-over-global-state). Where the
+application's sessions reach the database under another address than the stream's URL, what they registered is on
+another catalog. Pass their `DataSource` as `typeSource`, and the stream reads with theirs. Their sessions then also
+read the catalog and run a new slot's [copy](#starting-from-a-copy-of-the-table), instead of one opened on the URL:
 
 ```kotlin
 val stream = startPgOutput(url, properties, "curia_mirror", listOf("curia_mirror"), typeSource = dataSource)
 ```
 
 A `typeSource` that reaches another database than the URL is refused with `INVALID_ARGUMENT` before a slot is made or
-the stream starts: the catalog maps types by OID, which no other database shares.
+the stream starts.
 
 **A stream can have converters of its own.** `registerResultConverter` on the stream puts one ahead of the catalog's,
 as a query's own converters are, and no query on the database sees it. A `forEach…` reads with the converters
@@ -267,24 +261,22 @@ startPgOutput(url, properties, "senate_archive", listOf("senatus"))
     .use { stream -> archive.follow(stream) }
 ```
 
-A new slot's [copy](#starting-from-a-copy-of-the-table) is a query like any other, and does not see them either: a
-converter both have to read with goes on the copy's query as well, or on the catalog.
+A new slot's [copy](#starting-from-a-copy-of-the-table) does not see them: a converter both have to read with goes on
+the copy's query as well, or on the catalog.
 
 ## Changing a type while a stream runs
 
-**A type created after the catalog was read**, such as a new enum or composite, is not in it until
-[`reloadTypes()`](type-system.md#keeping-the-catalog-fresh-reloadtypes) reads it, as for a query. The first change
-to a table using it ends the stream with `TypeException(TYPE_NOT_FOUND)`, and the next stream from the slot, started
-once the catalog is read again, gets that transaction again.
+**A type created after the catalog was read** ends the stream with `TypeException(TYPE_NOT_FOUND)` at the first change
+to a table using it. Call [`reloadTypes()`](type-system.md#keeping-the-catalog-fresh-reloadtypes) and start another
+stream from the slot, which gets that transaction again.
 
-**A type dropped after a change that uses it was written** is gone from the catalog once it is read again, and no
-reload brings it back: the stream ends at that change every time, and no stream from the slot gets past it. Drop a type
-only once every stream from the slot has read the changes that use it.
+**A type dropped while the slot still holds a change that uses it** ends every stream from the slot at that change, once
+the catalog has been read again, and no reload brings the type back. Drop a type only once every change that uses it is
+acknowledged.
 
-**A composite comes in the shape its row was written in**, not in the one its type has now, while the catalog holds
-one shape: the type as it was last read. A binary composite carries the types of its attributes, not their names, so
-the stream maps every value onto the names the catalog holds, by position. After an `ALTER TYPE` on a composite a
-published table uses, a row of the other shape reads like this:
+**A composite comes in the shape its row was written in, and is read in the shape the catalog holds.** It carries the
+types of its attributes, not their names, so its values take the catalog's names by position. After an `ALTER TYPE` on a
+composite a published table uses, a row of the other shape reads like this:
 
 | Change of the type         | A row written before, read after `reloadTypes()`                                                                         | A row written after, read before it                                            |
 |:---------------------------|:-------------------------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------|
@@ -294,17 +286,16 @@ published table uses, a row of the other shape reads like this:
 | `DROP ATTRIBUTE`, another  | Reads the values after it under the wrong names                                                                          | Reads the values after it under the wrong names, and lacks the last            |
 
 Wrong names come silently where the neighbouring attributes have one type, and with a `MappingException` where they do
-not. A rename needs nothing more. Any other change, made while the stream runs, takes one of two ways:
+not. A rename needs nothing more than the reload. Any other change, made while the stream runs, takes one of two ways:
 
-* **A pause in writes.** Stop writing to the type's tables, let the stream read everything written, change the type
-  and call `reloadTypes()`, then write again. The stream then never meets a row of the other shape. A change made by
-  [`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) in the stream's own process is
-  followed by the reload at once, so there the stream has to have read everything before the migration runs, not
-  after it.
-* **A new type.** Move the column to one, `ALTER TABLE census ALTER COLUMN tributum TYPE tributum_v2 USING …`, and each
-  shape has a type of its own: a row written before comes under the old type, by its names, and one written after
-  under the new one, which ends the stream with `TYPE_NOT_FOUND` until `reloadTypes()` reads it, as any new type does.
-  Writes need no pause. Drop the old type only once the stream has read past the change.
+* **A pause in writes.** Stop writing to the type's tables, let the stream read everything written, change the type,
+  call `reloadTypes()`, then write again.
+  [`OctaviusMigrator`](../migrations/quickstart.md#a-migration-that-creates-a-type) ends its run with `reloadTypes()`
+  itself.
+* **A new type.** Move the column to one, `ALTER TABLE census ALTER COLUMN tributum TYPE tributum_v2 USING …`. A row
+  written before comes under the old type, by its names, and one written after under the new one, which takes a
+  `reloadTypes()` as any new type does. Writes need no pause. Drop the old type only once every change that uses it is
+  acknowledged.
 
 ## Acknowledging
 
@@ -312,14 +303,13 @@ not. A rename needs nothing more. Any other change, made while the stream runs, 
 and no later stream from it sends the transaction again. A transaction not acknowledged, because its block threw, the
 stream was closed while it ran or the process died, comes again in the next stream from the slot.
 
-**A block that throws closes the stream.** Its transaction is not acknowledged, and `forEachTransaction` throws what
-the block threw once the stream is closed. Trying again takes a new stream.
+**A block that throws closes the stream**, and `forEachTransaction` throws what the block threw. Trying again takes a
+new stream.
 
-**Delivery is at least once.** The server hears what was acknowledged with the next status, every `statusInterval`, and
-when the stream closes. A process that dies in between gets the transactions it finished since the last status once
-more. A consumer that cannot apply a transaction twice stores the `commitLsn` of the last one it applied together with
-what it applied, and skips any transaction whose `commitLsn` is not past it, since commit positions grow in commit
-order. A `PgLsn` reads and writes as a `pg_lsn`, which orders positions as `PgLsn` does.
+**Delivery is at least once.** The server hears what was acknowledged every `statusInterval` and when the stream closes,
+so a process that dies in between gets the transactions it finished since then once more. A consumer that cannot apply a
+transaction twice stores the `commitLsn` of the last one together with what it applied, in a `pg_lsn` column say, and
+skips any transaction whose `commitLsn` is not past it.
 
 `lastReceivedLsn` and `lastAcknowledgedLsn` on the stream say how far it has got.
 
@@ -350,8 +340,8 @@ When the stream ends, the transactions whose stages have not completed are not a
 ## Closing, and staying connected
 
 `close()`, from any thread, tells the server what was acknowledged, ends the stream, closes its connection and makes
-`forEach…` return. A transaction the stream was closed inside is not acknowledged and comes again next time: its
-block's reading throws `RESOURCE_CLOSED`, which `forEachTransaction` lets go instead of throwing.
+`forEach…` return. A block in the middle of a transaction gets `RESOURCE_CLOSED` from its reading, which `forEach…` does
+not throw on, and the transaction comes again next time.
 
 ```kotlin
 val stream = startPgOutput(url, properties, "curia_mirror", listOf("curia_mirror"))
@@ -367,13 +357,11 @@ One `forEach…` reads a stream at a time; a second throws `CONNECTION_BUSY`. Wh
 down gives its streams no reason, only a closed connection, so that is a `NetworkException` as well.
 
 **The stream keeps itself connected.** The server ends a replication connection that has told it nothing for
-`wal_sender_timeout`, a minute by default. The stream tells it what was received and acknowledged every
-`statusInterval` from a thread of its own, so a block that spends ten minutes on one transaction does not lose the
-stream. Keep `statusInterval` well under the server's timeout.
+`wal_sender_timeout`, a minute by default. The stream reports every `statusInterval` from a thread of its own, so a
+block may take ten minutes over one transaction. Keep `statusInterval` well under the server's timeout.
 
-**A quiet publication does not hold the slot back.** While every transaction handed out is acknowledged, the stream
-also acknowledges the positions the server reports between transactions. Writes to tables outside the publications
-then move the slot on, instead of piling up WAL it would keep for a transaction that never comes.
+**A quiet publication does not hold the slot back.** While every transaction handed out is acknowledged, writes to
+tables outside the publications move the slot on as well, instead of piling up WAL.
 
 ## Starting from a copy of the table
 
@@ -381,10 +369,10 @@ A slot sends what was committed after it was made. A reader that holds the whole
 or a copy in another database, needs what was there before as well, and as of exactly that moment: a row inserted
 between the copy and the slot would be missed, and one changed in between applied twice.
 
-A `NewSlot` with a `copy` block takes that moment from the slot. Once the slot is made, and before the stream starts,
-the block runs in a read-only `REPEATABLE READ` transaction that reads the database as of the slot's start, and the
-stream carries on from exactly there. The mirror below keeps every column, so its table is
-`ALTER TABLE senator REPLICA IDENTITY FULL` and each update's new row comes [whole](#columns-an-update-did-not-send):
+The `copy` block of a `NewSlot` runs before the stream starts, in a read-only `REPEATABLE READ` transaction that reads
+the database as of the slot's start, and the stream carries on from exactly there. The mirror below keeps every column,
+so its table is `ALTER TABLE senator REPLICA IDENTITY FULL` and each update's new row comes
+[whole](#columns-an-update-did-not-send):
 
 ```kotlin
 class SenatorMirror {
@@ -421,16 +409,14 @@ startPgOutput(
 ).use { mirror.follow(it) }
 ```
 
-**The copy reads through the stream's sessions.** It runs in a session of `typeSource`, or without one, in a session
-opened on the URL, so the copy and the stream map the table through the same catalog. Without a `typeSource` it reads
-as the replication role, which then needs `SELECT` on the tables it copies.
+**The copy runs in a session of `typeSource`.** Without one it runs in a session opened on the URL, as the replication
+role, which then needs `SELECT` on the tables it copies.
 
-**A copy that throws leaves no slot behind.** `startPgOutput` throws what the block threw, once a persistent slot is
-dropped again; a temporary one goes with the connection.
+**A copy that throws leaves no slot behind**, and `startPgOutput` throws what the block threw.
 
-The slot here is temporary because the mirror lives in memory: every start copies the table again, and nothing is left
-on the server in between. A copy into something lasting takes a persistent slot and copies only on its first start, and
-the store has to know whether that copy finished, since a process that dies during it leaves the slot behind:
+The slot here is temporary because the mirror lives in memory: every start copies the table again. A copy into something
+lasting takes a persistent slot and copies only on its first start. The store has to know whether that copy finished,
+since a process that dies during it leaves the slot behind:
 
 ```kotlin
 startPgOutput(
@@ -439,14 +425,13 @@ startPgOutput(
 ).use { archive.follow(it) }
 ```
 
-Where the store has no finished copy and the slot is there, a copy died with its process: drop the slot in SQL and
-start again.
+A slot that is there while the store has no finished copy is from such a process: drop it in SQL and start again.
 
 ## Other output plugins
 
-`startLogical` streams a slot of any output plugin, and hands out what the plugin writes as it wrote it. Its slot is
-made in SQL; creating one with the stream, temporary or with a copy, is for `pgoutput` alone. Here the slot was made
-with `test_decoding`, which writes each change as a line of text:
+`startLogical` streams a slot of any output plugin, and hands out what the plugin writes as it wrote it. Its slot has to
+be there already; only `startPgOutput` creates one. Here it was made with `test_decoding`, which writes each change as a
+line of text:
 
 ```sql
 SELECT pg_create_logical_replication_slot('curia_audit', 'test_decoding');
@@ -461,20 +446,19 @@ startLogical(url, properties, "curia_audit", options = mapOf("include-xids" to "
 }
 ```
 
-Its `options` go to the plugin as they are. `read()` waits for the next `ReplicationData`, with its `lsn`, `sentAt`
-and `payload`; `poll(timeout)` waits at most that long. Nothing is decoded and nothing is acknowledged for you:
-`acknowledge(lsn)` marks everything up to that position processed, and a transaction is settled once the position of
-its commit is acknowledged. Status and `close()` are as above.
+The `options` go to the plugin as they are. `read()` waits for the next `ReplicationData`, and `poll(timeout)` waits at
+most that long. Nothing is decoded and nothing is acknowledged for you: `acknowledge(lsn)` marks everything up to that
+position processed, and a transaction is settled once the position of its commit is acknowledged. Status and `close()`
+are as above.
 
-The loop above has processed whatever it was handed, so it acknowledges `lastReceivedLsn`, the furthest position the
-server reported, whether or not a message came with it. The `lsn` of the last message alone would leave the slot behind
-the WAL that holds nothing for it, and a server shutting down waits until its streams have acknowledged all of it. A
-reader that hands messages on to be processed elsewhere acknowledges the `lsn` of what is done.
+The loop has processed all it was handed, so it acknowledges `lastReceivedLsn`, the furthest position the server
+reported, with a message or without. With the `lsn` of the last message instead, the slot would keep WAL that holds
+nothing for it, and a server shutting down would wait for that to be acknowledged. A reader that hands messages on to be
+processed elsewhere acknowledges the `lsn` of what is done.
 
 ## What it does not do
 
 * **Transactions in progress.** The driver speaks version 1 of the `pgoutput` protocol, so a transaction comes once it
   has committed. Streaming a large transaction while it runs (version 2) and decoding a prepared transaction at
   `PREPARE TRANSACTION` (version 3) are not supported.
-* **Messages outside a transaction**, as [above](#logical-messages).
 * **Physical replication** and base backups.
