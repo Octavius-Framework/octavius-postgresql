@@ -104,6 +104,18 @@
   and left its persistent slot behind, and a large transaction read for longer than `transaction_timeout` ended the
   stream, and every later one at the same transaction.
 
+- `OctaviusTemplate` goes on working after a transaction inside a method that runs without one, under
+  `Propagation.SUPPORTS` or `NOT_SUPPORTED`. The next `execute` failed with
+  `InvalidOperationException(RESOURCE_CLOSED)`, since Spring had given the connection back to the pool for the time of
+  that transaction. In such a method each `execute` has a session of its own, as it does outside one.
+
+- A `LISTEN` made through a template inside a transaction on another `DataSource` is dropped as the call ends. Its
+  connection went back to the pool still subscribed.
+
+- An exception thrown out of a `@Transactional` method with a `COPY` left unfinished reaches the caller. The rollback
+  was refused over the `COPY`, and its `InvalidOperationException(CONNECTION_BUSY)` replaced the exception. The
+  connection leaves the pool, as it did.
+
 ### Client
 
 #### Added

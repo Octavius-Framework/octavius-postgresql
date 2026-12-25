@@ -96,7 +96,7 @@ open class AutoCommitOffService(private val octaviusTemplate: OctaviusTemplate) 
         octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_autocommit_off VALUES ($1)").executeUpdate(id) }
     }
 
-    // No transaction to join, so none is begun - but synchronization is on, and the session is bound to it.
+    // No transaction to join, so none is begun - but synchronization is on, and Spring keeps the connection for it.
     @Transactional(propagation = Propagation.SUPPORTS)
     open fun insertWhereSupported(id: Int) {
         octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_autocommit_off VALUES ($1)").executeUpdate(id) }

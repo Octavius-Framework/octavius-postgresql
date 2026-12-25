@@ -1,5 +1,7 @@
 package io.github.octaviusframework.driver.spring
 
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
@@ -65,6 +67,27 @@ class OctaviusSpringAbortedConnectionTest {
         val ex = assertThrows(IllegalStateException::class.java) { service.abortThenThrow() }
 
         assertEquals("the failure worth reporting", ex.message)
+    }
+
+    @Test
+    fun `an application exception survives a rollback with a COPY left unfinished`() {
+        val ex = assertThrows(IllegalStateException::class.java) { service.copyThenThrow() }
+
+        assertEquals("the failure worth reporting", ex.message)
+    }
+
+    @Test
+    fun `a nested method's own exception survives a rollback to its savepoint with a COPY left unfinished`() {
+        val ex = assertThrows(IllegalStateException::class.java) { service.nestedCopyThenThrow() }
+
+        assertEquals("the failure worth reporting", ex.message)
+    }
+
+    @Test
+    fun `a commit with a COPY left unfinished says so`() {
+        val ex = assertThrows(InvalidOperationException::class.java) { service.copyThenCommit() }
+
+        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, ex.reason)
     }
 
     @Test
@@ -138,6 +161,35 @@ open class AbortService(private val octaviusTemplate: OctaviusTemplate) {
     open fun abortThenThrow() {
         octaviusTemplate.execute { abort() }
         throw IllegalStateException("the failure worth reporting")
+    }
+
+    private fun startCopy() = octaviusTemplate.execute {
+        createNativeQuery("CREATE TEMP TABLE unfinished (id INT) ON COMMIT DROP").execute()
+        copy.copyIn("COPY unfinished FROM STDIN")
+    }
+
+    @Transactional
+    open fun copyThenThrow() {
+        startCopy()
+        throw IllegalStateException("the failure worth reporting")
+    }
+
+    @Transactional
+    open fun nestedCopyThenThrow() {
+        octaviusTemplate.execute { createNativeQuery("SELECT 1").fetchFieldStrict<Int>() }
+        self.copyInSavepointThenThrow()
+    }
+
+    @Transactional(propagation = Propagation.NESTED)
+    open fun copyInSavepointThenThrow() {
+        startCopy()
+        throw IllegalStateException("the failure worth reporting")
+    }
+
+    @Transactional
+    open fun copyThenCommit() {
+        startCopy()
+        // returns normally, so Spring tries to commit over the COPY
     }
 
     @Lazy
