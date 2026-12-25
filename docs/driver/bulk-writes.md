@@ -83,6 +83,11 @@ session.createNativeQuery(
 
 The alias `u(id, rank, province)` names the unnested columns.
 
+> [!WARNING]
+> **An id that is in the list twice does not fail.** Its row is updated once, from one of the two, and PostgreSQL does
+> not promise which, so the later one may lose, where in two statements it would win. All that shows is a count lower
+> than the list is long. Keep one entry for each id before you build the arrays.
+
 ## Deleting, and the `IN` clause
 
 `= ANY` takes the array as it is:
