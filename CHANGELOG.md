@@ -2,6 +2,14 @@
 
 ### Driver
 
+#### Added
+
+- `registerCodec { scope -> ... }` registers a codec for a type whose bytes hold values of other types, such as a
+  container from an extension. Through the `CodecScope` the codec reads and writes the values inside as the driver's own
+  containers do: with the catalog the query started with, and with a failure reported as the type it happened in. The
+  codec is made again for every catalog. One registered as an instance could look those codecs up only in the current
+  catalog, which a registration or a reload can replace while a result is still being read.
+
 #### Changed
 
 - **[BREAKING]** `bit` and `varbit` read and write as `PgBits`, a bit string that knows its length, where they were a

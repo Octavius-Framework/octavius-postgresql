@@ -1,8 +1,6 @@
 package io.github.octaviusframework.driver.codec.dynamic
 
 import io.github.octaviusframework.driver.io.PgByteWriter
-import io.github.octaviusframework.driver.codec.decodeSafely
-import io.github.octaviusframework.driver.codec.encodeSafely
 import io.github.octaviusframework.driver.container.*
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -18,28 +16,9 @@ internal object ContainerCodec {
 
     // ------------------------------------------PARSERS----------------------------------------------------------------
 
-    /** Reads one nested value, a container or a scalar. */
-    private fun parseField(data: ByteArray, offset: Int, length: Int, oid: Int, scope: CodecScope): Any {
-        val codec = scope.codecs.getCodecByOid<Any>(oid) ?: refuseField(oid, scope)
-        return codec.decodeSafely(data, offset, length)
-    }
-
-    /**
-     * Refuses a field whose OID has no codec as a column is refused: `TYPE_NOT_FOUND` where the catalog lacks the
-     * type, and `MISSING_CODEC` where it has the type but no codec for it.
-     */
-    private fun refuseField(oid: Int, scope: CodecScope): Nothing {
-        scope.types.getPgType(oid) // throws where the catalog lacks the type
-        throw TypeException(
-            TypeExceptionReason.MISSING_CODEC,
-            oid = oid,
-            details = "Parsing field of oid $oid"
-        )
-    }
-
     /** Reads the container of type [oid] at [offset]. */
     fun parseContainer(data: ByteArray, offset: Int, oid: Int, scope: CodecScope): PgContainer {
-        return when (val pgType = scope.types.getPgType(oid)) {
+        return when (val pgType = scope.dictionary.getPgType(oid)) {
             is PgType.Array -> parsePgArray(data, offset, pgType.oid, scope)
             is PgType.Composite -> parsePgComposite(data, offset, pgType.oid, scope)
             is PgType.Range -> parsePgRange(data, offset, pgType.oid, scope)
@@ -74,7 +53,7 @@ internal object ContainerCodec {
             if (len == -1) {
                 elements.add(null)
             } else {
-                elements.add(parseField(data, localOffset, len, elementOid, scope))
+                elements.add(scope.decode(elementOid, data, localOffset, len))
                 localOffset += len
             }
         }
@@ -84,7 +63,7 @@ internal object ContainerCodec {
 
     /** Reads a composite of type [oid], its attributes through [scope]. */
     fun parsePgComposite(data: ByteArray, offset: Int, oid: Int, scope: CodecScope): PgComposite {
-        val pgType = scope.types.getPgType(oid) as? PgType.Composite
+        val pgType = scope.dictionary.getPgType(oid) as? PgType.Composite
             ?: throw TypeException(
                 TypeExceptionReason.NOT_A_CONTAINER,
                 oid = oid,
@@ -99,7 +78,7 @@ internal object ContainerCodec {
             val fieldOid = data.getIntBE(localOffset); localOffset += 4
             val len = data.getIntBE(localOffset); localOffset += 4
             if (len != -1) {
-                fields[i] = parseField(data, localOffset, len, fieldOid, scope)
+                fields[i] = scope.decode(fieldOid, data, localOffset, len)
                 localOffset += len
             }
         }
@@ -109,7 +88,7 @@ internal object ContainerCodec {
 
     /** Reads an anonymous record, its fields through [scope]. */
     fun parsePgRecord(data: ByteArray, offset: Int, oid: Int, scope: CodecScope): PgRecord {
-        val pgType = scope.types.getPgType(oid) as? PgType.Record
+        val pgType = scope.dictionary.getPgType(oid) as? PgType.Record
             ?: throw TypeException(
                 TypeExceptionReason.NOT_A_CONTAINER,
                 oid = oid,
@@ -127,7 +106,7 @@ internal object ContainerCodec {
             val len = data.getIntBE(localOffset); localOffset += 4
             fieldOids[i] = fieldOid
             if (len != -1) {
-                fields[i] = parseField(data, localOffset, len, fieldOid, scope)
+                fields[i] = scope.decode(fieldOid, data, localOffset, len)
                 localOffset += len
             }
         }
@@ -137,7 +116,7 @@ internal object ContainerCodec {
 
     /** Reads a range of type [oid], its bounds through [scope]. */
     fun parsePgRange(data: ByteArray, offset: Int, oid: Int, scope: CodecScope): PgRange {
-        val pgType = scope.types.getPgType(oid) as? PgType.Range
+        val pgType = scope.dictionary.getPgType(oid) as? PgType.Range
             ?: throw TypeException(
                 TypeExceptionReason.NOT_A_CONTAINER,
                 oid = oid,
@@ -154,14 +133,14 @@ internal object ContainerCodec {
         var lowerBound: Any? = null
         if (!isEmpty && !isLowerInfinite) {
             val len = data.getIntBE(localOffset); localOffset += 4
-            lowerBound = parseField(data, localOffset, len, pgType.subtypeOid, scope)
+            lowerBound = scope.decode(pgType.subtypeOid, data, localOffset, len)
             localOffset += len
         }
 
         var upperBound: Any? = null
         if (!isEmpty && !isUpperInfinite) {
             val len = data.getIntBE(localOffset); localOffset += 4
-            upperBound = parseField(data, localOffset, len, pgType.subtypeOid, scope)
+            upperBound = scope.decode(pgType.subtypeOid, data, localOffset, len)
             localOffset += len
         }
 
@@ -170,7 +149,7 @@ internal object ContainerCodec {
 
     /** Reads a multirange of type [oid], its ranges through [scope]. */
     fun parsePgMultirange(data: ByteArray, offset: Int, oid: Int, scope: CodecScope): PgMultirange {
-        val pgType = scope.types.getPgType(oid) as? PgType.Multirange
+        val pgType = scope.dictionary.getPgType(oid) as? PgType.Multirange
             ?: throw TypeException(
                 TypeExceptionReason.NOT_A_CONTAINER,
                 oid = oid,
@@ -220,14 +199,8 @@ internal object ContainerCodec {
             return
         }
 
-        val codec = scope.codecs.getCodecByOid<Any>(expectedOid)
-            ?: throw TypeException(
-                TypeExceptionReason.MISSING_CODEC,
-                oid = expectedOid,
-                details = "Serializing value: $value"
-            )
         val marker = writer.reserveLengthInt()
-        codec.encodeSafely(value, writer)
+        scope.encode(expectedOid, value, writer)
         writer.fillLengthInt(marker)
     }
 

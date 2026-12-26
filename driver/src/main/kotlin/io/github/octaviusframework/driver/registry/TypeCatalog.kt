@@ -70,9 +70,9 @@ class TypeCatalog internal constructor(
         return with(dictionary = newDictionary, codecs = codecs.buildUpdated(newDictionary))
     }
 
-    /** This catalog with [codec] registered against its types. */
-    internal fun withCodec(codec: TypeCodec<*>): TypeCatalog =
-        with(codecs = codecs.withRegisteredCodec(codec, dictionary))
+    /** This catalog with the codec [create] makes registered against its types. */
+    internal fun withCodec(create: (CodecScope) -> TypeCodec<*>): TypeCatalog =
+        with(codecs = codecs.withRegisteredCodec(create, dictionary))
 
     internal fun withResultConverter(converter: ResultConverter<*, *>): TypeCatalog {
         val sourceClass = converter.supportedSourceClass

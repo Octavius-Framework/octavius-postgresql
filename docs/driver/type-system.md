@@ -373,6 +373,43 @@ session.typeManager.registerCodec(ClipeusCodec())
 With no `pgSchema`, a codec takes every type of that name, also one created later, once the catalog is read again. With
 one, the type has to exist when you register it.
 
+#### A container from an extension
+
+You almost certainly do not need this. It is for one case: an extension that brings a container of its own, a type whose
+values hold values of other types, as a composite does. Arrays, composites, ranges and multiranges have their codecs
+already, over your own types too, and a type whose bytes the codec can read by itself takes one registered as above.
+
+The codec of such a container is registered by how it is made, and it is given a `CodecScope` to read and write the
+values inside through:
+
+```kotlin
+class CistaCodec(private val scope: CodecScope) : TypeCodec<Cista> {
+    override fun fromBinary(data: ByteArray, offset: Int, length: Int): Cista {
+        // where the OID, the offset and the length of each value inside are known
+        val value = scope.decode(oid, data, valueOffset, valueLength)
+        // ...
+    }
+
+    override fun toBinary(value: Cista, writer: PgByteWriter) {
+        // ...
+        scope.encode(oid, inside, writer)
+    }
+    // ...
+}
+
+session.typeManager.registerCodec { scope -> CistaCodec(scope) }
+```
+
+* **The driver makes the codec again whenever its catalog changes**, so keep nothing in it that has to last. A query
+  already running reads the values inside with the catalog it started with, like everything else in its rows.
+* **A `NULL` inside has no bytes to decode**, so look for it, a length of `-1` in a composite, before you call
+  `decode`.
+* **`scope` works in `fromBinary` and `toBinary`.** While the codec is being made there are no codecs in it yet, and
+  using it throws `InvalidOperationException(INVALID_ARGUMENT)`.
+* **Let the class it reads into implement `PgContainer`**, with the OID of the type itself, and a value you read goes
+  back as that type without `withPgType`. `scope.codecs.getOidForCodec(this)` is that OID for a codec with a
+  `pgSchema`.
+
 ## How a converter gets chosen
 
 The newest registration is asked first, and the first to say yes in `canConvert` gets the value. Those registered on the
