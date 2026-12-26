@@ -91,6 +91,6 @@ last one do not.
 | Object                                  | Safe to hand to another thread?                                                                     |
 |:----------------------------------------|:----------------------------------------------------------------------------------------------------|
 | A value already pulled out with `get`   | Yes. It is an ordinary object with nothing tying it to the driver.                                  |
-| `Row`, `List<Row>`                      | Yes. A row is decoded when it is built, and `get<T>()` converts against the catalog its run pinned. |
+| `Row`, `Rows`                           | Yes. A row is decoded when it is built, and `get<T>()` converts against the catalog its run pinned. |
 | `OctaviusSession`                       | Yes, one statement at a time; see [above](#one-session-runs-one-statement-at-a-time).               |
 | A query object (`createNativeQuery(…)`) | Yes, with its converters registered before it is handed over. It runs on its session.               |

@@ -5,6 +5,7 @@ import io.github.octaviusframework.driver.converter.parameter.mapper.ParameterCo
 import io.github.octaviusframework.driver.converter.result.mapper.ResultConverter
 import io.github.octaviusframework.driver.query.NamedParameterQuery
 import io.github.octaviusframework.driver.row.Row
+import io.github.octaviusframework.driver.row.Rows
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 
 /**
@@ -86,11 +87,11 @@ abstract class RunnableQuery<T : RunnableQuery<T>> internal constructor(
     // --- Rows -------------------------------------------------------------------------------------
 
     /** Runs the query and returns every row. */
-    fun fetchRows(params: Map<String, Any?> = emptyMap()): List<Row> =
+    fun fetchRows(params: Map<String, Any?> = emptyMap()): Rows =
         queryProvider.execute { preparedQuery().fetchRows(params) }
 
     /** Runs the query and returns every row. */
-    fun fetchRows(vararg params: Pair<String, Any?>): List<Row> = fetchRows(params.toMap())
+    fun fetchRows(vararg params: Pair<String, Any?>): Rows = fetchRows(params.toMap())
 
     /** Runs the query and returns its single row, or `null` where none matched. */
     fun fetchRow(params: Map<String, Any?> = emptyMap()): Row? =

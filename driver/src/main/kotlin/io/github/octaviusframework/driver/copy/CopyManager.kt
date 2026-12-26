@@ -38,7 +38,7 @@ class CopyManager internal constructor(
      * Starts [sql], a `COPY … FROM STDIN`, and returns the handle to write it through. The connection runs nothing
      * else until the transfer ends; closing the handle cancels one still running.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY IN.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if [sql] did not start a COPY IN.
      */
     fun copyIn(sql: String): CopyIn = start<CopyInResponseMessage, CopyIn>(sql, "COPY IN") { CopyIn(stream) }
 
@@ -46,13 +46,13 @@ class CopyManager internal constructor(
      * Starts [sql], a `COPY … TO STDOUT`, and returns the handle to read it through. The connection runs nothing
      * else until the transfer ends; closing the handle cancels one still running.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY OUT.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if [sql] did not start a COPY OUT.
      */
     fun copyOut(sql: String): CopyOut = start<CopyOutResponseMessage, CopyOut>(sql, "COPY OUT") { CopyOut(stream) }
 
     /**
      * Sends [sql] and, once the server answers with an [R], returns the handle [handle] makes. A server that ran it
-     * to the end without one raises its error, or `UNEXPECTED_RESULT` where it had none.
+     * to the end without one raises its error, or `RESULT_MISMATCH` where it had none.
      */
     private inline fun <reified R : BackendMessage, H> start(sql: String, kind: String, handle: () -> H): H {
         stream.lock.lock()
@@ -76,7 +76,7 @@ class CopyManager internal constructor(
                     is ReadyForQueryMessage -> {
                         if (errorResponse != null) throw ExceptionTranslator.translate(errorResponse)
                         throw InvalidOperationException(
-                            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                            InvalidOperationExceptionReason.RESULT_MISMATCH,
                             "Query did not initiate a $kind operation."
                         )
                     }
@@ -95,7 +95,7 @@ class CopyManager internal constructor(
      *
      * @param bufferSize Bytes per chunk; each chunk is one message and one flush.
      * @throws InvalidOperationException `INVALID_ARGUMENT` if [bufferSize] is not positive,
-     *   `UNEXPECTED_RESULT` if [sql] did not start a COPY IN.
+     *   `RESULT_MISMATCH` if [sql] did not start a COPY IN.
      */
     fun copyIn(sql: String, inputStream: InputStream, bufferSize: Int = DEFAULT_BUFFER_SIZE): Long {
         if (bufferSize <= 0) {
@@ -123,7 +123,7 @@ class CopyManager internal constructor(
      * which the server does not report. On any failure the transfer is cancelled. [outputStream] is neither
      * flushed nor closed.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if [sql] did not start a COPY OUT.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if [sql] did not start a COPY OUT.
      */
     fun copyOut(sql: String, outputStream: OutputStream): Long {
         val copyOut = copyOut(sql)

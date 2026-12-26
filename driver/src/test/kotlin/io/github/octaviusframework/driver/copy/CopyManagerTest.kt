@@ -349,7 +349,7 @@ class CopyManagerTest : AbstractIntegrationTest() {
                 { running.copy.copyOut("COPY census FROM STDIN", ByteArrayOutputStream()) }
             for (statement in refused) {
                 val error = assertFailsWith<InvalidOperationException> { statement() }
-                assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, error.reason)
+                assertEquals(InvalidOperationExceptionReason.RESULT_MISMATCH, error.reason)
                 assertEquals(TransactionState.IDLE, running.transactionState)
                 assertEquals(42, running.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
             }

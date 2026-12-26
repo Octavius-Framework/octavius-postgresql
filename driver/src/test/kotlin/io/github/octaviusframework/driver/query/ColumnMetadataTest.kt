@@ -2,6 +2,7 @@ package io.github.octaviusframework.driver.query
 
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.TypeException
+import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
@@ -9,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -97,6 +99,20 @@ class ColumnMetadataTest : AbstractIntegrationTest() {
             assertNull(origin.relationName)
             assertNull(origin.schema)
             assertNull(origin.columnName)
+        }
+    }
+
+    @Test
+    fun `an empty result describes its columns as one with rows does`() {
+        openSession().use { s ->
+            val senators = s.createNativeQuery("SELECT cognomen AS name FROM res_publica.senators WHERE id = $1")
+            val nobody = senators.fetchRows(-1)
+            assertEquals(nobody, emptyList<Row>())
+            assertEquals(listOf("name"), nobody.metadata.columnNames)
+            assertEquals("cognomen", nobody.metadata.getColumn("name").origin?.columnName)
+
+            val cato = senators.fetchRows(1)
+            assertSame(cato.single().metadata, cato.metadata)
         }
     }
 

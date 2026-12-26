@@ -36,7 +36,7 @@ class ReplicatedTransaction internal constructor(
      * The transaction's changes, in the order it made them, without the messages it wrote; [entries] has both.
      *
      * @throws InvalidOperationException `RESOURCE_CLOSED` from the iteration if the stream ends before the
-     *   transaction's commit, or if the transaction is read again or after the block; `UNEXPECTED_RESULT` if the
+     *   transaction's commit, or if the transaction is read again or after the block; `RESULT_MISMATCH` if the
      *   server sends what a transaction cannot hold.
      */
     val changes: Sequence<Change> = view { (it as? PgOutputFrame.Of)?.change }
@@ -117,7 +117,7 @@ class ReplicatedTransaction internal constructor(
         }
 
         is PgOutputFrame.Begin -> throw InvalidOperationException(
-            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+            InvalidOperationExceptionReason.RESULT_MISMATCH,
             "pgoutput began transaction ${frame.xid} inside transaction $xid."
         )
     }

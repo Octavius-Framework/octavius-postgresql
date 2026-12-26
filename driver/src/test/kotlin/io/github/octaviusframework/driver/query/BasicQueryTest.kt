@@ -299,6 +299,21 @@ class BasicQueryTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `a statement that returns no rows is refused once it has run, and the session goes on`() {
+        openSession().use { session ->
+            session.createNativeQuery("CREATE TEMP TABLE legions (id int)").execute()
+            val insert = session.createNativeQuery("INSERT INTO legions VALUES ($1)")
+            val runs = listOf({ insert.fetchRows(10); Unit }, { insert.forEachRow(10, fetchSize = 1) { } })
+
+            for ((before, run) in runs.withIndex()) {
+                val e = assertFailsWith<InvalidOperationException> { run() }
+                assertEquals(InvalidOperationExceptionReason.RESULT_MISMATCH, e.reason)
+                assertEquals(before + 1L, session.createNativeQuery("SELECT count(*) FROM legions").fetchField<Long>())
+            }
+        }
+    }
+
+    @Test
     fun `a statement with more parameters than the protocol counts is refused unsent, and the session goes on`() {
         // With a read timeout, so a session left out of step with the server fails here rather than hanging.
         openSession { socketTimeout = 5 }.use { session ->

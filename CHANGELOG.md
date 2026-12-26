@@ -1,3 +1,26 @@
+## Version 2.19.0 (v2.19.0)
+
+### Driver
+
+#### Added
+
+- `fetchRows` returns `Rows`, a `List<Row>` whose `metadata` describes the columns of an empty result too.
+
+#### Changed
+
+- **[BREAKING]** A `fetch*` or `forEach*` of a statement that returns no rows, such as an `INSERT` without `RETURNING`,
+  is refused with `InvalidOperationException(RESULT_MISMATCH)` once the statement has run, where it came back as an
+  empty result. Such a statement goes through `executeUpdate`, or `execute` for one like `SET`.
+
+- **[BREAKING]** `InvalidOperationExceptionReason.UNEXPECTED_RESULT` is now `RESULT_MISMATCH`, which also covers rows
+  that were expected and cannot come.
+
+### Client
+
+#### Added
+
+- `fetchRows` of a query and of a plan's step returns the driver's `Rows`, with the `metadata` of an empty result.
+
 ## Version 2.18.0 (v2.18.0) (2026-12-26)
 
 ### Driver

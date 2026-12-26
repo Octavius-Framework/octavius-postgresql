@@ -9,6 +9,7 @@ import io.github.octaviusframework.driver.message.frontend.*
 import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.row.RowMetadata
+import io.github.octaviusframework.driver.row.Rows
 import io.github.octaviusframework.driver.util.formatDiagnosticValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.Locale
@@ -208,7 +209,7 @@ internal class QueryExecutor(
                 is RowDescriptionMessage, is DataRowMessage -> {
                     if (!ignoreRows && !failure.occurred) {
                         failure.refuse(InvalidOperationException(
-                            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                            InvalidOperationExceptionReason.RESULT_MISMATCH,
                             "Method execute() received result rows. Use a fetch* method for DQL queries, " +
                                 "or execute(ignoreRows = true) for a script whose rows are not wanted."
                         ))
@@ -263,7 +264,7 @@ internal class QueryExecutor(
     /**
      * Runs a statement that returns no rows and returns how many it changed.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if it returned rows or started a `COPY`.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if it returned rows or started a `COPY`.
      */
     fun executeUpdate(
         sql: String,
@@ -290,7 +291,7 @@ internal class QueryExecutor(
                 is DataRowMessage, is RowDescriptionMessage -> {
                     if (!failure.occurred) {
                         failure.refuse(InvalidOperationException(
-                            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                            InvalidOperationExceptionReason.RESULT_MISMATCH,
                             "Method executeUpdate() received result rows. Use a fetch* method for DQL queries."
                         ))
                     }
@@ -312,14 +313,14 @@ internal class QueryExecutor(
         return rowsAffected
     }
 
-    /** Runs a query and returns its rows. */
+    /** Runs a query and returns its rows, at most [maxRows] of them where it is not `0`. */
     fun query(
         sql: String,
         params: Array<out Any?> = emptyArray(),
         parameterSerializer: ParameterSerializer? = null,
         mapper: ResultMapper,
         maxRows: Int = 0
-    ): List<Row> = query(sql, params, parameterSerializer, mapper, maxRows) { it }
+    ): Rows = read(sql, params, parameterSerializer, mapper, maxRows, { it }) { metadata, rows -> Rows(metadata, rows) }
 
     /** Runs a query and returns each row through [transform], at most [maxRows] of them where it is not `0`. */
     fun <R> query(
@@ -329,7 +330,22 @@ internal class QueryExecutor(
         mapper: ResultMapper,
         maxRows: Int = 0,
         transform: (Row) -> R
-    ): List<R> = exchange {
+    ): List<R> = read(sql, params, parameterSerializer, mapper, maxRows, transform) { _, rows -> rows }
+
+    /**
+     * Runs a query and hands [result] its metadata and its rows.
+     *
+     * @throws InvalidOperationException `RESULT_MISMATCH` if the statement returns no rows or started a `COPY`.
+     */
+    private fun <R, T> read(
+        sql: String,
+        params: Array<out Any?>,
+        parameterSerializer: ParameterSerializer?,
+        mapper: ResultMapper,
+        maxRows: Int,
+        transform: (Row) -> R,
+        result: (RowMetadata, List<R>) -> T
+    ): T = exchange {
         val startedAt = traceStart(sql, params)
 
         val beginMessages = sendParseBindDescribe(sql, params, parameterSerializer)
@@ -354,7 +370,7 @@ internal class QueryExecutor(
                         failure.thrown = e
                     }
                 }
-                is NoDataMessage -> { /* Expected if query returns no rows */ }
+                is NoDataMessage -> { /* Refused below, after a COPY, which has it too and a refusal of its own */ }
                 is DataRowMessage -> {
                     if (!failure.occurred) {
                         try {
@@ -377,9 +393,10 @@ internal class QueryExecutor(
         }
 
         failure.raise()
+        val metadata = rowMetadata ?: throw returnedNoRows()
 
         traceDone(startedAt) { "${rows.size} rows" }
-        return rows
+        return result(metadata, rows)
     }
 
     /**
@@ -387,7 +404,8 @@ internal class QueryExecutor(
      * of them under `0`. Anything [block] throws is rethrown as it came once the result is drained, with a connection
      * lost meanwhile suppressed on it.
      *
-     * @throws InvalidOperationException `INVALID_ARGUMENT` if [fetchSize] is negative.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` if [fetchSize] is negative, `RESULT_MISMATCH` if the
+     *   statement returns no rows or started a `COPY`.
      */
     fun <R> queryForEach(
         sql: String,
@@ -480,12 +498,19 @@ internal class QueryExecutor(
             }
 
             failure.raise()
+            if (rowMetadata == null) throw returnedNoRows()
 
             // A val, as in executeUpdate().
             val streamed = rowCount
             traceDone(startedAt) { "$streamed rows streamed" }
         }
     }
+
+    /** The refusal of a statement the server described as returning no rows, such as an `INSERT` without `RETURNING`. */
+    private fun returnedNoRows() = InvalidOperationException(
+        InvalidOperationExceptionReason.RESULT_MISMATCH,
+        "The statement returns no rows, and has run. Use executeUpdate() for DML, or give it a RETURNING clause."
+    )
 
     //---------------------------------------------------REFUSED COPY---------------------------------------------------
     /**
@@ -504,7 +529,7 @@ internal class QueryExecutor(
             "a COPY TO STDOUT, which ran to its end with its data dropped"
         }
         return InvalidOperationException(
-            InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+            InvalidOperationExceptionReason.RESULT_MISMATCH,
             "The statement started $what. COPY runs through session.copy."
         )
     }

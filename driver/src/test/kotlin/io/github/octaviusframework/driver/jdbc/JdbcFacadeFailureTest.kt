@@ -35,7 +35,7 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
             val update = assertFailsWith<OctaviusSQLException> { statement.executeUpdate("UPDATE no_such_table SET x = 1") }
             assertEquals("42P01", update.sqlState)
 
-            assertWraps(InvalidOperationExceptionReason.UNEXPECTED_RESULT) { statement.executeUpdate("SELECT 1") }
+            assertWraps(InvalidOperationExceptionReason.RESULT_MISMATCH) { statement.executeUpdate("SELECT 1") }
             assertEquals(false, statement.execute("SET application_name = 'curia'"))
         }
     }

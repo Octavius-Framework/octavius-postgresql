@@ -75,7 +75,9 @@ savepoint names and the channels of `notifications.listen` the same way.
 ## Choosing a fetch method
 
 A `fetch*` method is for a statement that produces rows: a `SELECT`, or an `INSERT` / `UPDATE` / `DELETE` with
-`RETURNING`. The families differ only in what they hand back:
+`RETURNING`. Any other is refused with `InvalidOperationException(RESULT_MISMATCH)` once it has run, so outside a
+transaction what it changed stays; it belongs in [`executeUpdate()`](#statements-that-return-nothing). The families
+differ only in what they hand back:
 
 | You want                 | All rows            | One row                | Exactly one row             | Streamed          |
 |:-------------------------|:--------------------|:-----------------------|:----------------------------|:------------------|
@@ -133,6 +135,13 @@ column.origin?.relationName  // "senators"
 `origin` is `null` for an expression, a literal or a function. Its names are `null` for a relation the type catalog does
 not describe: one in `pg_catalog` or `information_schema`, a temporary table, or one created since the catalog was read,
 until [`reloadTypes()`](type-system.md#keeping-the-catalog-fresh-reloadtypes).
+
+The list `fetchRows()` returns has the same `metadata`, so an empty result still says what its columns are:
+
+```kotlin
+val exiles = session.createNativeQuery("SELECT id, cognomen FROM senators WHERE exiled").fetchRows()
+exiles.metadata.columnNames  // [id, cognomen], with or without an exile among them
+```
 
 > [!NOTE]
 > **A domain column is described by the type underneath it.** PostgreSQL resolves a domain to its base type before
@@ -242,7 +251,7 @@ session.createNativeQuery("""
 PostgreSQL runs such a script in an implicit transaction, so a statement failing halfway takes the ones before it down
 with it. Inside `transaction.required { }` it joins the transaction already open.
 
-A statement that returns rows is refused with `InvalidOperationException(UNEXPECTED_RESULT)`.
+A statement that returns rows is refused with `InvalidOperationException(RESULT_MISMATCH)`.
 `execute(ignoreRows = true)` drops the rows instead, which a script from `pg_dump` needs, with its
 `SELECT pg_catalog.setval(...)` for every sequence. A `COPY` is refused either way: it runs through
 [`session.copy`](copy.md#error-handling).

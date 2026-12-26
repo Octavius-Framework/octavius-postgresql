@@ -9,6 +9,7 @@ import io.github.octaviusframework.driver.parser.ParsedSql
 import io.github.octaviusframework.driver.parser.SqlParameterParser
 
 import io.github.octaviusframework.driver.row.Row
+import io.github.octaviusframework.driver.row.Rows
 import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.driver.registry.TypeManager
 import kotlin.reflect.KType
@@ -65,7 +66,7 @@ class NamedParameterQuery internal constructor(
     //--------------------------------------------Row-based Methods-----------------------------------------------------
 
     /** Runs the query and returns every row. */
-    fun fetchRows(params: Map<String, Any?>): List<Row> {
+    fun fetchRows(params: Map<String, Any?>): Rows {
         val execution = beginExecution()
         return withPreparedQuery(params) { transformedSql, listParams ->
             queryExecutor.query(transformedSql, listParams, execution.parameterSerializer, execution.resultMapper)
@@ -73,7 +74,7 @@ class NamedParameterQuery internal constructor(
     }
 
     /** Same as [fetchRows], with the values given as `Pair`s. */
-    fun fetchRows(vararg params: Pair<String, Any?>): List<Row> = fetchRows(params.toMap())
+    fun fetchRows(vararg params: Pair<String, Any?>): Rows = fetchRows(params.toMap())
 
     /**
      * Runs the query and returns its one row, or `null` when nothing matched. At most two rows are fetched.
@@ -306,7 +307,7 @@ class NamedParameterQuery internal constructor(
      * Runs a statement that changes rows without returning any, and returns how many it changed. One with
      * `RETURNING` goes through the `fetch*` terminals.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if the statement returned rows or started a `COPY`.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if the statement returned rows or started a `COPY`.
      */
     fun executeUpdate(params: Map<String, Any?>): Long {
         val execution = beginExecution()

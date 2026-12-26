@@ -22,7 +22,7 @@ class ExecuteTest : AbstractIntegrationTest() {
                 session.createNativeQuery("SELECT 1").execute()
             }
             logger.error(exception) { "" }
-            assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, exception.reason)
+            assertEquals(InvalidOperationExceptionReason.RESULT_MISMATCH, exception.reason)
         }
     }
 
