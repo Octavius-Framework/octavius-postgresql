@@ -17,7 +17,7 @@ plugins {
 
 allprojects {
     group = "io.github.octavius-framework"
-    version = "2.17.0"
+    version = "2.18.0"
 
     repositories {
         mavenCentral()

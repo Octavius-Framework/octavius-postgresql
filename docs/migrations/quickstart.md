@@ -23,7 +23,7 @@ Contents:
 
 ```kotlin
 dependencies {
-    implementation("io.github.octavius-framework:migrations:2.17.0")
+    implementation("io.github.octavius-framework:migrations:2.18.0")
 }
 ```
 

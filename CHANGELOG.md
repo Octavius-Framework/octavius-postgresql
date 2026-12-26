@@ -1,193 +1,141 @@
-## Version 2.18.0 (v2.18.0)
+## Version 2.18.0 (v2.18.0) (2026-12-26)
 
 ### Driver
 
 #### Added
 
-- `registerCodec { scope -> ... }` registers a codec for a type whose bytes hold values of other types, such as a
-  container from an extension. Through the `CodecScope` the codec reads and writes the values inside as the driver's own
-  containers do: with the catalog the query started with, and with a failure reported as the type it happened in. The
-  codec is made again for every catalog. One registered as an instance could look those codecs up only in the current
-  catalog, which a registration or a reload can replace while a result is still being read.
+- `registerCodec { scope -> ... }` registers a codec for a type whose values hold values of other types, such as a
+  container from an extension. The codec reads and writes those through the `CodecScope`.
 
 #### Changed
 
-- **[BREAKING]** `bit` and `varbit` read and write as `PgBits`, a bit string that knows its length, where they were a
-  `java.util.BitSet`, which does not. A `BitSet` dropped the zeros at the end, so `1000` went into a `varbit` as `1`, and
-  a `bit(8)` column took a value only where its last bit was set. Code that has a `BitSet` states the length:
+- **[BREAKING]** `bit` and `varbit` read and write as `PgBits`, which knows its length, where they were a `BitSet`,
+  which lost the zeros at the end: `1000` went into a `varbit` as `1`. Code that has a `BitSet` states the length:
   `PgBits(8) { bitSet[it] }`.
 
 - **[BREAKING]** `readOnly` and `transactionIsolationLevel` are refused with
-  `InvalidOperationException(TRANSACTION_OPEN)` once a statement has begun a transaction. The change was sent, and a
-  rollback undid it on the server alone: a session that said `readOnly = true` could write, and the pool's next borrower
-  could be given a connection that was read-only or `SERIALIZABLE`. Set them before the first statement, or pass them to
-  `transaction.required` for that transaction alone.
+  `InvalidOperationException(TRANSACTION_OPEN)` once a statement has begun a transaction, where a rollback undid the
+  change on the server alone. Set them before the first statement, or pass them to `transaction.required`.
+  `runListenerLoop` in an open transaction has the same reason, where it was `CONNECTION_BUSY`.
 
-- **[BREAKING]** `runListenerLoop` started while a transaction is open is refused with
-  `InvalidOperationException(TRANSACTION_OPEN)`, where the reason was `CONNECTION_BUSY`, which now stands only for a
-  `COPY` or a result still being read.
+- **[BREAKING]** An `inet` or `cidr` reads as PostgreSQL writes it, `2001:db8::1` where it was `2001:db8:0:0:0:0:0:1`,
+  and an IPv4-mapped address stays `::ffff:10.0.0.1`, both ways, where it became `10.0.0.1`. Code that compares
+  addresses as text has to change.
 
-- **[BREAKING]** An IPv6 address in an `inet` or `cidr` reads as PostgreSQL writes it, `2001:db8::1`, where it was
-  `2001:db8:0:0:0:0:0:1`. Code that compares it with an address in the long form has to change.
+- **[BREAKING]** A `String` sent as `inet` or `cidr` has to be a whole address, with a prefix length or without, or it
+  is refused with `CodecException(ENCODING)`, where an empty string went out as `127.0.0.1` and a host name was looked
+  up in DNS. Shortened forms take a cast, `$1::cidr`, and a zone such as `%eth0` has to be cut off.
 
-- **[BREAKING]** An IPv4-mapped IPv6 address, such as `::ffff:10.0.0.1`, stays IPv6 in an `inet` or `cidr`, both ways.
-  It was read and sent as the IPv4 address, and with a prefix length over 32 the server refused it. Code that looks for
-  `10.0.0.1` in what it reads has to change.
-
-- **[BREAKING]** A `String` sent as `inet` or `cidr` has to be a whole address, with a prefix length or without, and
-  anything else is refused with `CodecException(ENCODING)`. An empty string went out as `127.0.0.1`, `10.1` as
-  `10.0.0.1`, and a host name was looked up in DNS. For PostgreSQL's shortened forms, cast in the SQL: `$1::cidr`. A
-  zone, as in `fe80::1%eth0`, went missing on the way and has to be cut off first.
-
-- **[BREAKING]** A row that cannot be mapped fails the call with its own exception, a `MappingException`,
-  `CodecException` or `TypeException`, also where the server reports an error after it. The server's error came instead,
-  with no trace of what had failed first, and is now suppressed on what is thrown.
-
-- **[BREAKING]** Where a `DataSource` opens a connection and it drops before the server answers the `SSLRequest`, the
-  borrow throws `NetworkException(CONNECTION_ERROR)`, as for a drop later in the login. It was an
-  `InitializationException`.
+- **[BREAKING]** A row that cannot be mapped fails the call with its own exception, where an error the server sent after
+  it came instead. The server's error is suppressed on it.
 
 #### Fixed
 
-- A `JsonArray` in a collection goes out as one element of the `jsonb[]`, where it was taken for a dimension of the
-  array. A list of JSON arrays of one length became a two-dimensional `jsonb[]` of what they held, so `UNNEST` over it
-  inserted a row for each of their elements; `listOf(JsonArray(emptyList()))` went out as `{}`; and a list mixing
-  arrays with other documents was refused as not rectangular. An empty `List<JsonArray>` property is typed by
-  `toDataMap()` as well.
+- A `JsonArray` in a collection goes out as one element of the `jsonb[]`, where a list of arrays of one length became a
+  two-dimensional array, and `UNNEST` over it inserted a row for each of their elements.
 
-- An `Error` thrown by a `ResultConverter` or by the block of `forEachRow`, `forEachObject` or `forEachField`, such as
-  the `NotImplementedError` of a `TODO()`, no longer leaves the rest of the result on the connection. On a result large
-  enough, the next statement on it failed, an `INSERT` though it had been carried out, and the ones after it could each
-  be answered with the result of the one before. A `NoticeHandler` that throws an `Error` is logged as one that throws
-  an exception is, and a stream that throws one into `copyIn` or `copyOut` ends the `COPY`.
+- An `Error` from a `ResultConverter` or a `forEach…` block, such as that of a `TODO()`, no longer leaves the rest of
+  the result on the connection, where later statements could be answered with the result of the one before.
 
-- A result that does not fit in memory no longer spoils the connection it came on. After an `OutOfMemoryError` over one
-  large value the rest of that value stayed unread, so the next statement, on a pool the next borrower's, failed or
-  waited for an answer that was not coming; the connection is closed now, and a pool opens another. Where it was the
-  number of rows, the ones already read are let go, so that the rest can be read past and the connection kept.
+- An `OutOfMemoryError` over a large result no longer spoils the connection for the pool's next borrower, whose first
+  statement failed or waited for an answer that was not coming.
 
-- An exception thrown by the block of a `forEach…` method, by a `ResultConverter`, or by the stream given to `copyIn` or
-  `copyOut`, comes back also where the connection is lost while the rest is drained, with the `NetworkException`
-  suppressed on it. The `NetworkException` came instead, and what had failed first was nowhere to be found.
+- What a `forEach…` block, a `ResultConverter` or the stream of a `copyIn` or `copyOut` threw is no longer replaced by a
+  connection lost while the rest is read, nor what a block threw by an error the server sends after it. Both are
+  suppressed on it.
 
-- An `OctaviusException` thrown by the block of a `forEach…` method comes back ahead of an error the server sends
-  afterwards, as any other exception from the block does. The server's error came instead, and is now suppressed on
-  what the block threw, whichever exception that is.
-
-- A logical replication stream reads an insert that comes without an unchanged TOASTed value, which an update makes when
-  it brings a row into a publication with a row filter. It ended with `IllegalArgumentException: 0 > -2`, and so did
-  every stream started from the slot after it. The new row lacks the column, and `Change.Insert.unchanged` names it, as
-  an update's does.
-
-- The new row of a replicated update no longer reads `NULL` for a large value the update left alone, where a partitioned
-  table is published through its root and only the root has `REPLICA IDENTITY FULL`. The column is named in `unchanged`.
-  A key too large for its row is in the new row, where it was missing.
-
-- A session opened from a URL or from properties fails with an exception of the driver's where TLS could not be
-  negotiated. A bare `EOFException`, `SocketException` or `FileNotFoundException` got past every `catch` for an
-  `OctaviusException`. A connection dropped before the server answers the `SSLRequest` is
-  `NetworkException(CONNECTION_ERROR)`; one dropped during the handshake, and an `sslrootcert` that cannot be read, are
-  `InitializationException(SSL_ERROR)`.
+- A session opened from a URL or from properties fails with the driver's exception where TLS could not be negotiated,
+  not with a bare `IOException`. A connection dropped before the server answers the `SSLRequest` is
+  `NetworkException(CONNECTION_ERROR)`, through a `DataSource` too, where it was an `InitializationException`.
 
 - A session closed after an `unlistenAll()` that a rollback undid no longer hands its subscriptions to the pool's next
   borrower.
 
-- A `cancelQuery()` that hits the `BEGIN` of the next transaction cancels its first statement too. The statement ran all
-  the same, outside any transaction, so what it wrote stayed although the block had failed with an
-  `ExecutionAbortedException`.
+- A `cancelQuery()` that hits the `BEGIN` of the next transaction cancels its first statement too, where the statement
+  ran and committed outside any transaction.
 
-- `autoCommit = true` leaves auto-commit off where the server refuses the commit it sends, such as over a deferred
-  constraint. On a pooled connection the session said `false` while each statement was already committed on its own, and
-  a `rollback()` was refused with `AUTO_COMMIT_VIOLATION`.
+- `autoCommit = true` leaves auto-commit off where the server refuses the commit it sends. A pooled session said `false`
+  then while each statement committed on its own.
 
-- Over TLS, `copyIn` stops reading its input once the server rejects a row, as it does in plaintext. What the server had
-  sent went unseen until the end, so a bad first row was reported only after the whole input had been sent, and a copy
-  with `ON_ERROR ignore, LOG_VERBOSITY verbose` hung over a number of bad rows that did not stop it in plaintext.
+- A logical replication stream reads an insert that comes without an unchanged TOASTed value, as one does where an
+  update brings a row into a publication with a row filter. It failed with `IllegalArgumentException`, and so did every
+  later stream from that slot. `Change.Insert.unchanged` names the columns that are missing.
 
-- `abort()`, and a `close()` from another thread, end a write that is stuck over TLS. The TLS close waited for that write,
-  so neither the thread writing nor the one that called `abort()` went on.
+- The new row of a replicated update no longer reads `NULL` for a large value the update left alone, where a partitioned
+  table is published through its root and only the root has `REPLICA IDENTITY FULL`. The column is named in `unchanged`.
 
-- The server's `idle_in_transaction_session_timeout` and `transaction_timeout` no longer end a replication stream. Both
-  count the time its reader takes: a `NewSlot` copy longer than either failed with a `NetworkException` once it was done
-  and left its persistent slot behind, and a large transaction read for longer than `transaction_timeout` ended the
-  stream, and every later one at the same transaction.
+- The server's `idle_in_transaction_session_timeout` and `transaction_timeout` no longer end a replication stream whose
+  copy or whose reader takes longer than they allow. A `NewSlot` copy that ran into one left its persistent slot behind.
 
 - `LogicalReplicationStream.poll(Duration.ZERO)` returns a message that has arrived, where it returned `null` without
   looking.
 
-- `OctaviusTemplate` goes on working after a transaction inside a method that runs without one, under
-  `Propagation.SUPPORTS` or `NOT_SUPPORTED`. The next `execute` failed with
-  `InvalidOperationException(RESOURCE_CLOSED)`, since Spring had given the connection back to the pool for the time of
-  that transaction. In such a method each `execute` has a session of its own, as it does outside one.
+- Over TLS, `copyIn` stops reading its input once the server rejects a row, as it does in plaintext, where it sent all
+  of it first. A copy with `ON_ERROR ignore, LOG_VERBOSITY verbose` no longer hangs over a large number of bad rows.
 
-- A `LISTEN` made through a template inside a transaction on another `DataSource` is dropped as the call ends. Its
+- `abort()`, and a `close()` from another thread, end a write that is stuck over TLS, where both threads stayed blocked.
+
+- `OctaviusTemplate` goes on working after a transaction inside a method under `Propagation.SUPPORTS` or
+  `NOT_SUPPORTED`, where the next `execute` failed with `InvalidOperationException(RESOURCE_CLOSED)`. Each `execute` in
+  such a method has a session of its own.
+
+- A `LISTEN` made through a template inside a transaction on another `DataSource` is dropped as the call ends, where its
   connection went back to the pool still subscribed.
 
-- An exception thrown out of a `@Transactional` method with a `COPY` left unfinished reaches the caller. The rollback
-  was refused over the `COPY`, and its `InvalidOperationException(CONNECTION_BUSY)` replaced the exception. The
-  connection leaves the pool, as it did.
+- An exception thrown out of a `@Transactional` method with a `COPY` left unfinished reaches the caller, where an
+  `InvalidOperationException(CONNECTION_BUSY)` from the rollback replaced it.
 
 ### Client
 
 #### Added
 
 - `onConflict { doSelect() }` renders PostgreSQL 19's `ON CONFLICT … DO SELECT`, so `returning("id")` gives the id of a
-  row that was already there without writing to it. `whereCondition` limits which rows come back, and `locking`, as
-  in `doSelect(locking = "FOR UPDATE")`, locks the row that was there whether it comes back or not. PostgreSQL 18
-  refuses the statement with `StatementException(SYNTAX_ERROR)`.
+  row that was already there without writing to it. PostgreSQL 18 refuses the statement.
 
 #### Changed
 
-- **[BREAKING]** `valuesExpressions` on `InsertQuery` is renamed `valueExpressions`, the plural of `valueExpression` as
-  `setExpressions` is of `setExpression`.
+- **[BREAKING]** `valuesExpressions` on `InsertQuery` is renamed `valueExpressions`.
 
 #### Fixed
 
-- `value`, `values`, `setValue` and `setValues` refuse a quoted column with `InvalidOperationException(INVALID_ARGUMENT)`.
-  `setValue("\"order\"")` rendered `"order" = @"order"`, which is no parameter but PostgreSQL's `@` operator: a numeric
-  column was set to the absolute value of what it held, the value passed was dropped, and the call returned 1. Name the
-  parameter with `setExpression("\"order\"", "@position")`, or `valueExpression` in an `INSERT`.
+- `value`, `values`, `setValue` and `setValues` refuse a quoted column with
+  `InvalidOperationException(INVALID_ARGUMENT)`. `setValue("\"order\"")` on a numeric column dropped the value passed
+  and set the column to the absolute value of what it held. Name the parameter with
+  `setExpression("\"order\"", "@position")`, or `valueExpression` in an `INSERT`.
 
 - A class registered as a dynamic type without `@Serializable` is refused with
-  `InvalidOperationException(INVALID_ARGUMENT)`, by hand or by the scan, where an exception of kotlinx.serialization came
-  out.
+  `InvalidOperationException(INVALID_ARGUMENT)`, where a kotlinx.serialization exception came out.
 
-- `registerAnnotatedTypes` registers annotated classes that are `private`. It went past them without a word.
+- `registerAnnotatedTypes` registers annotated classes that are `private`, where it went past them without a word.
 
 ### Migrations
 
 #### Fixed
 
-- Two instances starting together no longer end in a deadlock where a migration builds an index `CONCURRENTLY`. The
-  instance waiting for the migration lock held a snapshot the build waits for, so the build failed, left an invalid
-  index and a `FAILED` row, and every later start was refused over it until somebody cleaned up by hand. The lock is now
-  asked for every 200 ms instead of waited for in one statement. `lockTimeout = Duration.ZERO` is one try, where it
-  waited for ever.
+- Two instances starting together no longer deadlock where a migration builds an index `CONCURRENTLY`. The build failed
+  and left an invalid index and a `FAILED` row, over which every later start was refused until somebody cleaned up by
+  hand. `lockTimeout = Duration.ZERO` is now a single try, where it waited forever.
 
-- `migrate()` ends with `reloadTypes()` also where it applied nothing. An instance that waited while another one
-  migrated kept the type catalog from before, and a column of a new type failed with `TypeException(TYPE_NOT_FOUND)`
-  until it was restarted.
+- `migrate()` reloads the type catalog also where it applied nothing. An instance that waited while another one migrated
+  failed on a column of a new type with `TypeException(TYPE_NOT_FOUND)` until it was restarted.
 
-- A `checksum` declared on a Kotlin migration is compared, as the documentation says it is. It was recorded and never
-  looked at: a versioned migration that changed it passed, and a repeatable one ran at every start.
+- A `checksum` declared on a Kotlin migration is compared, as documented, where it was only recorded. A versioned
+  migration that changed it after it ran is refused, and a repeatable one no longer runs at every start.
 
-- `migrate()` runs under a role that has no `CREATE` on the database where the history schema is there, and creates
-  nothing at all where the history table is. It sent `CREATE SCHEMA IF NOT EXISTS` every time, which PostgreSQL refuses
-  such a role whether or not there is anything to create.
+- `migrate()` runs under a role that has no `CREATE` on the database once the history schema is there, where PostgreSQL
+  refused it.
 
-- A Kotlin migration that is `private` is found and runs, where the scan went past it without a word. A `private` helper
-  that implements `OctaviusMigration` in a scanned package is held to the naming rule from now on, as a public one is.
+- A Kotlin migration that is `private` is found, where the scan went past it without a word. One skipped so far runs at
+  the next start, or is refused as out of order, and a `private` helper that implements `OctaviusMigration` in a scanned
+  package has to follow the naming rule.
 
-- An `object`, or a class with a private constructor, is refused as a migration during the scan, where it failed when its
-  turn came, with the migrations before it already committed.
+- An `object`, or a class with a private constructor, is refused as a migration during the scan, where it failed when
+  its turn came, with the migrations before it already committed.
 
-- A `.sql` file saved with a byte-order mark runs, where it failed with `StatementException(SYNTAX_ERROR)`, and its
-  `octavius:no-transaction` is read.
+- A `.sql` file saved with a byte-order mark runs, where it failed with `StatementException(SYNTAX_ERROR)`.
 
-- `baselineVersion` adopts a database whose history table is there with no row in it. A first run without it creates the
-  table and fails on what the database already has, and the next one, with it set, ignored it without a word and failed
-  in the same place, until the table was dropped by hand. A run that died between creating the table and writing the
-  baseline left the same behind.
+- `baselineVersion` adopts a database whose history table has no row in it, which a first run without it leaves behind.
+  It was ignored there without a word until the table was dropped by hand.
 
 ## Version 2.17.0 (v2.17.0) (2026-12-17)
 
