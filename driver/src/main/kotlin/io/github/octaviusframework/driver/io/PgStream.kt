@@ -30,6 +30,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.cert.X509Certificate
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
@@ -62,6 +63,9 @@ internal class PgStream(
 
         /** How long a failed write may read what the server sent before closing, for a message that arrived in part. */
         private const val WRITE_FAILURE_READ_TIMEOUT_MS = 1000
+
+        /** How long to wait for the message in a TLS record that has started to arrive, and may hold none. */
+        private const val TLS_RECORD_READ_TIMEOUT_MS = 1
 
         /**
          * The longest message taken before `AuthenticationOk`, libpq's bound for every type that is never long; none
@@ -160,6 +164,9 @@ internal class PgStream(
      * catches is the exchange's own thread: a `forEach` block or a converter running a statement of its own.
      */
     var exchangeInProgress: Boolean = false
+
+    /** How many cancel requests are on their way. One names no statement and hits whatever the server runs by then. */
+    val cancelsInFlight = AtomicInteger()
 
     /**
      * Refuses a second exchange or transfer while one runs, which [lock] cannot: it is reentrant, and the thread
@@ -351,7 +358,7 @@ internal class PgStream(
     /**
      * Reads what the server sent between exchanges, without waiting: notifications, notices, parameters, and a
      * `FATAL` that ended an idle session. Read before the next write, since a write to an exited backend draws a
-     * reset, on which Windows discards the `FATAL`. Over TLS only what is already decrypted is seen.
+     * reset, on which Windows discards the `FATAL`.
      *
      * @throws SessionTerminatedException if the server ended the session in the meantime.
      */
@@ -375,7 +382,8 @@ internal class PgStream(
      *
      * @param isPolling Returns `null` on a read timeout before the message starts, and after a message handled on the
      *   way.
-     * @param pendingOnly Returns `null` rather than wait for a message that has not started.
+     * @param pendingOnly Returns `null` rather than wait for a message that has not started. A TLS record that has
+     *   is waited for, for [TLS_RECORD_READ_TIMEOUT_MS], since until it is read nothing says what it holds.
      * @param startWithinMs Where positive, the read timeout while waiting for a message to start; the rest of it is
      *   read under [networkTimeout].
      */
@@ -387,10 +395,14 @@ internal class PgStream(
         var readingTag = true
         try {
             while (true) {
-                if (pendingOnly && !inputStream.hasPending()) return null
+                val tagTimeoutMs = when {
+                    !pendingOnly || inputStream.hasPending() -> startWithinMs
+                    isSecure && plainSocket.getInputStream().available() > 0 -> TLS_RECORD_READ_TIMEOUT_MS
+                    else -> return null
+                }
                 readingTag = true
-                val tagByte = if (startWithinMs > 0) {
-                    withReadTimeout(startWithinMs) { inputStream.readByte() }
+                val tagByte = if (tagTimeoutMs > 0) {
+                    withReadTimeout(tagTimeoutMs) { inputStream.readByte() }
                 } else {
                     inputStream.readByte()
                 }
@@ -418,7 +430,7 @@ internal class PgStream(
                 if (message != null || isPolling) return message
             }
         } catch (e: SocketTimeoutException) {
-            if (isPolling && readingTag) {
+            if ((isPolling || pendingOnly) && readingTag) {
                 return null
             }
             val because = "A read timed out after ${temporaryTimeout ?: configuredTimeout} ms"
@@ -433,6 +445,11 @@ internal class PgStream(
             val because = "A read failed: ${e.message}"
             markBroken(because)
             throw NetworkException(NetworkExceptionReason.CONNECTION_ERROR, details = because, cause = e)
+        } catch (e: Error) {
+            // A constant: after an OutOfMemoryError there may be no room to build a text.
+            markBroken("A message was left half-read, so the connection was closed")
+            dropSocket()
+            throw e
         }
     }
 
@@ -470,7 +487,7 @@ internal class PgStream(
                 if (noticeHandler != null) {
                     try {
                         noticeHandler.handleNotice(notice)
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
                         logger.error(e) { "[PID: $processId] Error in custom NoticeHandler while handling code ${notice.code}" }
                     }
                 }
@@ -770,8 +787,12 @@ internal class PgStream(
         }
     }
 
-    /** Closes the socket without the Terminate [close] sends, for a connection with no session behind it. */
+    /**
+     * Closes the socket without the Terminate [close] sends, for a connection with no session behind it. Where another
+     * thread is in an exchange, the TCP socket alone: a TLS close waits for a write in progress, which may be stuck.
+     */
     fun dropSocket() {
+        if (lock.isLocked && !lock.isHeldByCurrentThread) return abortSocket()
         if (!socket.isClosed) {
             try {
                 socket.close()

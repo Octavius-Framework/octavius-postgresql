@@ -79,6 +79,22 @@ class PooledSessionCleanupTest {
         }
     }
 
+    @Test
+    fun `an unlistenAll undone by a rollback leaves no subscription to the next borrower`() {
+        pool().use { ds ->
+            ds.getOctaviusSession().use { first ->
+                first.notifications.listen("senatus_curia")
+                first.autoCommit = false
+                first.notifications.unlistenAll()
+                first.rollback()
+                first.autoCommit = true
+                assertEquals(1L, first.listeningChannels())
+            }
+
+            ds.getOctaviusSession().use { second -> assertEquals(0L, second.listeningChannels()) }
+        }
+    }
+
     // ------------------------------------------------------------------ a COPY left in flight
 
     /**

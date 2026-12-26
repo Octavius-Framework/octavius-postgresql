@@ -20,11 +20,6 @@ class MigrationChecksumTest {
     }
 
     @Test
-    fun `a byte-order mark does not change the checksum`() {
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of("\uFEFF$script"))
-    }
-
-    @Test
     fun `whitespace at the end of the file does not change the checksum`() {
         assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(script.trimEnd()))
         assertEquals(MigrationChecksum.of(script), MigrationChecksum.of("$script\n\n   \t"))

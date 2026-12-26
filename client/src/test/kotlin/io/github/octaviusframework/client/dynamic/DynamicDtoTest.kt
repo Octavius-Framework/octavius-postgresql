@@ -6,6 +6,7 @@ import io.github.octaviusframework.client.AbstractClientIntegrationTest
 import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.type.withPgType
@@ -44,6 +45,9 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
 
     @Serializable
     data class Citation(val text: String)
+
+    /** Without the annotation every class above has. */
+    data class Unmarked(val iugera: Int)
 
     /** Two-word properties, keyed differently by the default Json and by one keyed by the Kotlin names. */
     @Serializable
@@ -737,6 +741,18 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     fun `two classes cannot take one name`() {
         assertFailsWith<InvalidOperationException> {
             db.dynamicTypes.register<Citation>("land_grant")
+        }
+    }
+
+    @Test
+    fun `a class that is not Serializable is refused by name, however it is registered`() {
+        for (register in listOf(
+            { db.dynamicTypes.register<Unmarked>("unmarked") },
+            { db.dynamicTypes.register(Unmarked::class, "unmarked") }
+        )) {
+            val thrown = assertFailsWith<InvalidOperationException> { register() }
+            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
+            assertTrue(thrown.details!!.contains("Unmarked"), thrown.details)
         }
     }
 

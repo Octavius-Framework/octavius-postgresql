@@ -384,8 +384,8 @@ class SslTest {
                 }
             }
 
-            // The FATAL is still encrypted on the socket, which the look before the exchange cannot see into,
-            // so it is read after the write instead - and reported as itself, not as the reset behind it.
+            // The FATAL is encrypted on the socket, and the look before the exchange reads it there: it is reported
+            // as itself, and not as the reset behind it.
             val exception = assertFailsWith<SessionTerminatedException> {
                 session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>()
             }

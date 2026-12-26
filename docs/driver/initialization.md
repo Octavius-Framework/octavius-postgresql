@@ -157,8 +157,9 @@ val pool = HikariDataSource(HikariConfig().apply {
 ### Failures, closing and auto-commit
 
 Constructing the pool opens a connection, so a driver failure surfaces there as HikariCP's `PoolInitializationException`
-with the driver's exception as its cause, which `e.findOctaviusCause() ?: e` gets. A borrow throws the
-`InitializationException` itself.
+with the driver's exception as its cause, which `e.findOctaviusCause() ?: e` gets. A borrow throws the driver's
+exception itself: an [`InitializationException`](exceptions.md#4-initializationexception), or a `NetworkException` where
+the connection was lost during the login.
 
 Closing a session borrowed from a pool returns its connection, and anything asked of the session afterwards is refused
 with `InvalidOperationException(RESOURCE_CLOSED)`, as it is when `connection.close()` returned the connection first.
@@ -187,6 +188,11 @@ Neither the pool nor the driver parses the statements you send, so a `SET search
 for the next borrower. The typed API is the tracked path, `session.transactionIsolationLevel` and
 `session.notifications.listen`, and a per-connection default belongs in a [startup parameter](#startup-parameters),
 which every connection starts with. Ordinary queries leave nothing behind on the server.
+
+**Read-only and the isolation level are set on the pool instead**, as HikariCP's `isReadOnly` and
+`transactionIsolation`. Once a session has changed one of them, its connection goes back to the pool's setting, and a
+`default_transaction_read_only` or `default_transaction_isolation` from a startup parameter, the role or the database is
+gone from it: the next borrower can write, or runs at `READ COMMITTED`.
 
 ## Session health and lifecycle
 
@@ -253,16 +259,17 @@ accepts.
 
 ### What moves the search on
 
-| At a server                                                                                                 | The search                     |
-|:------------------------------------------------------------------------------------------------------------|:-------------------------------|
-| Nothing answers at the address, or the login does not finish within `loginTimeout`                          | Goes on to the next address    |
-| It takes no connections now: starting up, shutting down, in recovery (`57P03`)                              | Goes on to the next server     |
-| It is not the kind `target_session_attrs` asks for                                                          | Goes on to the next server     |
-| It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                         | Goes on to the next server     |
-| Anything else: a rejected password, a TLS failure, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
+| At a server                                                                                                                                        | The search                     |
+|:---------------------------------------------------------------------------------------------------------------------------------------------------|:-------------------------------|
+| Nothing answers at the address, or the login does not finish within `loginTimeout`                                                                 | Goes on to the next address    |
+| It takes no connections now: starting up, shutting down, in recovery (`57P03`)                                                                     | Goes on to the next server     |
+| It is not the kind `target_session_attrs` asks for                                                                                                 | Goes on to the next server     |
+| It belongs to another cluster than the catalog ([below](#one-catalog-for-the-list))                                                                | Goes on to the next server     |
+| Anything else: a rejected password, a TLS failure, a connection dropped during the login, a database that does not exist, PostgreSQL older than 18 | Ends, and that error is thrown |
 
-What the last row covers would fail the same way on every server. `loginTimeout` is spent per address, so three servers
-that do not answer can take three times as long.
+What the last row covers would fail the same way on every server. A dropped connection might not, and it ends the search
+all the same, as in libpq. `loginTimeout` is spent per address, so three servers that do not answer can take three times
+as long.
 
 Where nothing in the list could be used, the `InitializationException(CONNECTION_ERROR)` lists every server and address
 tried and why each was passed over, and carries their exceptions as suppressed. A single server at a single address

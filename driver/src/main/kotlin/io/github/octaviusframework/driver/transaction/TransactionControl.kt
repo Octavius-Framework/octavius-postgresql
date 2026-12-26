@@ -21,42 +21,47 @@ internal class TransactionControl(private val stream: PgStream, private val quer
     /** The backend process id every log line carries, as `pg_stat_activity` and the server's log show it. */
     private val pid: String get() = "[PID: ${stream.processId}]"
 
-    //----------------------------------------------------READ ONLY-----------------------------------------------------
-    private var readOnlyFlag: Boolean = false
+    //-------------------------------------------------CHARACTERISTICS--------------------------------------------------
+    var readOnly: Boolean = false
+        private set
 
-    val readOnly: Boolean get() = readOnlyFlag
+    var isolation: TransactionIsolationLevel = TransactionIsolationLevel.READ_COMMITTED
+        private set
 
     fun setReadOnly(readOnly: Boolean) {
-        if (readOnlyFlag != readOnly) {
-            val modeStr = if (readOnly) "READ ONLY" else "READ WRITE"
-            val query = buildString {
-                append("SET SESSION CHARACTERISTICS AS TRANSACTION $modeStr")
-                // Only a transaction the server has begun. One whose BEGIN is still waiting picks the session
-                // characteristic up when that BEGIN goes out.
-                if (serverState == TransactionState.IN_TRANSACTION) {
-                    append("; SET TRANSACTION $modeStr")
-                }
-            }
-            queryExecutor.control(query)
-            readOnlyFlag = readOnly
-            logger.debug { "$pid Session characteristics set to $modeStr" }
-        }
+        if (this.readOnly == readOnly) return
+        setCharacteristic(if (readOnly) "READ ONLY" else "READ WRITE")
+        this.readOnly = readOnly
+    }
+
+    fun setIsolation(level: TransactionIsolationLevel) {
+        setCharacteristic("ISOLATION LEVEL ${level.sqlName}")
+        isolation = level
+    }
+
+    /**
+     * Sets [mode] for the session, which a `BEGIN` still waiting picks up. Refused in a transaction the server has
+     * begun, whose rollback would undo it there.
+     */
+    private fun setCharacteristic(mode: String) {
+        if (serverState != TransactionState.IDLE) throw InvalidOperationException(
+            InvalidOperationExceptionReason.TRANSACTION_OPEN,
+            details = "The session cannot be set to $mode while a transaction is open. Set it before the " +
+                "transaction's first statement, or give it to transaction.required for that transaction alone."
+        )
+        queryExecutor.control("SET SESSION CHARACTERISTICS AS TRANSACTION $mode")
+        logger.debug { "$pid Session characteristics set to $mode" }
     }
 
     //---------------------------------------------------TRANSACTIONS---------------------------------------------------
-    private var autoCommitFlag: Boolean = true
-
-    private var isolationLevel: TransactionIsolationLevel = TransactionIsolationLevel.READ_COMMITTED
-
-    val autoCommit: Boolean get() = autoCommitFlag
-
-    val isolation: TransactionIsolationLevel get() = isolationLevel
+    var autoCommit: Boolean = true
+        private set
 
     /** The server's transaction state, with a `BEGIN` still waiting counted as `IN_TRANSACTION`. */
     val state: TransactionState
         get() {
             val reported = serverState
-            return if (reported == TransactionState.IDLE && !autoCommitFlag) TransactionState.IN_TRANSACTION else reported
+            return if (reported == TransactionState.IDLE && !autoCommit) TransactionState.IN_TRANSACTION else reported
         }
 
     /** The transaction state as the server reported it on its last `ReadyForQuery`, a waiting `BEGIN` not counted. */
@@ -65,22 +70,20 @@ internal class TransactionControl(private val stream: PgStream, private val quer
 
     /**
      * Switching off sends nothing, leaving `BEGIN` to the first statement; switching on commits a transaction a
-     * statement began.
+     * statement began, and leaves auto-commit off where that fails.
      */
     fun setAutoCommit(autoCommit: Boolean) {
-        if (autoCommitFlag != autoCommit) {
-            if (autoCommit) refuseCommitOfFailedTransaction()
-            autoCommitFlag = autoCommit
-            queryExecutor.beginsTransactions = !autoCommit
-            queryExecutor.deferredTerms = null
-            if (!autoCommit) {
-                logger.debug { "$pid Auto-commit disabled; the first statement begins the transaction" }
-            } else if (serverState == TransactionState.IDLE) {
-                logger.debug { "$pid Auto-commit enabled; no statement had begun a transaction, so none to commit" }
-            } else {
-                queryExecutor.control("COMMIT")
-                logger.debug { "$pid Auto-commit enabled; open transaction committed" }
-            }
+        if (this.autoCommit == autoCommit) return
+        if (autoCommit) {
+            refuseCommitOfFailedTransaction()
+            if (serverState != TransactionState.IDLE) queryExecutor.control("COMMIT")
+        }
+        this.autoCommit = autoCommit
+        queryExecutor.beginsTransactions = !autoCommit
+        queryExecutor.deferredTerms = null
+        logger.debug {
+            if (autoCommit) "$pid Auto-commit enabled; no transaction is open"
+            else "$pid Auto-commit disabled; the first statement begins the transaction"
         }
     }
 
@@ -89,7 +92,7 @@ internal class TransactionControl(private val stream: PgStream, private val quer
      * hand-written `BEGIN` already opened the transaction.
      */
     fun deferTerms(terms: String) {
-        if (!autoCommitFlag && serverState == TransactionState.IDLE) {
+        if (!autoCommit && serverState == TransactionState.IDLE) {
             queryExecutor.deferredTerms = terms
         } else {
             queryExecutor.execute(terms)
@@ -101,14 +104,14 @@ internal class TransactionControl(private val stream: PgStream, private val quer
      * statement began ends with nothing sent.
      */
     fun commit() {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION)
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION)
         refuseCommitOfFailedTransaction()
         endTransaction("COMMIT")
     }
 
     /** Rolls back, on the same terms as [commit]. */
     fun rollback() {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION)
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION)
         endTransaction("ROLLBACK")
     }
 
@@ -130,24 +133,11 @@ internal class TransactionControl(private val stream: PgStream, private val quer
         logger.debug { "$pid $command sent; the next statement begins the next transaction" }
     }
 
-    fun setIsolation(level: TransactionIsolationLevel) {
-        val query = buildString {
-            append("SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL ${level.sqlName}")
-            // As in setReadOnly: a waiting BEGIN picks the session characteristic up by itself.
-            if (serverState == TransactionState.IN_TRANSACTION) {
-                append("; SET TRANSACTION ISOLATION LEVEL ${level.sqlName}")
-            }
-        }
-        queryExecutor.control(query)
-        isolationLevel = level
-        logger.debug { "$pid Isolation level set to ${level.sqlName}" }
-    }
-
     //----------------------------------------------------SAVEPOINTS----------------------------------------------------
     private var savepointIdCounter: Int = 1
 
     fun setSavepoint(): Savepoint {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
         val sp = OctaviusSavepointImpl("octavius_savepoint_${savepointIdCounter++}")
         queryExecutor.execute("SAVEPOINT ${sp.pgName}")
         logger.debug { "$pid Savepoint ${sp.pgName} set" }
@@ -155,7 +145,7 @@ internal class TransactionControl(private val stream: PgStream, private val quer
     }
 
     fun setSavepoint(name: String?): Savepoint {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot set a savepoint when auto-commit is enabled")
         if (name == null) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Savepoint name cannot be null")
         val sp = OctaviusSavepointImpl(name)
         queryExecutor.execute("SAVEPOINT ${sp.pgName}")
@@ -164,14 +154,14 @@ internal class TransactionControl(private val stream: PgStream, private val quer
     }
 
     fun rollback(savepoint: Savepoint?) {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot rollback to a savepoint when auto-commit is enabled")
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot rollback to a savepoint when auto-commit is enabled")
         if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Not a savepoint of this driver: $savepoint")
         queryExecutor.control("ROLLBACK TO SAVEPOINT ${savepoint.pgName}")
         logger.debug { "$pid Rolled back to savepoint ${savepoint.pgName}" }
     }
 
     fun releaseSavepoint(savepoint: Savepoint?) {
-        if (autoCommitFlag) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot release a savepoint when auto-commit is enabled")
+        if (autoCommit) throw InvalidOperationException(InvalidOperationExceptionReason.AUTO_COMMIT_VIOLATION, "Cannot release a savepoint when auto-commit is enabled")
         if (savepoint !is OctaviusSavepointImpl) throw InvalidOperationException(InvalidOperationExceptionReason.INVALID_ARGUMENT, "Not a savepoint of this driver: $savepoint")
         queryExecutor.control("RELEASE SAVEPOINT ${savepoint.pgName}")
         logger.debug { "$pid Savepoint ${savepoint.pgName} released" }

@@ -31,7 +31,7 @@ object GlobalCatalogStore {
         // Only one thread at a time can enter this block for a given database
         holder.lock.withLock {
             if (holder.isLoaded) return
-            logger.trace { "Thread ${Thread.currentThread().name} loading types from database for: $key..." }
+            logger.trace { "${executor.pid} Loading types from database for: $key..." }
             val startedAt = System.nanoTime()
             CatalogLoader.load(holder, executor)
             holder.isLoaded = true
@@ -48,7 +48,7 @@ object GlobalCatalogStore {
      */
     internal fun reload(key: DatabaseKey, holder: CatalogHolder, executor: QueryExecutor) {
         holder.lock.withLock {
-            logger.trace { "Explicit reload of type dictionary for: $key..." }
+            logger.trace { "${executor.pid} Explicit reload of type dictionary for: $key..." }
             val startedAt = System.nanoTime()
             CatalogLoader.load(holder, executor)
             logger.info {

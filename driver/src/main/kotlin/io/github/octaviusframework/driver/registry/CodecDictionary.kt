@@ -22,6 +22,8 @@ class CodecDictionary private constructor(
     private val codecsByClass: Map<KClass<*>, TypeCodec<*>>,
     private val codecToOid: Map<TypeCodec<*>, Int>,
     val registeredCodecs: List<TypeCodec<*>>,
+    /** What makes each of [registeredCodecs], in the same order, for every catalog anew. */
+    private val codecMakers: List<(CodecScope) -> TypeCodec<*>>,
     /** How many of [registeredCodecs], at the front, the driver ships with; the rest an application registered. */
     private val builtinCount: Int
 ) {
@@ -94,25 +96,24 @@ class CodecDictionary private constructor(
             register(LineCodec)
             register(CircleCodec)
 
-            return CodecDictionary(oidMap, classMap, codecToOidMap, registeredCodecsList, registeredCodecsList.size)
+            return CodecDictionary(
+                oidMap, classMap, codecToOidMap, registeredCodecsList,
+                codecMakers = registeredCodecsList.map { codec -> { codec } },
+                builtinCount = registeredCodecsList.size
+            )
         }
     }
 
     /**
-     * This dictionary with [codec] registered against [dictionary]'s types.
+     * This dictionary with the codec [create] makes registered against [dictionary]'s types.
      *
-     * @throws io.github.octaviusframework.driver.exception.TypeException `TYPE_NOT_FOUND` where [codec] names a
+     * @throws io.github.octaviusframework.driver.exception.TypeException `TYPE_NOT_FOUND` where the codec names a
      *   schema-qualified type the catalog does not describe.
-     * @throws InvalidOperationException `INVALID_ARGUMENT` where [codec] declares OID `0`.
+     * @throws InvalidOperationException `INVALID_ARGUMENT` where the codec declares OID `0`.
      */
-    internal fun withRegisteredCodec(codec: TypeCodec<*>, dictionary: TypeDictionary): CodecDictionary {
-        if (codec.oid == UNRESOLVED_OID) throw InvalidOperationException(
-            InvalidOperationExceptionReason.INVALID_ARGUMENT,
-            details = "Codec ${codec::class.simpleName ?: codec::class} declares OID 0, which PostgreSQL gives to " +
-                "no type. Leave oid null to bind the codec by its type name."
-        )
-
-        val result = build(this.registeredCodecs + codec, dictionary)
+    internal fun withRegisteredCodec(create: (CodecScope) -> TypeCodec<*>, dictionary: TypeDictionary): CodecDictionary {
+        val result = build(codecMakers + create, dictionary)
+        val codec = result.registeredCodecs.last()
 
         // Raised here, while the registering call is on the stack; a reload finding the same later only warns.
         if (codec.oid == null && codec.pgSchema.isNotBlank() && result.getOidForCodec(codec) == null) {
@@ -126,13 +127,15 @@ class CodecDictionary private constructor(
      * This dictionary over [dictionary]'s types: the registered codecs, and a generated one for every other enum and
      * container, and for every domain over a type with a codec.
      */
-    internal fun buildUpdated(dictionary: TypeDictionary): CodecDictionary = build(this.registeredCodecs, dictionary)
+    internal fun buildUpdated(dictionary: TypeDictionary): CodecDictionary = build(codecMakers, dictionary)
 
     /**
-     * Builds a dictionary whose generated codecs resolve nested values through a [CodecScope] of [dictionary] and
-     * this one, so none reads another catalog.
+     * Builds a dictionary whose codecs, those of [makers] and the generated ones, resolve nested values through a
+     * [CodecScope] of [dictionary] and this one, so none reads another catalog.
      */
-    private fun build(registered: List<TypeCodec<*>>, dictionary: TypeDictionary): CodecDictionary {
+    private fun build(makers: List<(CodecScope) -> TypeCodec<*>>, dictionary: TypeDictionary): CodecDictionary {
+        val scope = CodecScope(dictionary)
+        val registered = makers.map { create -> create(scope) }
         val newOidMap = IntObjectMap<TypeCodec<*>>()
         val newClassMap = mutableMapOf<KClass<*>, TypeCodec<*>>()
         val newCodecToOid = mutableMapOf<TypeCodec<*>, Int>()
@@ -143,6 +146,11 @@ class CodecDictionary private constructor(
             }
 
             val declaredOid = codec.oid
+            if (declaredOid == UNRESOLVED_OID) throw InvalidOperationException(
+                InvalidOperationExceptionReason.INVALID_ARGUMENT,
+                details = "Codec ${codec::class.simpleName ?: codec::class} declares OID 0, which PostgreSQL gives to " +
+                    "no type. Leave oid null to bind the codec by its type name."
+            )
             val reachable: Boolean
             if (declaredOid != null) {
                 newOidMap[declaredOid] = codec
@@ -169,7 +177,6 @@ class CodecDictionary private constructor(
             if (!reachable && index >= builtinCount) warnUnreachable(codec, declaredOid)
         }
 
-        val scope = CodecScope(dictionary)
         dictionary.forEachType { oid, type ->
             if (!newOidMap.containsKey(oid)) {
                 val codec = when (type) {
@@ -203,7 +210,7 @@ class CodecDictionary private constructor(
             }
         }
 
-        return CodecDictionary(newOidMap, newClassMap, newCodecToOid, registered, builtinCount)
+        return CodecDictionary(newOidMap, newClassMap, newCodecToOid, registered, makers, builtinCount)
             .also { scope.bind(it) }
     }
 

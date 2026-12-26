@@ -16,8 +16,7 @@ internal data class OctaviusSessionKey(val dataSource: DataSource)
 
 /**
  * Holds the session bound to the current transaction: by [OctaviusJdbcTransactionManager] for a
- * transaction it begins, and by [OctaviusTemplate] for one another manager began, or for
- * synchronization with no transaction behind it.
+ * transaction it begins, and by [OctaviusTemplate] for one another manager began.
  *
  * A session lasts as long as the transaction, not as one [OctaviusTemplate.execute] call, so the state it
  * leaves on the connection is undone once.
@@ -29,14 +28,10 @@ internal open class OctaviusSessionHolder(val session: OctaviusSession) : Resour
  *
  * `ResourceHolderSynchronization` unbinds it over a suspension, so a `REQUIRES_NEW` transaction inside
  * another does not find the outer one's session.
- *
- * @property springTransaction Whether Spring began a transaction the session runs in, rather than
- * synchronization alone - `PROPAGATION_SUPPORTS` with no transaction to join.
  */
 internal class OctaviusSessionSynchronization(
     holder: OctaviusSessionHolder,
-    key: OctaviusSessionKey,
-    private val springTransaction: Boolean
+    key: OctaviusSessionKey
 ) : ResourceHolderSynchronization<OctaviusSessionHolder, OctaviusSessionKey>(holder, key) {
 
     /**
@@ -47,16 +42,12 @@ internal class OctaviusSessionSynchronization(
     override fun getOrder(): Int = DataSourceUtils.CONNECTION_SYNCHRONIZATION_ORDER - 1
 
     /**
-     * Moves the release of a session in a transaction Spring began from `beforeCompletion` to
-     * `afterCompletion`. Before completion a failed transaction is still failed, every statement gets
-     * `25P02`, and a session that cannot reset its connection gives it up - one connection for every
-     * transaction that failed on the server. After completion the connection answers again, and Spring has not
-     * released it yet.
-     *
-     * Where Spring began nothing, its connection synchronization gives the connection back in
-     * `beforeCompletion`, so the session ends there, ahead of it.
+     * Moves the release of the session from `beforeCompletion` to `afterCompletion`. Before completion a failed
+     * transaction is still failed, every statement gets `25P02`, and a session that cannot reset its connection
+     * gives it up - one connection for every transaction that failed on the server. After completion the connection
+     * answers again, and Spring has not released it yet.
      */
-    override fun shouldReleaseBeforeCompletion(): Boolean = !springTransaction
+    override fun shouldReleaseBeforeCompletion(): Boolean = false
 
     override fun releaseResource(resourceHolder: OctaviusSessionHolder, resourceKey: OctaviusSessionKey) {
         // Closes the session, not the connection: the session was opened over a connection Spring

@@ -5,6 +5,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.identifier.CaseConvention
 import io.github.octaviusframework.identifier.CaseConverter
+import kotlinx.serialization.json.JsonElement
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.*
 import kotlin.reflect.full.findAnnotation
@@ -35,13 +36,14 @@ data class ConstructorParamMetadata<T : Any>(
 
 /**
  * The class of an element of [elementType], below every level it nests: a collection, an `Array` and a primitive
- * array, a `ByteArray` being a `bytea` element rather than a level. `null` where it names no class.
+ * array. A `ByteArray` is a `bytea` element and a `JsonArray` a JSON one, rather than levels. `null` where it names
+ * no class.
  */
 private fun elementClassOf(elementType: KType): KClass<*>? {
     val kClass = elementType.classifier as? KClass<*> ?: return null
     val jClass = kClass.java
     return when {
-        jClass == ByteArray::class.java -> kClass
+        jClass == ByteArray::class.java || JsonElement::class.java.isAssignableFrom(jClass) -> kClass
         jClass.isArray && jClass.componentType.isPrimitive -> jClass.componentType.kotlin
         jClass.isArray || Collection::class.java.isAssignableFrom(jClass) ->
             elementType.arguments.firstOrNull()?.type?.let(::elementClassOf)

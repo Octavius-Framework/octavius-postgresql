@@ -6,6 +6,7 @@ import io.github.octaviusframework.driver.exception.DataException
 import io.github.octaviusframework.driver.exception.DataExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
@@ -14,10 +15,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.fail
@@ -238,6 +243,63 @@ class CopyManagerTest : AbstractIntegrationTest() {
             assertTrue(chunksRead <= 3, "expected the input left alone after the rejection, but $chunksRead chunks were read")
             assertEquals(TransactionState.IDLE, copying.transactionState)
         }
+    }
+
+    @Test
+    fun `what the caller's stream throws ends the COPY, an Error too, and the session goes on`() {
+        for (failure in listOf(IOException("the aqueduct is dry"), NotImplementedError("the road ends here"))) {
+            assertSame(failure, assertFails { session.copy.copyIn("COPY census FROM STDIN WITH (FORMAT CSV)", failingInput(failure)) })
+            assertSame(failure, assertFails { session.copy.copyOut(EXPORT, failingOutput { throw failure }) })
+            assertEquals(0L, session.createNativeQuery("SELECT count(*) FROM census").fetchField<Long>())
+        }
+    }
+
+    @Test
+    fun `what the caller's stream throws survives a connection lost while the COPY is cancelled`() {
+        val broken = IOException("the aqueduct is dry")
+
+        openSession().use { lost ->
+            val failure = assertFails {
+                lost.copy.copyIn("COPY census FROM STDIN", failingInput(broken) { lost.octaviusConnection.stream.abortSocket() })
+            }
+            assertSame(broken, failure)
+            assertFalse(lost.isValid(1))
+        }
+        openSession().use { lost ->
+            val failure = assertFails {
+                lost.copy.copyOut(EXPORT, failingOutput { lost.octaviusConnection.stream.abortSocket(); throw broken })
+            }
+            assertSame(broken, failure)
+            assertFalse(lost.isValid(1))
+        }
+        assertEquals(2, broken.suppressed.filterIsInstance<NetworkException>().size)
+    }
+
+    /** One row, and then [failure], with [first] run ahead of it. */
+    private fun failingInput(failure: Throwable, first: () -> Unit = {}) = object : InputStream() {
+        private var rowRead = false
+
+        override fun read(): Int = throw UnsupportedOperationException()
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (rowRead) {
+                first()
+                throw failure
+            }
+            rowRead = true
+            val row = "1,Marcus\n".toByteArray()
+            row.copyInto(b, off)
+            return row.size
+        }
+    }
+
+    private fun failingOutput(write: () -> Unit) = object : OutputStream() {
+        override fun write(b: Int) = write()
+        override fun write(b: ByteArray) = write()
+    }
+
+    private companion object {
+        const val EXPORT = "COPY (SELECT generate_series(1, 100000)) TO STDOUT"
     }
 
     @Test

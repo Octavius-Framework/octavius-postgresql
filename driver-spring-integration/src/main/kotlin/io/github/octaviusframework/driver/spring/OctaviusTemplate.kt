@@ -16,6 +16,7 @@ import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 import org.springframework.jdbc.datasource.DataSourceUtils
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.sql.Connection
 import javax.sql.DataSource
 
 /**
@@ -53,11 +54,13 @@ class OctaviusTemplate(private val dataSource: DataSource) {
         }
 
         var session: OctaviusSession? = null
+        var inTransaction = false
         var transactionScoped = false
         try {
             // Never owning: the connection came from DataSourceUtils and goes back the same way.
             session = con.getOctaviusSession(ownsConnection = false)
-            transactionScoped = bindToTransaction(session)
+            inTransaction = isInTransaction(con)
+            transactionScoped = inTransaction && bindToTransaction(session)
             return session.action()
         } finally {
             // Outside a transaction the session ends with the call, undoing LISTEN registrations and a
@@ -65,17 +68,27 @@ class OctaviusTemplate(private val dataSource: DataSource) {
             // synchronization. A connection DataSourceTransactionManager bound without synchronization is
             // that transaction's to end, so its session only closes.
             if (!transactionScoped) {
-                if (DataSourceUtils.isConnectionTransactional(con, dataSource)) session?.close() else session?.closeRollingBack()
+                if (inTransaction) session?.close() else session?.closeRollingBack()
             }
             DataSourceUtils.releaseConnection(con, dataSource)
         }
     }
 
     /**
+     * Whether a transaction another manager began runs on [con]. Spring keeps a connection for a scope without one as
+     * well, `SUPPORTS` or a transaction on another data source, but that one goes back to the pool ahead of the end,
+     * and whenever a transaction inside suspends the scope.
+     */
+    private fun isInTransaction(con: Connection): Boolean =
+        DataSourceUtils.isConnectionTransactional(con, dataSource) && !con.autoCommit &&
+            // Auto-commit is off under SUPPORTS too where the pool has it off.
+            (TransactionSynchronizationManager.isActualTransactionActive() || !TransactionSynchronizationManager.isSynchronizationActive())
+
+    /**
      * Binds [session] to the current transaction, so that every later [execute] within it works
      * through the same session and the state it leaves is undone once, at completion.
      *
-     * @return whether there was a transaction to bind to.
+     * @return whether there was synchronization to end it by.
      */
     private fun bindToTransaction(session: OctaviusSession): Boolean {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) return false
@@ -83,7 +96,7 @@ class OctaviusTemplate(private val dataSource: DataSource) {
         val holder = OctaviusSessionHolder(session)
         TransactionSynchronizationManager.bindResource(sessionKey, holder)
         TransactionSynchronizationManager.registerSynchronization(
-            OctaviusSessionSynchronization(holder, sessionKey, TransactionSynchronizationManager.isActualTransactionActive())
+            OctaviusSessionSynchronization(holder, sessionKey)
         )
         return true
     }

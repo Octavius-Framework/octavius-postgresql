@@ -58,9 +58,9 @@ enum class MigrationStatus {
  * @property script The file name or class name that identifies it.
  * @property origin Where the file or class was found, or `null` for one that exists only in the history -
  * a migration whose file has been deleted has nowhere to point at.
- * @property checksum What the file hashes to now, or `null` for a class and for a migration that exists
- * only in the history. The counterpart to [AppliedMigration.checksum], which is what it hashed to when
- * it ran - the two side by side are what a `CHANGED` status is reporting.
+ * @property checksum What the file hashes to now, or what the class declares now where it declared one when it ran.
+ * `null` for any other class and for a migration that exists only in the history. The counterpart to
+ * [AppliedMigration.checksum] - the two side by side are what a `CHANGED` status is reporting.
  * @property status What is going to happen to it.
  * @property applied The history row, where there is one.
  */

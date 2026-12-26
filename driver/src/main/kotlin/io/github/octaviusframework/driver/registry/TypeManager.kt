@@ -76,7 +76,17 @@ class TypeManager internal constructor(
      * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `INVALID_ARGUMENT` where
      *   [codec] declares OID `0`.
      */
-    fun registerCodec(codec: TypeCodec<*>) = holder.update { it.withCodec(codec) }
+    fun registerCodec(codec: TypeCodec<*>) = registerCodec { codec }
+
+    /**
+     * [registerCodec] for a type whose bytes hold values of other types, which the codec reads and writes through the
+     * [CodecScope] it is made with.
+     *
+     * @param create Makes the codec for one catalog, and is called again for every one that replaces it: on a reload
+     *   and on the registration of another codec. Runs under the registration lock; a throw leaves the catalog as it
+     *   was.
+     */
+    fun registerCodec(create: (CodecScope) -> TypeCodec<*>) = holder.update { it.withCodec(create) }
 
     /**
      * Keeps a value in the catalog under [type], with the scope of a registration, for a layer built on the

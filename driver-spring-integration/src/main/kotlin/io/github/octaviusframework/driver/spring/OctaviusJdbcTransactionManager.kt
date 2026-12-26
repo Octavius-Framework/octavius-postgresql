@@ -1,5 +1,7 @@
 package io.github.octaviusframework.driver.spring
 
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.exception.OctaviusException
@@ -301,6 +303,8 @@ private class OctaviusTransaction(var holder: OctaviusTransactionHolder?) : Save
             rollback()
             return true
         } catch (ex: OctaviusException) {
+            // An unfinished COPY refuses the rollback and costs the connection anyway, which ends the transaction too.
+            if (ex is InvalidOperationException && ex.reason == InvalidOperationExceptionReason.CONNECTION_BUSY) session.abort()
             if (departedConnection() == null) throw ex
             return false
         }

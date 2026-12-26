@@ -9,10 +9,10 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
  * version 2, `V2_1__Add_indexes` is version 2.1 - a class name cannot hold a `.`, so `_` separates the parts
  * there - and `R__Rebuild_views` is repeatable. Nothing on this interface says which migration it is, and
  * that is the point: the scan reads the name and never constructs the class, so a migration that ran months
- * ago runs none of your code at startup.
+ * ago runs none of your code at startup, unless it declared a [checksum] to be compared.
  *
- * The class needs a constructor that takes no arguments, and is built once, immediately before it runs, then
- * dropped. It is not a bean.
+ * The class needs a constructor that takes no arguments, and is built immediately before it runs, then dropped. It
+ * is not a bean.
  *
  * ```kotlin
  * class V3__Backfill_provinces : OctaviusMigration {
@@ -48,8 +48,8 @@ interface OctaviusMigration {
      * A number that changes when this migration changes, or `null` - the default - for "do not check".
      *
      * Nothing is derived for a class - its bytecode changes with the compiler - so nothing is stored unless you
-     * put something here, and validation skips what has no checksum. On a repeatable migration `null` means it
-     * runs on **every** run.
+     * put something here, and validation skips what has no checksum. With one, the class is built at every later run
+     * as well, to read it again. On a repeatable migration `null` means it runs on **every** run.
      */
     val checksum: Long? get() = null
 }

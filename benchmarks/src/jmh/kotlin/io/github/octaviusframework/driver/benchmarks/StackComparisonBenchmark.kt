@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 data class StackSenator(val id: Int, val cognomen: String)
 
 /**
- * Three stacks at the same level of convenience, doing the same two reads.
+ * The same two reads through three stacks, both of them flat rows onto a data class.
  *
  * **Three stacks, not three libraries, and the difference matters for what may be concluded.** Spring's
  * `NamedParameterJdbcTemplate` and JDBI both run on `pgjdbc`; the Octavius client runs on the Octavius driver,
@@ -48,7 +48,7 @@ data class StackSenator(val id: Int, val cognomen: String)
  *
  * `pgjdbc` promotes a statement to a named server-side one after its fifth execution, by default; Octavius
  * never does, and has no mode in which it would. On a primary-key lookup that is the largest single thing
- * separating these stacks - [PointLookupBenchmark] measures it at a factor of 1.64 with everything else held
+ * separating these stacks - [PointLookupBenchmark] measures it with everything else held
  * still - and reading the lookup rows without it in view would mean crediting a mapper for it.
  *
  * So the lookup runs Spring twice: once on a pool with `pgjdbc`'s defaults, once on a pool with
@@ -204,12 +204,12 @@ open class StackComparisonBenchmark {
 
     @Benchmark
     fun pointLookup_springJdbc(): StackSenator =
-        spring.queryForObject(lookupSqlColon, mapOf("id" to nextId()), senatorMapper)!!
+        spring.queryForObject(lookupSqlColon, mapOf("id" to nextId()), senatorMapper)
 
     /** The row above with `prepareThreshold=0`: `pgjdbc` parsing and planning on every execution. */
     @Benchmark
     fun pointLookup_springJdbc_noServerPrepare(): StackSenator =
-        springNoPrepare.queryForObject(lookupSqlColon, mapOf("id" to nextId()), senatorMapper)!!
+        springNoPrepare.queryForObject(lookupSqlColon, mapOf("id" to nextId()), senatorMapper)
 
     @Benchmark
     fun pointLookup_jdbi(): StackSenator =

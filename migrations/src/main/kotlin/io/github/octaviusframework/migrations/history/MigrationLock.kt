@@ -6,15 +6,16 @@ import io.github.octaviusframework.driver.session.OctaviusSessionOperations
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.zip.CRC32
 import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 private val logger = KotlinLogging.logger {}
 
 /**
  * The advisory lock that makes two instances starting at once safe.
  *
- * It **waits** rather than giving up on the spot, bounded by `lock_timeout` - the instance that lost the race
- * should start a moment later, not fail to start. The key comes from the history table's name, so two
- * applications keeping separate histories in one database do not wait for each other.
+ * It **waits** rather than giving up on the spot, up to a limit - the instance that lost the race should start a
+ * moment later, not fail to start. The key comes from the history table's name, so two applications keeping separate
+ * histories in one database do not wait for each other.
  */
 internal class MigrationLock(schema: String, table: String, private val timeout: Duration) {
 
@@ -36,24 +37,41 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
         }
     }
 
-    /** Waits for the lock under [timeout], with the session's own `lock_timeout` put back once the wait is over. */
+    /**
+     * Asks for the lock until it is free or [timeout] has passed.
+     *
+     * Asks rather than waits in one statement, because a waiting statement holds a snapshot, and a
+     * `CREATE INDEX CONCURRENTLY` of the run that has the lock waits for every older snapshot to go: each would be
+     * waiting for the other.
+     */
     private fun acquire(session: OctaviusSessionOperations) {
-        val previousTimeout = session.createNativeQuery("SHOW lock_timeout").fetchFieldStrict<String>()
-
-        session.createNativeQuery("SET lock_timeout = '${timeout.inWholeMilliseconds}ms'").execute()
         logger.debug { "Waiting for the migration lock ($NAMESPACE, $key), up to $timeout" }
 
+        val deadline = TimeSource.Monotonic.markNow() + timeout
         try {
-            // Simple query, rows discarded: pg_advisory_lock answers `void`, which is a row all the same.
-            session.createNativeQuery("SELECT pg_advisory_lock($NAMESPACE, $key)").execute(ignoreRows = true)
+            while (!tryAcquire(session)) {
+                if (deadline.hasPassedNow()) {
+                    // The last try is one the server refuses, so what is thrown is its own LOCK_NOT_AVAILABLE. Sent as
+                    // one message, the two are one implicit transaction, and the setting ends with it.
+                    session.createNativeQuery(
+                        """
+                        -- The last try, after asking for $timeout
+                        SET LOCAL lock_timeout = '1ms';
+                        SELECT pg_advisory_lock($NAMESPACE, $key)
+                        """.trimIndent()
+                    ).execute(ignoreRows = true)
+                    return
+                }
+                Thread.sleep(RETRY_INTERVAL_MS)
+            }
         } catch (e: OctaviusException) {
             e.path.add("migration lock of $historyName")
             throw e
-        } finally {
-            // Before the block, so the migrations wait for their own locks as the session would.
-            restoreTimeout(session, previousTimeout)
         }
     }
+
+    private fun tryAcquire(session: OctaviusSessionOperations): Boolean =
+        session.createNativeQuery("SELECT pg_try_advisory_lock($NAMESPACE, $key)").fetchFieldStrict()
 
     private fun release(session: OctaviusSessionOperations) {
         try {
@@ -65,15 +83,10 @@ internal class MigrationLock(schema: String, table: String, private val timeout:
         }
     }
 
-    private fun restoreTimeout(session: OctaviusSessionOperations, previousTimeout: String) {
-        try {
-            session.createNativeQuery("SET lock_timeout = '$previousTimeout'").execute()
-        } catch (e: Exception) {
-            logger.warn(e) { "Could not put lock_timeout back to '$previousTimeout'" }
-        }
-    }
-
     private companion object {
+        /** How long to leave between two tries for the lock. */
+        const val RETRY_INTERVAL_MS = 200L
+
         /**
          * The first half of the key, shared by every Octavius migrator.
          *

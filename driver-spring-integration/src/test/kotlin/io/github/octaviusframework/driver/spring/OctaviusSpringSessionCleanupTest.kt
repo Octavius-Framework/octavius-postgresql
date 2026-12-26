@@ -13,11 +13,14 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.EnableTransactionManagement
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import javax.sql.DataSource
 
 /**
  * What a session or a transaction leaves on a connection, as Spring gives it back to the pool: `LISTEN`
@@ -45,6 +48,12 @@ class OctaviusSpringSessionCleanupTest {
 
     @Autowired
     lateinit var service: CleanupService
+
+    @Autowired
+    lateinit var dataSource: DataSource
+
+    @Autowired
+    lateinit var transactionManager: PlatformTransactionManager
 
     private fun listeningChannels(): Long =
         octaviusTemplate.execute { createNativeQuery("SELECT count(*) FROM pg_listening_channels()").fetchFieldStrict() }
@@ -148,6 +157,52 @@ class OctaviusSpringSessionCleanupTest {
         assertEquals(0L, listeningChannels())
     }
 
+    @Test
+    fun `a subscription made in another manager's transaction lasts as long as that does`() {
+        TransactionTemplate(DataSourceTransactionManager(dataSource)).executeWithoutResult {
+            octaviusTemplate.execute { notifications.listen("spring_cleanup_foreign") }
+            octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_cleanup (val) VALUES ('kept')").executeUpdate() }
+        }
+
+        assertEquals(0L, listeningChannels())
+        assertEquals(1L, rows())
+    }
+
+    // ------------------------------------------- where Spring runs no transaction on the connection
+
+    /** With one connection in the pool, the transaction inside gets it only if the method around it lets it go. */
+    @Test
+    fun `a method where a transaction is only supported goes on after one inside it`() {
+        val supported = TransactionTemplate(transactionManager).apply {
+            propagationBehavior = TransactionDefinition.PROPAGATION_SUPPORTS
+        }
+
+        val counts = supported.execute {
+            val before = rows()
+            service.insert("inside")
+            before to rows()
+        }
+        assertEquals(0L to 1L, counts)
+    }
+
+    @Test
+    fun `a subscription made inside a transaction on another DataSource does not outlive the call that made it`() {
+        val other = SingleConnectionDataSource(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD, true)
+        try {
+            val pid = backendPid()
+            TransactionTemplate(OctaviusJdbcTransactionManager(other)).executeWithoutResult {
+                octaviusTemplate.execute { notifications.listen("spring_cleanup_other") }
+            }
+
+            assertEquals(pid, backendPid(), "expected the same physical connection back")
+            assertEquals(0L, listeningChannels())
+        } finally {
+            other.destroy()
+        }
+    }
+
+    private fun rows(): Long =
+        octaviusTemplate.execute { createNativeQuery("SELECT count(*) FROM spring_cleanup").fetchFieldStrict() }
 }
 
 @Configuration
@@ -165,6 +220,11 @@ open class CleanupService(private val octaviusTemplate: OctaviusTemplate) {
             createNativeQuery("CREATE TABLE IF NOT EXISTS spring_cleanup (id SERIAL PRIMARY KEY, val TEXT)").execute()
             createNativeQuery("TRUNCATE spring_cleanup").execute()
         }
+    }
+
+    @Transactional
+    open fun insert(value: String) {
+        octaviusTemplate.execute { createNativeQuery("INSERT INTO spring_cleanup (val) VALUES ($1)").executeUpdate(value) }
     }
 
     @Transactional

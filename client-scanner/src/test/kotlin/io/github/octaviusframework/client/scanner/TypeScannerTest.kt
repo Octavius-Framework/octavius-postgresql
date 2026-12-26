@@ -8,6 +8,7 @@ import io.github.octaviusframework.client.scanner.fixtures.good.ScanGrant
 import io.github.octaviusframework.client.scanner.fixtures.good.ScanProvince
 import io.github.octaviusframework.client.scanner.fixtures.good.ScanOffice
 import io.github.octaviusframework.client.scanner.fixtures.good.ScanRank
+import io.github.octaviusframework.client.scanner.fixtures.hidden.aTrial
 import io.github.octaviusframework.client.scanner.fixtures.wrongname.Misnamed
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -41,6 +42,8 @@ class TypeScannerTest : AbstractIntegrationTest() {
         CREATE TYPE scan_rank AS ENUM ('QUAESTOR', 'PRAETOR', 'CONSUL');
         CREATE TYPE scan_province AS (name text, capital text);
         CREATE TYPE scan_office AS ENUM ('quaestor', 'praetor');
+        CREATE TYPE scan_verdict AS ENUM ('CONDEMNO', 'ABSOLVO');
+        CREATE TYPE scan_trial AS (accused text, verdict scan_verdict);
         CREATE TABLE scan_senators (
             id      SERIAL PRIMARY KEY,
             rank    scan_rank NOT NULL,
@@ -102,6 +105,17 @@ class TypeScannerTest : AbstractIntegrationTest() {
 
         assertEquals(ScanRank.Consul, senator.rank)
         assertEquals(ScanProvince("Gallia", "Lugdunum"), senator.home)
+    }
+
+    @Test
+    fun `private classes are registered as well`() {
+        val hidden = db.registerAnnotatedTypes("io.github.octaviusframework.client.scanner.fixtures.hidden")
+
+        assertEquals(listOf("scan_verdict", "scan_trial"), (hidden.enums + hidden.composites).map { it.name })
+        assertEquals(
+            "CONDEMNO",
+            db.rawQuery("SELECT (@trial::scan_trial).verdict::text").fetchFieldStrict<String>("trial" to aTrial())
+        )
     }
 
     @Test

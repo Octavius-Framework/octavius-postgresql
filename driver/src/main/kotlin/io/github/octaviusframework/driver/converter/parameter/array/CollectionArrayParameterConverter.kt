@@ -15,6 +15,7 @@ import io.github.octaviusframework.driver.type.PgTyped
 import io.github.octaviusframework.driver.type.UNRESOLVED_OID
 import io.github.octaviusframework.driver.type.isKnownOid
 import io.github.octaviusframework.driver.util.reflection.DeclaredCollection
+import kotlinx.serialization.json.JsonElement
 import kotlin.reflect.KClass
 
 internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
@@ -26,8 +27,12 @@ internal object CollectionArrayParameterConverter : ParameterConverter<Any> {
                (sourceClass.java.isArray && sourceClass.java.componentType?.isPrimitive == false)
     }
 
-    /** The level below [item], or `null` where [item] is an element. A `ByteArray` is `bytea`, so an element. */
+    /**
+     * The level below [item], or `null` where [item] is an element. A `ByteArray` is `bytea` and a `JsonArray` one
+     * JSON document, so either is an element.
+     */
     private fun levelBelow(item: Any?): Collection<Any?>? = when (item) {
+        is JsonElement -> null
         is Collection<*> -> item
         is Array<*> -> item.asList()
         is ByteArray -> null

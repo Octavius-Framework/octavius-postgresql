@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.transaction
 
+import io.github.octaviusframework.driver.exception.ConstraintViolationException
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
@@ -469,7 +470,7 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `the isolation level can be set outside a transaction and before its first statement, and not after`() {
+    fun `the isolation level and read-only can be set outside a transaction and before its first statement, and not after`() {
         // Test autoCommit = true
         session.autoCommit = true
         session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE
@@ -489,10 +490,44 @@ class TransactionTest : AbstractIntegrationTest() {
         
         session.createNativeQuery("SELECT 1").fetchField<Any?>()
         
-        // Changing after query in a transaction block should throw OctaviusException from PostgreSQL
-        assertThrows<OctaviusException> {
-            session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE
+        // Refused once a statement has begun the transaction, which goes on as it was
+        for (change in listOf(
+            { session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE },
+            { session.readOnly = true }
+        )) {
+            val refusal = assertThrows<InvalidOperationException> { change() }
+            assertEquals(InvalidOperationExceptionReason.TRANSACTION_OPEN, refusal.reason)
         }
+        assertEquals(TransactionState.IN_TRANSACTION, session.transactionState)
+        assertEquals(TransactionIsolationLevel.REPEATABLE_READ, session.transactionIsolationLevel)
+        assertFalse(session.readOnly)
+
+        session.rollback()
+        session.readOnly = true
+        assertEquals("on", setting("transaction_read_only"))
+    }
+
+    @Test
+    fun `switching auto-commit back on leaves it off where the server refuses the commit`() {
+        createCensors()
+        session.autoCommit = false
+        appointTwoCensorsToOneOffice()
+
+        assertThrows<ConstraintViolationException> { session.autoCommit = true }
+
+        assertFalse(session.autoCommit)
+        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
+        session.rollback()
+        assertEquals(0L, countRows())
+    }
+
+    /** A table whose unique constraint is checked by the commit. */
+    private fun createCensors() = session.createNativeQuery(
+        "CREATE TEMP TABLE censors (office INT UNIQUE DEFERRABLE INITIALLY DEFERRED)"
+    ).execute()
+
+    private fun appointTwoCensorsToOneOffice() {
+        session.createNativeQuery("INSERT INTO censors VALUES (1), (1)").executeUpdate()
     }
 
     @Test

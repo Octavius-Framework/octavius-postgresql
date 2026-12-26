@@ -188,13 +188,15 @@ class LogicalReplicationStream internal constructor(
                     writeLock.withLock { if (!copyDoneSent) sendStatus() }
                     now = System.nanoTime()
                 }
-                if (deadline != null && now - deadline >= 0) return null
 
                 val untilStatus = nextStatusAt - now
                 val wait = if (deadline == null) untilStatus else minOf(untilStatus, deadline - now)
                 val waitMs = ((wait + 999_999) / 1_000_000).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
 
-                when (val msg = stream.pollMessage(waitMs) ?: continue) {
+                // After the read, so that a timeout of zero still finds what has arrived.
+                val msg = stream.pollMessage(waitMs)
+                    ?: if (deadline != null && System.nanoTime() - deadline >= 0) return null else continue
+                when (msg) {
                     is BackendCopyDataMessage -> {
                         val data = msg.data
                         when (data[0].toInt().toChar()) {

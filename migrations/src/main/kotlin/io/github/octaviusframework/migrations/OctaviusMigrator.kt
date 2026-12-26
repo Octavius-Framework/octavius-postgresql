@@ -79,8 +79,8 @@ class OctaviusMigrator private constructor(
      * What the server or the connection reports, in a migration or in the wait for the lock, is thrown as the
      * driver's own exception.
      *
-     * A run that applied anything ends with `reloadTypes()`, so a type the migrations created maps from the next
-     * query on, whichever session runs it.
+     * A run ends with `reloadTypes()`, so a type the migrations created maps from the next query on, whichever session
+     * runs it and whichever instance applied them.
      *
      * @return What was applied, read back from the history table. Empty where the database was already up
      * to date.
@@ -93,16 +93,17 @@ class OctaviusMigrator private constructor(
         val discovered = MigrationDiscovery.discover(config)
 
         val report = lock.withLock(session) {
-            // Asked before the bootstrap, because "this database has no history table" is what makes it a
-            // database that can still be adopted at a baseline.
-            val fresh = !history.exists(session)
-            history.bootstrap(session)
-            if (fresh && baselineVersion != null) {
-                logger.info { "No history table here yet - adopting this database at version ${baselineVersion.canonical}" }
+            if (!history.exists(session)) history.bootstrap(session)
+
+            var recorded = history.readAll(session)
+            // An empty history, not a missing one: a run that failed on its first migration leaves the table behind.
+            if (baselineVersion != null && recorded.isEmpty()) {
+                logger.info { "Nothing has run here yet - adopting this database at version ${baselineVersion.canonical}" }
                 history.recordBaseline(session, baselineVersion)
+                recorded = history.readAll(session)
             }
 
-            val infos = MigrationValidation.merge(discovered, history.readAll(session), target)
+            val infos = MigrationValidation.merge(discovered, recorded, target)
             MigrationValidation.refuse(infos, config.outOfOrder)
 
             val newer = infos.filter { it.status == MigrationStatus.NEWER }
@@ -133,8 +134,9 @@ class OctaviusMigrator private constructor(
             report
         }
 
-        // The catalog was read when the first connection opened, before these migrations created their types.
-        if (!report.isEmpty()) session.reloadTypes()
+        // The catalog was read when the first connection opened, before the migrations created their types. Also where
+        // this run applied nothing: another instance may have applied them since.
+        session.reloadTypes()
         report
     }
 
@@ -142,10 +144,11 @@ class OctaviusMigrator private constructor(
      * What the run would do, without doing any of it.
      *
      * Takes no lock and creates nothing - a database with no history table answers with every migration
-     * [MigrationStatus.PENDING] rather than getting one. Nothing here refuses, either: a checksum that has
-     * drifted comes back as [MigrationStatus.CHANGED] to be looked at rather than thrown.
+     * [MigrationStatus.PENDING] rather than getting one. What the history disagrees with is listed, not refused: a
+     * checksum that has drifted comes back as [MigrationStatus.CHANGED].
      *
      * @return Every migration this application knows about and every one the database has run, merged.
+     * @throws MigrationException for a migration that cannot be used, such as one with a wrong name.
      */
     fun info(): List<MigrationInfo> = withSession { session ->
         merged(session, MigrationDiscovery.discover(config))

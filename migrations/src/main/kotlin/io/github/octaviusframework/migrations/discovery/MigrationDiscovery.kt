@@ -7,6 +7,7 @@ import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.MigratorConfig
 import io.github.octaviusframework.migrations.OctaviusMigration
 import io.github.oshai.kotlinlogging.KotlinLogging
+import java.lang.reflect.Modifier
 
 private val logger = KotlinLogging.logger {}
 
@@ -98,6 +99,7 @@ internal object MigrationDiscovery {
 
         val graph = ClassGraph()
             .enableClassInfo()
+            .ignoreClassVisibility()
             .acceptPackages(*config.codePackages.toTypedArray())
             .let { if (config.classLoader != null) it.overrideClassLoaders(config.classLoader) else it }
 
@@ -108,7 +110,7 @@ internal object MigrationDiscovery {
                     // Loaded by ClassGraph with the loaders it scanned with, so the class that runs is the one
                     // found. Loading is not initialising: nothing of yours runs until the instance is built.
                     val migrationClass = loadClass(classInfo)
-                    refuseWithoutNoArgConstructor(migrationClass)
+                    refuseUnbuildable(migrationClass)
 
                     val parsed = MigrationNames.parse(simpleNameOf(classInfo), classInfo.name)
                     DiscoveredMigration.Code(
@@ -144,9 +146,11 @@ internal object MigrationDiscovery {
      * Asked of the loaded class rather than of ClassGraph's method index, which is the point of asking at
      * all: this is the very call the run will make when the migration's turn comes, so an answer here is the
      * answer there. It also lets the scan skip `enableMethodInfo()`, which is not free.
+     *
+     * A private constructor says the class is not to be built from outside, as it does to the driver's mapping.
      */
-    private fun refuseWithoutNoArgConstructor(migrationClass: Class<*>) {
-        try {
+    private fun refuseUnbuildable(migrationClass: Class<*>) {
+        val constructor = try {
             migrationClass.getDeclaredConstructor()
         } catch (e: NoSuchMethodException) {
             throw MigrationException(
@@ -155,6 +159,13 @@ internal object MigrationDiscovery {
                     "with one immediately before it runs. Said here rather than when its turn comes, because " +
                     "by then the migrations in front of it would already be committed.",
                 cause = e
+            )
+        }
+        if (Modifier.isPrivate(constructor.modifiers)) {
+            throw MigrationException(
+                MigrationExceptionReason.INVALID_MIGRATION,
+                "${migrationClass.name} has a private constructor, as every Kotlin object does, and a migration is " +
+                    "built from outside. Declare it as a class with a constructor that takes no arguments."
             )
         }
     }

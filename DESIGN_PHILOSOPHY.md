@@ -350,8 +350,8 @@ Kotlin library the answer is yes in most releases.
 
 A constant added to a public enum stops an exhaustive `when` from compiling, and so does a new subclass of a
 sealed class. Taken strictly, semver makes each of those a major. Of the first ten releases after 1.0.0, eight
-carried a `[BREAKING]` entry, a patch among them: eight majors under semver, in under seven weeks. A major that
-frequent stops telling anyone anything.
+carried a `[BREAKING]` entry: eight majors under semver, in under seven weeks. A major that frequent stops
+telling anyone anything.
 
 It misses the other way too. Semver reads the API, and a library that queries pass through can change how all
 of them run and leave its API exactly as it was. The previous generation took 7.0.0 for replacing the
@@ -360,7 +360,7 @@ measure that was a minor at most, while every query an application ran went thro
 
 So the two questions are carried apart. The number says how much runs differently, which is how much of an
 application is worth testing again. The `[BREAKING]` entries in the changelog say what has to change in your
-code, and they turn up in a minor or a patch as well as in a major. How each part of the number is decided is in
+code, and they turn up in a minor as well as in a major. How each part of the number is decided is in
 [Versioning](README.md#versioning).
 
 ## The line this deliberately does not cross

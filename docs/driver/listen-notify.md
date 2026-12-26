@@ -86,7 +86,7 @@ job.cancelAndJoin()
 
 `runListenerLoop` is a suspending function that returns only once cancelled or failed; launch it in a coroutine after subscribing. The sentry doing rounds: it waits on the socket for at most `pollTimeoutMs`, 500 by default, looks whether it has been cancelled, and waits again. Cancelling ends it at its next round and leaves the connection open and in sync, so the session can go on to run queries or return to a pool.
 
-It does not start while a transaction is open on the connection: the loop holds the connection, so nothing could end that transaction, and nothing would ever arrive. It throws `InvalidOperationException(CONNECTION_BUSY)` instead and leaves the session as it was, so commit or roll back first. A session with auto-commit off that has run nothing since is not in a transaction yet as far as the server is concerned, and its loop receives as usual.
+It does not start while a transaction is open on the connection: the loop holds the connection, so nothing could end that transaction, and nothing would ever arrive. It throws `InvalidOperationException(TRANSACTION_OPEN)` instead and leaves the session as it was, so commit or roll back first. A session with auto-commit off that has run nothing since is not in a transaction yet as far as the server is concerned, and its loop receives as usual.
 
 > [!IMPORTANT]
 > A running loop **holds the connection for its entire duration.** A query issued on that same session from another thread blocks until the loop is cancelled. Give a listener its own session; do not share it with query traffic.

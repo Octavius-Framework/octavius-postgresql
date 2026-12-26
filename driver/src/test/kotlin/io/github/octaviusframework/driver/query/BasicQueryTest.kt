@@ -1,17 +1,29 @@
 package io.github.octaviusframework.driver.query
 
+import io.github.octaviusframework.driver.converter.result.mapper.DeserializationContext
+import io.github.octaviusframework.driver.converter.result.mapper.ResultConverter
+import io.github.octaviusframework.driver.exception.DataException
+import io.github.octaviusframework.driver.exception.DataExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.row.Row
+import io.github.octaviusframework.driver.session.OctaviusSession
+import io.github.octaviusframework.driver.type.PgType
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.reflect.KClass
+import kotlin.reflect.KType
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -179,6 +191,132 @@ class BasicQueryTest : AbstractIntegrationTest() {
 
             assertSame(broken, failure)
         }
+    }
+
+    @Test
+    fun `an Error from a streaming block comes back as itself, and what follows reads its own result`() {
+        openSession().use { session ->
+            val failure = assertFailsWith<NotImplementedError> {
+                session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
+                    .forEachRow(MORE_ROWS_THAN_ARRIVE_AT_ONCE, fetchSize = 0) { TODO("the road ends here") }
+            }
+
+            assertEquals("An operation is not implemented: the road ends here", failure.message)
+            assertStatementsReadTheirOwnResults(session)
+        }
+    }
+
+    @Test
+    fun `an Error from a converter comes back as itself, and what follows reads its own result`() {
+        openSession().use { session ->
+            assertFailsWith<NotImplementedError> {
+                session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
+                    .registerResultConverter(MilestoneConverter { TODO("the road ends here") })
+                    .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
+            }
+
+            assertStatementsReadTheirOwnResults(session)
+        }
+    }
+
+    @Test
+    fun `an exception from a streaming block survives a connection lost while the result is drained`() {
+        openSession().use { session ->
+            val broken = IOException("the aqueduct is dry")
+            val failure = assertFailsWith<IOException> {
+                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort").forEachRow(fetchSize = 3) {
+                    session.octaviusConnection.stream.abortSocket()
+                    throw broken
+                }
+            }
+
+            assertSame(broken, failure)
+            assertIs<NetworkException>(failure.suppressed.single())
+            assertFalse(session.isValid(1))
+        }
+    }
+
+    @Test
+    fun `an exception of the driver's from a streaming block wins over an error the server sends after it as well`() {
+        openSession().use { session ->
+            val broken = assertFailsWith<InvalidOperationException> { session.commit() }
+            val failure = assertFailsWith<InvalidOperationException> {
+                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                    .forEachRow(fetchSize = 0) { throw broken }
+            }
+
+            assertSame(broken, failure)
+            assertDividedByZero(failure.suppressed.single())
+        }
+    }
+
+    @Test
+    fun `a row that cannot be mapped wins over an error the server sends after it`() {
+        openSession().use { session ->
+            val broken = IOException("the aqueduct is dry")
+            fun milestones() = session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                .registerResultConverter(MilestoneConverter { throw broken })
+
+            val failures = listOf(
+                assertFailsWith<MappingException> { milestones().fetchFields<Milestone>() },
+                assertFailsWith<MappingException> { milestones().forEachField<Milestone>(fetchSize = 0) { } }
+            )
+            for (failure in failures) {
+                assertSame(broken, failure.cause)
+                assertDividedByZero(failure.suppressed.single())
+            }
+        }
+    }
+
+    @Test
+    fun `what a converter throws survives a connection lost while the result is drained`() {
+        val broken = IOException("the aqueduct is dry")
+        val unfinished = NotImplementedError("the road ends here")
+        for (thrown in listOf(broken, unfinished)) {
+            openSession().use { session ->
+                val converter = MilestoneConverter {
+                    session.octaviusConnection.stream.abortSocket()
+                    throw thrown
+                }
+                val failure = assertFails {
+                    session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
+                        .registerResultConverter(converter)
+                        .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
+                }
+
+                assertSame(thrown, if (thrown is Error) failure else assertIs<MappingException>(failure).cause)
+                assertIs<NetworkException>(failure.suppressed.single())
+            }
+        }
+    }
+
+    /** Slow ones, so that an answer left over from the statement before is all there is to read at first. */
+    private fun assertStatementsReadTheirOwnResults(session: OctaviusSession) {
+        val answers = (1..3).map { n ->
+            runCatching { session.createNativeQuery("SELECT $1 FROM pg_sleep(0.1)").fetchField<Int>(n) }
+        }
+        assertEquals((1..3).map { Result.success(it) }, answers)
+    }
+
+    private class Milestone
+
+    private fun assertDividedByZero(error: Throwable) =
+        assertEquals(DataExceptionReason.DIVISION_BY_ZERO, assertIs<DataException>(error).reason)
+
+    private class MilestoneConverter(private val build: () -> Milestone) : ResultConverter<Int, Milestone> {
+        override val supportedSourceClass = Int::class
+
+        override fun canConvert(
+            sourceClass: KClass<*>, expectedType: KType, sourceType: PgType, context: DeserializationContext
+        ) = expectedType.classifier == Milestone::class
+
+        override fun convert(
+            source: Int, expectedType: KType, sourceType: PgType, context: DeserializationContext
+        ): Milestone = build()
+    }
+
+    private companion object {
+        const val MORE_ROWS_THAN_ARRIVE_AT_ONCE = 400_000
     }
 
     @Test

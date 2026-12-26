@@ -8,12 +8,14 @@ import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.migrations.execution.MigrationInfo
 import io.github.octaviusframework.migrations.execution.MigrationReport
 import io.github.octaviusframework.migrations.execution.MigrationStatus
+import io.github.octaviusframework.migrations.fixtures.declared.DeclaredChecksums
 import io.github.octaviusframework.migrations.history.MigrationState
 import io.github.octaviusframework.migrations.history.MigrationType
 import io.github.octaviusframework.testsupport.TestDatabase
 import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -35,6 +37,9 @@ class OctaviusMigratorTest {
     companion object {
         /** An advisory lock in the single-key space, which the migrator's two-key lock never meets. */
         private const val HELD_KEY = 1_487_000_001L
+
+        /** A role that owns nothing. Roles belong to the whole server, so the test that makes it drops it. */
+        private const val LEGATE = "octavius_migrations_legate"
 
         @JvmStatic
         @AfterAll
@@ -231,7 +236,7 @@ class OctaviusMigratorTest {
 
         val e = assertThrows<MigrationException> { migrate(migrationConfig(dir)) }
         assertEquals(MigrationExceptionReason.VALIDATION_FAILED, e.reason)
-        assertTrue(e.details!!.contains("hashes to"), "should show both checksums: ${e.details}")
+        assertTrue(e.details!!.contains("ran with checksum"), "should show both checksums: ${e.details}")
     }
 
     @Test
@@ -399,6 +404,19 @@ class OctaviusMigratorTest {
     }
 
     @Test
+    fun `a baseline given after a run that failed on what was already there adopts the database`(@TempDir dir: Path) {
+        execute(creates("first"))
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        dir.resolve("V2__second.sql").writeText(creates("second"))
+        val failure = assertThrows<StatementException> { migrate(migrationConfig(dir)) }
+        assertEquals("42P07", failure.sqlState)
+
+        val report = migrate(migrationConfig(dir).copy(baselineVersion = "1"))
+
+        assertEquals(listOf("2"), report.applied.map { it.version?.canonical })
+    }
+
+    @Test
     fun `a baseline is only written for a database with no history at all`(@TempDir dir: Path) {
         dir.resolve("V1__first.sql").writeText(creates("first"))
         migrate(migrationConfig(dir))
@@ -467,9 +485,9 @@ class OctaviusMigratorTest {
                 holder.createNativeQuery("SELECT pg_advisory_lock($HELD_KEY)").execute(ignoreRows = true)
                 try {
                     val migrating = pool.submit<MigrationReport> { migrate(migrationConfig(dir)) }
-                    awaitAdvisoryWaiters(1)
+                    awaitAdvisoryWaiter()
                     val validating = pool.submit<List<MigrationInfo>> { validate(migrationConfig(dir)) }
-                    awaitAdvisoryWaiters(2) { validating.isDone }
+                    assertThrows<TimeoutException> { validating.get(500, TimeUnit.MILLISECONDS) }
                     migrating to validating
                 } finally {
                     holder.createNativeQuery("SELECT pg_advisory_unlock($HELD_KEY)").execute(ignoreRows = true)
@@ -483,10 +501,10 @@ class OctaviusMigratorTest {
         }
     }
 
-    /** Waits until [count] backends are queued for an advisory lock here, or [stop] says none will be. */
-    private fun awaitAdvisoryWaiters(count: Long, stop: () -> Boolean = { false }) {
+    /** Waits until a backend is queued for an advisory lock here. */
+    private fun awaitAdvisoryWaiter() {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (!stop()) {
+        while (true) {
             val waiting = onSession { session ->
                 session.createNativeQuery(
                     """
@@ -496,9 +514,97 @@ class OctaviusMigratorTest {
                     """.trimIndent()
                 ).fetchFieldStrict<Long>()
             }
-            if (waiting >= count) return
-            check(System.nanoTime() < deadline) { "$count backends never queued for an advisory lock" }
+            if (waiting > 0) return
+            check(System.nanoTime() < deadline) { "no backend ever queued for an advisory lock" }
             Thread.sleep(20)
+        }
+    }
+
+    // ---------------------------------------------------------------- what a migration may look like
+
+    @Test
+    fun `a private class runs as any other does`() {
+        val report = migrate(
+            MigratorConfig(
+                sqlLocations = emptyList(),
+                codePackages = listOf("io.github.octaviusframework.migrations.fixtures.hidden"),
+                historySchema = schema,
+                historyTable = "history"
+            )
+        )
+
+        assertEquals(listOf("Is private"), report.applied.map { it.description })
+    }
+
+    @Test
+    fun `a file saved with a byte-order mark runs, directive included, and is the same file without it`(@TempDir dir: Path) {
+        val table = dir.resolve("V1__first.sql")
+        table.writeText("\uFEFF" + creates("first"))
+        // Refused in a transaction, so it runs only where the directive was read.
+        dir.resolve("V2__vacuum.sql").writeText("\uFEFF-- octavius:no-transaction\nVACUUM $schema.first;")
+
+        assertEquals(2, migrate(migrationConfig(dir)).applied.size)
+
+        table.writeText(creates("first"))
+        assertEquals(MigrationStatus.APPLIED, validate(migrationConfig(dir)).first().status)
+    }
+
+    // ---------------------------------------------------------------- a checksum declared in Kotlin
+
+    private val declared = MigratorConfig(
+        sqlLocations = emptyList(),
+        codePackages = listOf("io.github.octaviusframework.migrations.fixtures.declared"),
+        historySchema = schema,
+        historyTable = "history"
+    )
+
+    @Test
+    fun `a versioned code migration whose declared checksum changed is refused`() {
+        DeclaredChecksums.versioned = 3
+        migrate(declared)
+        DeclaredChecksums.versioned = 4
+
+        val info = info(declared).single { it.version != null }
+        assertEquals(MigrationStatus.CHANGED, info.status)
+        assertEquals(4L to 3L, info.checksum to info.applied?.checksum)
+        assertEquals(
+            MigrationExceptionReason.VALIDATION_FAILED,
+            assertThrows<MigrationException> { migrate(declared) }.reason
+        )
+    }
+
+    @Test
+    fun `a repeatable code migration that declares a checksum runs again only once it changes`() {
+        DeclaredChecksums.versioned = 3
+        DeclaredChecksums.repeatable = 7
+        migrate(declared)
+
+        assertTrue(migrate(declared).isEmpty(), "unchanged, so there was nothing to do")
+
+        DeclaredChecksums.repeatable = 8
+        assertEquals(listOf("Declares a checksum"), migrate(declared).applied.map { it.description })
+    }
+
+    // ---------------------------------------------------------------- a role with few rights
+
+    @Test
+    fun `a role that may not create schemas migrates in one that is there`(@TempDir dir: Path) {
+        dir.resolve("V1__first.sql").writeText(creates("first"))
+        val config = migrationConfig(dir)
+        fun migrateAsLegate() = onSession { session ->
+            session.createNativeQuery("SET ROLE $LEGATE").execute()
+            OctaviusMigrator.onSession(session, config).migrate()
+        }
+
+        execute("CREATE ROLE $LEGATE; GRANT USAGE, CREATE ON SCHEMA $schema TO $LEGATE")
+        try {
+            assertEquals(1, migrateAsLegate().applied.size)
+
+            // With the history table there, a run that has nothing to apply creates nothing at all.
+            execute("REVOKE CREATE ON SCHEMA $schema FROM $LEGATE")
+            assertTrue(migrateAsLegate().isEmpty())
+        } finally {
+            execute("DROP OWNED BY $LEGATE; DROP ROLE $LEGATE")
         }
     }
 

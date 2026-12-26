@@ -6,8 +6,8 @@ package io.github.octaviusframework.client.transaction
 enum class TransactionPropagation {
 
     /**
-     * Join the running transaction, or start one. A joined block does not commit, and a failure in it takes the
-     * whole transaction down.
+     * Join the running transaction, or start one. A joined block does not commit, and a failure that leaves the
+     * outermost block, or that the server reports, takes the whole transaction down.
      */
     REQUIRED,
 

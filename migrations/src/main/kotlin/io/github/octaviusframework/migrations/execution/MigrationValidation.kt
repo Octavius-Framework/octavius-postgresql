@@ -38,13 +38,14 @@ internal object MigrationValidation {
 
         val infos = discovered.map { migration ->
             val row = migration.version?.let { byVersion[it] } ?: byScript[migration.script]
+            val checksum = checksumOf(migration, row)
             MigrationInfo(
                 version = migration.version,
                 description = migration.description,
                 script = migration.script,
                 origin = migration.origin,
-                checksum = migration.checksum,
-                status = statusOf(migration, row, baseline, target, highestApplied),
+                checksum = checksum,
+                status = statusOf(migration.version, checksum, row, baseline, target, highestApplied),
                 applied = row
             )
         }
@@ -78,8 +79,22 @@ internal object MigrationValidation {
         return infos + orphans
     }
 
+    /**
+     * What [migration] is compared by, or `null` where there is nothing to compare.
+     *
+     * A class says it on the instance, so one is built, and only where it declared a checksum when it ran: any other
+     * class the database has already run stays unbuilt.
+     */
+    private fun checksumOf(migration: DiscoveredMigration, row: AppliedMigration?): Long? = when (migration) {
+        is DiscoveredMigration.Sql -> migration.checksum
+        is DiscoveredMigration.Code ->
+            if (row?.checksum == null || row.state != MigrationState.SUCCESS) null
+            else MigrationRunner.instantiate(migration).checksum
+    }
+
     private fun statusOf(
-        migration: DiscoveredMigration,
+        version: MigrationVersion?,
+        checksum: Long?,
         row: AppliedMigration?,
         baseline: MigrationVersion?,
         target: MigrationVersion?,
@@ -87,12 +102,11 @@ internal object MigrationValidation {
     ): MigrationStatus {
         if (row != null && row.state != MigrationState.SUCCESS) return MigrationStatus.INCOMPLETE
 
-        val version = migration.version
-            ?: return repeatableStatus(row, migration.checksum)
+        if (version == null) return repeatableStatus(row, checksum)
 
         if (row != null) {
             // Either side missing a checksum means there is nothing to compare, not that they differ.
-            val changed = row.checksum != null && migration.checksum != null && row.checksum != migration.checksum
+            val changed = row.checksum != null && checksum != null && row.checksum != checksum
             return if (changed) MigrationStatus.CHANGED else MigrationStatus.APPLIED
         }
 
@@ -157,7 +171,7 @@ internal object MigrationValidation {
                 MigrationExceptionReason.VALIDATION_FAILED,
                 changed.joinToString("; ") { info ->
                     "${info.label} (${info.origin}) ran with checksum ${info.applied?.checksum} and now " +
-                        "hashes to ${info.checksum}"
+                        "has ${info.checksum}"
                 } + ". A migration the database has already run is a record of what was done, not a draft. " +
                     "Put the change in a new migration."
             )

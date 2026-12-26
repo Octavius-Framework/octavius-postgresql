@@ -3,6 +3,7 @@ package io.github.octaviusframework.client.query
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -218,6 +219,28 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `ON CONFLICT DO SELECT puts the lock before the condition, and leaves out what is blank`() {
+        fun insert(action: OnConflictClause.() -> Unit) = db.insertInto("legions").value("name")
+            .onConflict {
+                onColumns("name")
+                action()
+            }
+            .returning("id")
+            .toSql()
+
+        assertEquals(
+            "INSERT INTO legions (name)\nVALUES (@name)\nON CONFLICT (name) DO SELECT\nRETURNING id",
+            insert { doSelect() }
+        )
+        assertEquals(
+            "INSERT INTO legions (name)\nVALUES (@name)\n" +
+                "ON CONFLICT (name) DO SELECT FOR UPDATE WHERE legions.strength > 0\nRETURNING id",
+            insert { doSelect(whereCondition = "legions.strength > 0", locking = "FOR UPDATE") }
+        )
+        assertEquals(insert { doSelect() }, insert { doSelect(whereCondition = " ", locking = " ") })
+    }
+
+    @Test
     fun `insert from a select names its target columns instead of declaring values`() {
         assertEquals(
             "INSERT INTO legions (name, strength)\nSELECT name, strength FROM legion_drafts",
@@ -267,6 +290,25 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
+    fun `several expressions at once render as they do one by one`() {
+        assertEquals(
+            "INSERT INTO legions (name, enrolled_at, strength)\nVALUES (@name, now(), DEFAULT)",
+            db.insertInto("legions")
+                .value("name")
+                .valueExpressions(mapOf("enrolled_at" to "now()", "strength" to "DEFAULT"))
+                .toSql()
+        )
+        assertEquals(
+            "UPDATE legions\nSET name = @name, strength = strength - @lost, enrolled_at = now()\nWHERE id = @id",
+            db.update("legions")
+                .setValue("name")
+                .setExpressions(mapOf("strength" to "strength - @lost", "enrolled_at" to "now()"))
+                .where("id = @id")
+                .toSql()
+        )
+    }
+
+    @Test
     fun `delete renders using, where and returning`() {
         assertEquals(
             "DELETE FROM mandates\nUSING legions l\nWHERE mandates.legion_id = l.id AND l.disbanded\nRETURNING mandates.id",
@@ -283,6 +325,16 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     private fun assertRefuses(message: String, block: () -> Unit) {
         val thrown = assertFailsWith<InvalidOperationException>(message, block)
         assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
+    }
+
+    @Test
+    fun `a quoted column is refused where it would have to name its own parameter`() {
+        // Left alone, @"order" is PostgreSQL's own @ operator on the column: its absolute value, and the parameter lost.
+        val quoted = "\"order\""
+        assertRefuses("setValue") { db.update("legions").setValue(quoted) }
+        assertRefuses("setValues") { db.update("legions").setValues(mapOf(quoted to 1)) }
+        assertRefuses("value") { db.insertInto("legions").value(quoted) }
+        assertRefuses("values") { db.insertInto("legions").values(listOf("id", quoted)) }
     }
 
     @Test
@@ -456,6 +508,37 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
         val rows = db.select("name", "strength").from("builder_legions").fetchRows()
         assertEquals(1, rows.size)
         assertEquals(5000, rows.single().get<Int>("strength"))
+    }
+
+    @Test
+    fun `ON CONFLICT DO SELECT returns the row already there, unchanged`() {
+        val version = db.rawQuery("SELECT current_setting('server_version_num')::int").fetchFieldStrict<Int>()
+        assumeTrue(version >= 190000, "ON CONFLICT DO SELECT needs PostgreSQL 19.")
+
+        val insert = db.insertInto("builder_legions")
+            .values(listOf("name", "strength"))
+            .returning("id", "name", "strength")
+        val plain = insert.copy().onConflict {
+            onColumns("name")
+            doSelect()
+        }
+        val conditional = insert.copy().onConflict {
+            onColumns("name")
+            doSelect(whereCondition = "builder_legions.strength < excluded.strength", locking = "FOR UPDATE")
+        }
+
+        val created = plain.fetchObjectStrict<Legion>("name" to "IX Hispana", "strength" to 4800)
+        assertEquals(4800, created.strength)
+        assertEquals(created, plain.fetchObjectStrict<Legion>("name" to "IX Hispana", "strength" to 5000))
+
+        assertEquals(
+            listOf(created),
+            conditional.fetchObjects<Legion>("name" to "IX Hispana", "strength" to 5000)
+        )
+        assertEquals(
+            emptyList(),
+            conditional.fetchObjects<Legion>("name" to "IX Hispana", "strength" to 100)
+        )
     }
 
     @Test
