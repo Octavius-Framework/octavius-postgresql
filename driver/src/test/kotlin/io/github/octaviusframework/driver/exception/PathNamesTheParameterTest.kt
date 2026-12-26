@@ -49,6 +49,8 @@ class PathNamesTheParameterTest : AbstractIntegrationTest() {
                 s.createNativeQuery("SELECT $1::date, $2::date").fetchRowStrict(ordinary, reserved)
             }
 
+            assertEquals(CodecAction.ENCODING, thrown.action)
+            assertEquals(reserved, thrown.value)
             assertEquals(listOf("\$2"), thrown.path)
         }
     }

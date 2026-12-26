@@ -45,22 +45,15 @@ class DomainTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `an enum under a domain reads as its class inside an array`() {
+    fun `an array of domains reads as the type at the bottom, an enum or a composite as its class`() {
         openSession().use { s ->
-            val sides = s.createNativeQuery("SELECT ARRAY['REBEL']::sworn[] AS sides").fetchRowStrict()
-                .get<List<Allegiance>>("sides")
+            val row = s.createNativeQuery(
+                "SELECT ARRAY['REBEL']::sworn[] AS sides, ARRAY['LOYAL']::oath[] AS oaths, ARRAY[ROW('Via Appia', 'Roma')::seat] AS seats"
+            ).fetchRowStrict()
 
-            assertEquals(listOf(Allegiance.REBEL), sides)
-        }
-    }
-
-    @Test
-    fun `a domain over a domain reads as the type at the bottom`() {
-        openSession().use { s ->
-            val oaths = s.createNativeQuery("SELECT ARRAY['LOYAL']::oath[] AS oaths").fetchRowStrict()
-                .get<List<Allegiance>>("oaths")
-
-            assertEquals(listOf(Allegiance.LOYAL), oaths)
+            assertEquals(listOf(Allegiance.REBEL), row.get<List<Allegiance>>("sides"))
+            assertEquals(listOf(Allegiance.LOYAL), row.get<List<Allegiance>>("oaths"))
+            assertEquals(listOf(Domicile("Via Appia", "Roma")), row.get<List<Any>>("seats"))
         }
     }
 
@@ -80,16 +73,6 @@ class DomainTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a composite under a domain reads as its registered class inside an array`() {
-        openSession().use { s ->
-            val seats = s.createNativeQuery("SELECT ARRAY[ROW('Via Appia', 'Roma')::seat] AS seats").fetchRowStrict()
-                .get<List<Any>>("seats")
-
-            assertEquals(listOf(Domicile("Via Appia", "Roma")), seats)
-        }
-    }
-
-    @Test
     fun `a composite with attributes over domains is written`() {
         openSession().use { s ->
             val embassy = Embassy(Allegiance.LOYAL, Domicile("Via Sacra", "Roma"))
@@ -102,47 +85,19 @@ class DomainTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a collection declared as a domain over an array goes out as the domain`() {
-        openSession().use { s ->
-            val type = s.createNativeQuery("SELECT pg_typeof($1)::text AS type")
-                .fetchRowStrict(listOf(1, 2).withPgType("cohorts")).get<String>("type")
-
-            assertEquals("cohorts", type)
-        }
-    }
-
-    @Test
-    fun `a range declared as a domain over a range type goes out as the domain`() {
-        openSession().use { s ->
-            val type = s.createNativeQuery("SELECT pg_typeof($1)::text AS type")
-                .fetchRowStrict(rangeOf(9, 34).withPgType("service")).get<String>("type")
-
-            assertEquals("service", type)
-        }
-    }
-
-    @Test
-    fun `a container built by hand goes out as the domain withPgType names`() {
+    fun `a collection, a range and a composite, built by hand or not, go out as the domain they are declared as`() {
         openSession().use { s ->
             val home = s.typeManager.containers.createComposite("domicile").apply {
                 this["street"] = "Via Appia"
                 this["city"] = "Roma"
             }
-
-            val type = s.createNativeQuery("SELECT pg_typeof($1)::text AS type")
-                .fetchRowStrict(home.withPgType("seat")).get<String>("type")
-
-            assertEquals("seat", type)
-        }
-    }
-
-    @Test
-    fun `a composite declared as a domain over it goes out as the domain`() {
-        openSession().use { s ->
-            val type = s.createNativeQuery("SELECT pg_typeof($1)::text AS type")
-                .fetchRowStrict(Domicile("Via Appia", "Roma").withPgType("seat")).get<String>("type")
-
-            assertEquals("seat", type)
+            val declared = listOf(
+                listOf(1, 2) to "cohorts", rangeOf(9, 34) to "service", Domicile("Via Appia", "Roma") to "seat", home to "seat"
+            )
+            for ((value, domain) in declared) {
+                val sent = s.createNativeQuery("SELECT pg_typeof($1)::text").fetchFieldStrict<String>(value.withPgType(domain))
+                assertEquals(domain, sent)
+            }
         }
     }
 }

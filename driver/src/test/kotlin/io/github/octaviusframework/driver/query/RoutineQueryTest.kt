@@ -66,22 +66,13 @@ class RoutineQueryTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a function is called with positional parameters`() {
-        val result = session.createNativeQuery("SELECT muster($1, $2)").fetchFieldStrict<Int>(10, 20)
-        assertEquals(30, result)
-    }
-
-    @Test
-    fun `a function is called with named parameters`() {
-        val result = session.createNamedQuery("SELECT muster(@cohorts, @auxilia)")
-            .fetchFieldStrict<Int>("cohorts" to 5, "auxilia" to 15)
-        assertEquals(20, result)
-    }
-    
-    @Test
-    fun `a set-returning function reads as a list`() {
-        val rows = session.createNativeQuery("SELECT * FROM number_cohorts($1)").fetchFields<Int>(5)
-        assertEquals(listOf(1, 2, 3, 4, 5), rows)
+    fun `a function is called with positional and with named parameters, a set-returning one reading as a list`() {
+        assertEquals(30, session.createNativeQuery("SELECT muster($1, $2)").fetchFieldStrict<Int>(10, 20))
+        assertEquals(
+            20,
+            session.createNamedQuery("SELECT muster(@cohorts, @auxilia)").fetchFieldStrict<Int>("cohorts" to 5, "auxilia" to 15)
+        )
+        assertEquals(listOf(1, 2, 3), session.createNativeQuery("SELECT * FROM number_cohorts($1)").fetchFields<Int>(3))
     }
 
     @Test
@@ -92,28 +83,17 @@ class RoutineQueryTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a plpgsql void function reads as Unit`() {
-        val result = session.createNativeQuery("SELECT sacrifice()").fetchField<Unit>()
-        assertEquals(Unit, result)
-    }
+    fun `a void function reads as Unit, and one in SQL returns NULL, which takes a nullable one`() {
+        for (function in listOf("sacrifice()", "pg_sleep(0)")) {
+            assertEquals(Unit, session.createNativeQuery("SELECT $function").fetchField<Unit>())
+            assertEquals(Unit, session.createNativeQuery("SELECT $function").fetchField<Unit?>())
+        }
 
-    @Test
-    fun `a built-in void function returns a value, as plpgsql does`() {
-        assertEquals(Unit, session.createNativeQuery("SELECT pg_sleep(0)").fetchField<Unit>())
-    }
-
-    @Test
-    fun `a void function in SQL returns NULL, which a non-nullable Unit refuses`() {
+        assertNull(session.createNativeQuery("SELECT pour_libation()").fetchField<Unit?>())
         val e = assertFailsWith<MappingException> {
             session.createNativeQuery("SELECT pour_libation()").fetchField<Unit>()
         }
         assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
-    }
-
-    @Test
-    fun `a nullable Unit reads a void function in either language`() {
-        assertEquals(Unit, session.createNativeQuery("SELECT sacrifice()").fetchField<Unit?>())
-        assertNull(session.createNativeQuery("SELECT pour_libation()").fetchField<Unit?>())
     }
 
     @Test

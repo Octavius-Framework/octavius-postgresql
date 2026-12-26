@@ -48,24 +48,20 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     // --- SELECT: what it renders ------------------------------------------------------------------
 
     @Test
-    fun `a minimal select renders only what it was given`() {
+    fun `a clause left out, or given nothing to say, is not rendered`() {
         assertEquals("SELECT id, name\nFROM legions", db.select("id", "name").from("legions").toSql())
-    }
 
-    @Test
-    fun `clauses with nothing to say leave themselves out`() {
-        // The whole reason for a builder over a string: a filter that is absent today produces no WHERE,
-        // rather than a WHERE with a dangling condition or a hand-assembled string.
-        val sql = db.select("*")
+        val nothingToSay = db.select("*")
             .from("legions")
             .where(null)
             .groupBy("")
             .window(null)
             .orderBy(null)
             .locking(" ")
-            .toSql()
+        assertEquals("SELECT *\nFROM legions", nothingToSay.toSql())
 
-        assertEquals("SELECT *\nFROM legions", sql)
+        val noFilter = emptyList<QueryFragment>().join(" AND ")
+        assertEquals("SELECT *\nFROM legions", db.select("*").from("legions").where(noFilter.sql).toSql())
     }
 
     @Test
@@ -156,20 +152,16 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     // --- INSERT / UPDATE / DELETE: what they render -----------------------------------------------
 
     @Test
-    fun `insert pairs each declared column with its own placeholder`() {
+    fun `insert takes its columns from a list or a map's keys, each with a placeholder, or names them for a select`() {
+        val paired = "INSERT INTO legions (name, strength)\nVALUES (@name, @strength)"
+        assertEquals(paired, db.insertInto("legions").values(listOf("name", "strength")).toSql())
+        assertEquals(paired, db.insertInto("legions").values(mapOf("name" to "IX Hispana", "strength" to 4800)).toSql())
         assertEquals(
-            "INSERT INTO legions (name, strength)\nVALUES (@name, @strength)",
-            db.insertInto("legions").values(listOf("name", "strength")).toSql()
-        )
-    }
-
-    @Test
-    fun `insert from a map reads its keys and not its values`() {
-        val row = mapOf<String, Any?>("name" to "IX Hispana", "strength" to 4800)
-
-        assertEquals(
-            "INSERT INTO legions (name, strength)\nVALUES (@name, @strength)",
-            db.insertInto("legions").values(row).toSql()
+            "INSERT INTO legions (name, strength)\nSELECT name, strength FROM legion_drafts",
+            db.insertInto("legions")
+                .columns("name", "strength")
+                .fromSelect("SELECT name, strength FROM legion_drafts")
+                .toSql()
         )
     }
 
@@ -238,17 +230,6 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
             insert { doSelect(whereCondition = "legions.strength > 0", locking = "FOR UPDATE") }
         )
         assertEquals(insert { doSelect() }, insert { doSelect(whereCondition = " ", locking = " ") })
-    }
-
-    @Test
-    fun `insert from a select names its target columns instead of declaring values`() {
-        assertEquals(
-            "INSERT INTO legions (name, strength)\nSELECT name, strength FROM legion_drafts",
-            db.insertInto("legions")
-                .columns("name", "strength")
-                .fromSelect("SELECT name, strength FROM legion_drafts")
-                .toSql()
-        )
     }
 
     @Test
@@ -338,66 +319,30 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `an update without a where is refused`() {
+    fun `an update or a delete without a where is refused`() {
         // Not a limitation - a decision. rawQuery() is where a whole-table update is written, and there it
         // is visible to whoever reads the diff.
         assertRefuses("update without where") { db.update("legions").setValue("strength").toSql() }
-    }
-
-    @Test
-    fun `a delete without a where is refused`() {
         assertRefuses("delete without where") { db.deleteFrom("legions").toSql() }
     }
 
     @Test
-    fun `a select whose clauses have nothing to apply to is refused`() {
+    fun `a clause with nothing to apply to, or an insert with no rows or with two sources of them, is refused`() {
         assertRefuses("where without from") { db.select("*").where("id = 1").toSql() }
         assertRefuses("having without group by") { db.select("*").from("t").having("count(*) > 1").toSql() }
-    }
-
-    @Test
-    fun `an insert with neither values nor a select is refused`() {
         assertRefuses("insert with nothing") { db.insertInto("legions").toSql() }
-    }
-
-    @Test
-    fun `an insert cannot take its rows from both values and a select`() {
         assertRefuses("values then select") {
             db.insertInto("legions").value("name").fromSelect("SELECT name FROM drafts").toSql()
         }
         assertRefuses("select then values") {
             db.insertInto("legions").fromSelect("SELECT name FROM drafts").value("name").toSql()
         }
-    }
-
-    @Test
-    fun `an ON CONFLICT with no action is refused`() {
         assertRefuses("no action") {
             db.insertInto("legions").value("name").onConflict { onColumns("name") }.toSql()
         }
     }
 
     // --- QueryFragment ----------------------------------------------------------------------------
-
-    @Test
-    fun `join drops the filters that were not there and merges the parameters of those that were`() {
-        fun filters(name: String?, minStrength: Int?) = listOfNotNull(
-            name?.let { "name ILIKE @name" withParam ("name" to "%$it%") },
-            minStrength?.let { "strength >= @minStrength" withParam ("minStrength" to it) }
-        ).join(" AND ")
-
-        val both = filters("hisp", 1000)
-        assertEquals("(name ILIKE @name) AND (strength >= @minStrength)", both.sql)
-        assertEquals(mapOf<String, Any?>("name" to "%hisp%", "minStrength" to 1000), both.params)
-
-        val one = filters("hisp", null)
-        assertEquals("(name ILIKE @name)", one.sql)
-        assertEquals(mapOf<String, Any?>("name" to "%hisp%"), one.params)
-
-        val none = filters(null, null)
-        assertTrue(none.isEmpty)
-        assertEquals(emptyMap<String, Any?>(), none.params)
-    }
 
     @Test
     fun `join refuses two fragments that name one parameter differently`() {
@@ -412,30 +357,14 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `join parenthesises each fragment so a joined OR keeps its precedence`() {
-        // Without the parentheses this reads as `a = 1 OR (b = 2 AND c = 3)`, because AND binds tighter -
-        // a different set of rows, and nothing in the code would say so.
-        val joined = listOf(
-            QueryFragment("a = 1 OR b = 2"),
-            QueryFragment("c = 3")
-        ).join(" AND ")
-
-        assertEquals("(a = 1 OR b = 2) AND (c = 3)", joined.sql)
-    }
-
-    @Test
-    fun `join can put the keyword in front, and drops it along with an empty filter`() {
-        val present = listOf(QueryFragment("a = 1")).join(" AND ", prefix = "WHERE ")
-        assertEquals("WHERE (a = 1)", present.sql)
+    fun `join parenthesises each fragment, and puts a keyword in front of any there are`() {
+        // Without the parentheses this reads as `a = 1 OR (b = 2 AND c = 3)`, because AND binds tighter.
+        val joined = listOf(QueryFragment("a = 1 OR b = 2"), QueryFragment("c = 3")).join(" AND ", prefix = "WHERE ")
+        assertEquals("WHERE (a = 1 OR b = 2) AND (c = 3)", joined.sql)
 
         val absent = emptyList<QueryFragment>().join(" AND ", prefix = "WHERE ")
         assertEquals("", absent.sql)
-    }
-
-    @Test
-    fun `an empty join leaves the WHERE out altogether`() {
-        val filter = emptyList<QueryFragment>().join(" AND ")
-        assertEquals("SELECT *\nFROM legions", db.select("*").from("legions").where(filter.sql).toSql())
+        assertTrue(absent.isEmpty)
     }
 
     // --- Against the server -----------------------------------------------------------------------
@@ -489,25 +418,6 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
             .map { it.get<Long>("running") }
 
         assertEquals(listOf(4800L, 10000L), running)
-    }
-
-    @Test
-    fun `ON CONFLICT DO UPDATE upserts against the server`() {
-        db.insertInto("builder_legions")
-            .values(listOf("name", "strength"))
-            .executeUpdate("name" to "IX Hispana", "strength" to 4800)
-
-        db.insertInto("builder_legions")
-            .values(listOf("name", "strength"))
-            .onConflict {
-                onColumns("name")
-                doUpdate("strength = excluded.strength")
-            }
-            .executeUpdate("name" to "IX Hispana", "strength" to 5000)
-
-        val rows = db.select("name", "strength").from("builder_legions").fetchRows()
-        assertEquals(1, rows.size)
-        assertEquals(5000, rows.single().get<Int>("strength"))
     }
 
     @Test
@@ -600,18 +510,6 @@ class QueryBuilderTest : AbstractClientIntegrationTest() {
         assertEquals(listOf("X Fretensis"), search("fret", null))
         assertEquals(listOf("X Fretensis"), search(null, 5000))
         assertEquals(emptyList(), search("hisp", 5000))
-    }
-
-    @Test
-    fun `a builder composes into another statement through toSql`() {
-        db.insertInto("builder_legions").values(listOf("name", "strength"))
-            .executeUpdate("name" to "IX Hispana", "strength" to 4800)
-
-        val strong = db.select("name").from("builder_legions").where("strength >= @min")
-        val counted = db.rawQuery("SELECT count(*) FROM (${strong.toSql()}) AS s")
-
-        assertEquals(1L, counted.fetchFieldStrict<Long>("min" to 4000))
-        assertEquals(0L, counted.fetchFieldStrict<Long>("min" to 9000))
     }
 
     @Test

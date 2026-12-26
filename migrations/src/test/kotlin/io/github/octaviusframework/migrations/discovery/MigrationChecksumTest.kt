@@ -12,17 +12,10 @@ class MigrationChecksumTest {
     // ------------------------------------------------ what a checkout is allowed to change
 
     @Test
-    fun `line endings do not change the checksum`() {
-        // The one that bites for real: Windows with core.autocrlf against Linux CI, same file, two byte
-        // sequences, and a mismatch reported on a migration nobody touched.
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(script.replace("\n", "\r\n")))
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(script.replace("\n", "\r")))
-    }
-
-    @Test
-    fun `whitespace at the end of the file does not change the checksum`() {
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(script.trimEnd()))
-        assertEquals(MigrationChecksum.of(script), MigrationChecksum.of("$script\n\n   \t"))
+    fun `line endings and whitespace at the end of the file do not change the checksum`() {
+        // Windows with core.autocrlf against Linux CI is the same file in two byte sequences.
+        val sameFile = listOf(script.replace("\n", "\r\n"), script.replace("\n", "\r"), script.trimEnd(), "$script\n\n   \t")
+        for (written in sameFile) assertEquals(MigrationChecksum.of(script), MigrationChecksum.of(written))
     }
 
     // ------------------------------------------------ what an edit is

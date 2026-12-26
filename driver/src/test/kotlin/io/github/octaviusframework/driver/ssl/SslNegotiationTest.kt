@@ -1,5 +1,6 @@
 package io.github.octaviusframework.driver.ssl
 
+import io.github.octaviusframework.driver.OneClientServer
 import io.github.octaviusframework.driver.exception.InitializationException
 import io.github.octaviusframework.driver.exception.InitializationExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
@@ -11,14 +12,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.DataInputStream
-import java.io.IOException
-import java.net.ServerSocket
 import java.nio.file.Path
 import java.security.KeyStore
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
-import kotlin.concurrent.thread
 import kotlin.io.path.exists
 import kotlin.io.path.inputStream
 import kotlin.io.path.writeText
@@ -39,43 +37,35 @@ class SslNegotiationTest {
      * hangs up, so no handshake gets past the ClientHello. Its fields are read after [close], which waits for it.
      */
     private class ClientHelloCatcher : AutoCloseable {
-        private val serverSocket = ServerSocket(0)
-        val port: Int = serverSocket.localPort
-
         @Volatile
         var sslRequested = false
+            private set
 
         @Volatile
         var clientHello: String? = null
+            private set
 
-        private val worker = thread(isDaemon = true) {
-            try {
-                serverSocket.accept().use { socket ->
-                    val input = DataInputStream(socket.getInputStream())
-                    var contentType = input.readUnsignedByte()
-                    if (contentType != HANDSHAKE_RECORD) {
-                        // The rest of the 8-byte SSLRequest.
-                        input.skipNBytes(7)
-                        sslRequested = true
-                        socket.getOutputStream().apply { write('S'.code); flush() }
-                        contentType = input.readUnsignedByte()
-                    }
-                    if (contentType == HANDSHAKE_RECORD) {
-                        input.readUnsignedShort()
-                        val record = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
-                        // Names in a ClientHello are ASCII, which this keeps byte for byte.
-                        clientHello = String(record, Charsets.ISO_8859_1)
-                    }
-                }
-            } catch (_: IOException) {
-                // The client dropped the socket, or the test is over and closed ours
+        private val server = OneClientServer { socket ->
+            val input = DataInputStream(socket.getInputStream())
+            var contentType = input.readUnsignedByte()
+            if (contentType != HANDSHAKE_RECORD) {
+                // The rest of the 8-byte SSLRequest.
+                input.skipNBytes(7)
+                sslRequested = true
+                socket.getOutputStream().apply { write('S'.code); flush() }
+                contentType = input.readUnsignedByte()
+            }
+            if (contentType == HANDSHAKE_RECORD) {
+                input.readUnsignedShort()
+                val record = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
+                // Names in a ClientHello are ASCII, which this keeps byte for byte.
+                clientHello = String(record, Charsets.ISO_8859_1)
             }
         }
 
-        override fun close() {
-            serverSocket.close()
-            worker.join(5_000)
-        }
+        val port: Int get() = server.port
+
+        override fun close() = server.close()
 
         companion object {
             const val HANDSHAKE_RECORD = 0x16
@@ -106,30 +96,20 @@ class SslNegotiationTest {
      * [reset] says so. The leading bytes it reads are an `SSLRequest`, or the start of a ClientHello under direct TLS.
      */
     private fun loginFailure(parameters: String, answer: String, reset: Boolean): Exception {
-        val serverSocket = ServerSocket(0)
-        val worker = thread(isDaemon = true) {
-            try {
-                serverSocket.accept().use { socket ->
-                    val input = DataInputStream(socket.getInputStream())
-                    input.skipNBytes(8)
-                    socket.getOutputStream().apply { write(answer.toByteArray()); flush() }
-                    if (reset) {
-                        // A reset discards what the client has not read yet, and it says more only once it has the answer
-                        if (answer.isNotEmpty()) input.readByte()
-                        socket.setSoLinger(true, 0)
-                    }
-                }
-            } catch (_: IOException) {
-                // The client dropped the socket
+        val server = OneClientServer { socket ->
+            val input = DataInputStream(socket.getInputStream())
+            input.skipNBytes(8)
+            socket.getOutputStream().apply { write(answer.toByteArray()); flush() }
+            if (reset) {
+                // A reset discards what the client has not read yet, and it says more only once it has the answer
+                if (answer.isNotEmpty()) input.readByte()
+                socket.setSoLinger(true, 0)
             }
         }
-        return try {
+        return server.use {
             assertThrows<Exception> {
-                OctaviusConnectionFactory.createConnection("jdbc:octavius://localhost:${serverSocket.localPort}/curia?$parameters")
+                OctaviusConnectionFactory.createConnection("jdbc:octavius://localhost:${server.port}/curia?$parameters")
             }
-        } finally {
-            serverSocket.close()
-            worker.join(5_000)
         }
     }
 
@@ -200,29 +180,18 @@ class SslNegotiationTest {
         val context = SSLContext.getInstance("TLS").apply { init(keyManagers, null, null) }
 
         // A TLS endpoint with no ALPN of its own: it completes the handshake and ignores what the client offered.
-        val serverSocket = context.serverSocketFactory.createServerSocket(0)
-        val worker = thread(isDaemon = true) {
-            try {
-                serverSocket.accept().use { socket ->
-                    (socket as SSLSocket).startHandshake()
-                    socket.inputStream.read()
-                }
-            } catch (_: IOException) {
-                // The client dropped the socket
-            }
+        val server = OneClientServer(context.serverSocketFactory.createServerSocket(0)) { socket ->
+            (socket as SSLSocket).startHandshake()
+            socket.inputStream.read()
         }
 
-        val exception = try {
+        val exception = server.use {
             assertThrows<InitializationException> {
                 OctaviusConnectionFactory.createConnection(
-                    "jdbc:octavius://localhost:${serverSocket.localPort}/curia?sslmode=require&sslnegotiation=direct"
+                    "jdbc:octavius://localhost:${server.port}/curia?sslmode=require&sslnegotiation=direct"
                 )
             }
-        } finally {
-            serverSocket.close()
-            worker.join(5_000)
         }
-
         assertEquals(InitializationExceptionReason.SSL_ERROR, exception.reason)
         assertTrue(exception.details!!.contains("ALPN"), exception.details)
     }

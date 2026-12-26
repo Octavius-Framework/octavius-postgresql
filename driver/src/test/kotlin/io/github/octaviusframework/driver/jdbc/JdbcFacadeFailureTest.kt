@@ -24,23 +24,19 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
         DriverManager.getConnection(TestDatabase.URL, TestDatabase.USER, TestDatabase.PASSWORD).use(block)
 
     @Test
-    fun `a statement the server rejects arrives as an OctaviusSQLException over the driver's exception`() {
+    fun `a failed statement arrives as an OctaviusSQLException over the driver's exception, and the connection goes on`() {
         withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().execute("SELEC 1") }
-            val cause = assertIs<StatementException>(failure.wrappedException)
-            assertEquals(StatementExceptionReason.SYNTAX_ERROR, cause.reason)
-            assertEquals("42601", failure.sqlState)
-        }
-    }
+            val statement = connection.createStatement()
 
-    @Test
-    fun `executeUpdate fails the same way`() {
-        withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> {
-                connection.createStatement().executeUpdate("UPDATE no_such_table SET x = 1")
-            }
-            assertIs<StatementException>(failure.wrappedException)
-            assertEquals("42P01", failure.sqlState)
+            val rejected = assertFailsWith<OctaviusSQLException> { statement.execute("SELEC 1") }
+            assertEquals(StatementExceptionReason.SYNTAX_ERROR, assertIs<StatementException>(rejected.wrappedException).reason)
+            assertEquals("42601", rejected.sqlState)
+
+            val update = assertFailsWith<OctaviusSQLException> { statement.executeUpdate("UPDATE no_such_table SET x = 1") }
+            assertEquals("42P01", update.sqlState)
+
+            assertWraps(InvalidOperationExceptionReason.UNEXPECTED_RESULT) { statement.executeUpdate("SELECT 1") }
+            assertEquals(false, statement.execute("SET application_name = 'curia'"))
         }
     }
 
@@ -53,54 +49,34 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
         }
     }
 
-    @Test
-    fun `executeUpdate refuses a statement that returns rows in an OctaviusSQLException`() {
-        withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.createStatement().executeUpdate("SELECT 1") }
-            val cause = assertIs<InvalidOperationException>(failure.wrappedException)
-            assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, cause.reason)
-        }
+    /** Runs [call], which has to fail in an `OctaviusSQLException` over an `InvalidOperationException` of [reason]. */
+    private fun assertWraps(reason: InvalidOperationExceptionReason, call: () -> Unit) {
+        val failure = assertFailsWith<OctaviusSQLException> { call() }
+        assertEquals(reason, assertIs<InvalidOperationException>(failure.wrappedException).reason)
     }
 
     @Test
-    fun `the connection stays usable after a failed statement`() {
-        withConnection { connection ->
-            val statement = connection.createStatement()
-            assertFailsWith<OctaviusSQLException> { statement.execute("SELEC 1") }
-            assertEquals(false, statement.execute("SET application_name = 'curia'"))
+    fun `an argument the facade refuses arrives as an OctaviusSQLException and leaves the connection open`() {
+        val foreign = object : Savepoint {
+            override fun getSavepointId(): Int = 1
+            override fun getSavepointName(): String = "rubicon"
         }
-    }
-
-    @Test
-    fun `unwrapping to a type it is not arrives as an OctaviusSQLException`() {
         withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.unwrap(String::class.java) }
-            assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(failure.wrappedException).reason)
-        }
-        val dataSource = OctaviusDataSource().apply { url = TestDatabase.URL }
-        val failure = assertFailsWith<OctaviusSQLException> { dataSource.unwrap(String::class.java) }
-        assertEquals(InvalidOperationExceptionReason.UNWRAP_ERROR, assertIs<InvalidOperationException>(failure.wrappedException).reason)
-    }
-
-    @Test
-    fun `isValid with a negative timeout arrives as an OctaviusSQLException, and the session raises what it wraps`() {
-        withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.isValid(-1) }
-            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
-        }
-        openSession().use { session ->
-            val exception = assertFailsWith<InvalidOperationException> { session.isValid(-1) }
-            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, exception.reason)
-        }
-    }
-
-    @Test
-    fun `abort without an executor arrives as an OctaviusSQLException and leaves the connection open`() {
-        withConnection { connection ->
-            val failure = assertFailsWith<OctaviusSQLException> { connection.abort(null) }
-            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
+            connection.autoCommit = false
+            assertWraps(InvalidOperationExceptionReason.UNWRAP_ERROR) { connection.unwrap(String::class.java) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) { connection.isValid(-1) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) { connection.abort(null) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) { connection.setSavepoint(null) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) { connection.rollback(foreign) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) { connection.releaseSavepoint(foreign) }
+            assertWraps(InvalidOperationExceptionReason.INVALID_ARGUMENT) {
+                connection.transactionIsolation = Connection.TRANSACTION_NONE
+            }
             assertEquals(false, connection.isClosed)
         }
+
+        val dataSource = OctaviusDataSource().apply { url = TestDatabase.URL }
+        assertWraps(InvalidOperationExceptionReason.UNWRAP_ERROR) { dataSource.unwrap(String::class.java) }
     }
 
     @Test
@@ -121,40 +97,21 @@ class JdbcFacadeFailureTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a null savepoint name and a savepoint of another driver arrive as an OctaviusSQLException`() {
-        val foreign = object : Savepoint {
-            override fun getSavepointId(): Int = 1
-            override fun getSavepointName(): String = "rubicon"
-        }
-        withConnection { connection ->
-            connection.autoCommit = false
-            for (refused in listOf<() -> Any>({ connection.setSavepoint(null) }, { connection.rollback(foreign) }, { connection.releaseSavepoint(foreign) })) {
-                val failure = assertFailsWith<OctaviusSQLException> { refused() }
-                assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, assertIs<InvalidOperationException>(failure.wrappedException).reason)
-            }
-            connection.rollback()
-        }
-    }
-
-    @Test
-    fun `DatabaseMetaData answers savepoints and the product name, and refuses everything else unwrapped`() {
+    fun `what the facade does not implement throws the driver's exception unwrapped`() {
         withConnection { connection ->
             val metaData = connection.metaData
             assertEquals(true, metaData.supportsSavepoints())
             assertEquals("PostgreSQL", metaData.databaseProductName)
-            // getURL is abstract on DatabaseMetaData; the other three are Java default methods
-            for (refused in listOf({ metaData.url }, { metaData.maxLogicalLobSize }, { metaData.supportsRefCursors() }, { metaData.supportsSharding() })) {
-                val exception = assertFailsWith<InvalidOperationException> { refused() }
+
+            // getURL is abstract on DatabaseMetaData; the three after it are Java default methods
+            val unsupported = listOf<() -> Any?>(
+                { metaData.url }, { metaData.maxLogicalLobSize }, { metaData.supportsRefCursors() },
+                { metaData.supportsSharding() }, { connection.createStatement().executeQuery("SELECT 1") }
+            )
+            for (call in unsupported) {
+                val exception = assertFailsWith<InvalidOperationException> { call() }
                 assertEquals(InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED, exception.reason)
             }
-        }
-    }
-
-    @Test
-    fun `what the Statement does not implement throws the driver's exception unwrapped`() {
-        withConnection { connection ->
-            val exception = assertFailsWith<InvalidOperationException> { connection.createStatement().executeQuery("SELECT 1") }
-            assertEquals(InvalidOperationExceptionReason.FEATURE_NOT_SUPPORTED, exception.reason)
         }
     }
 }

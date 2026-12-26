@@ -4,15 +4,15 @@ import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.MigratorConfig
 import io.github.octaviusframework.migrations.fixtures.staticinit.StaticInitWitness
-import java.nio.file.Path
-import kotlin.io.path.createDirectories
-import kotlin.io.path.writeText
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 
 class MigrationDiscoveryTest {
 
@@ -29,55 +29,30 @@ class MigrationDiscoveryTest {
     // ------------------------------------------------------------- from the classpath
 
     @Test
-    fun `finds the sql migrations on the classpath`() {
+    fun `finds the sql migrations on the classpath, the prefix written or not`() {
         // A README.md sits next to these three, and is not one of them.
-        val found = discover(sqlLocations = listOf("testmigrations/basic"))
+        for (location in listOf("testmigrations/basic", "classpath:testmigrations/basic")) {
+            val found = discover(sqlLocations = listOf(location))
+            assertEquals(listOf("1", "2.1", null), found.map { it.version?.canonical })
+            assertEquals(listOf("create castra", "add index", "rebuild views"), found.map { it.description })
 
-        assertEquals(listOf("1", "2.1", null), found.map { it.version?.canonical })
-        assertEquals(listOf("create castra", "add index", "rebuild views"), found.map { it.description })
-    }
-
-    @Test
-    fun `the classpath prefix is optional`() {
-        assertEquals(
-            discover(sqlLocations = listOf("testmigrations/basic")).map { it.script },
-            discover(sqlLocations = listOf("classpath:testmigrations/basic")).map { it.script }
-        )
-    }
-
-    @Test
-    fun `identity is the file name and provenance is the path`() {
-        val migration = discover(sqlLocations = listOf("testmigrations/basic")).first()
-
-        assertEquals("V1__create_castra.sql", migration.script)
-        assertEquals("classpath:testmigrations/basic/V1__create_castra.sql", migration.origin)
+            assertEquals("V1__create_castra.sql", found.first().script)
+            assertEquals("classpath:testmigrations/basic/V1__create_castra.sql", found.first().origin)
+        }
     }
 
     // ------------------------------------------------------------- from a directory
 
     @Test
-    fun `the suffix is matched whatever its case`(@TempDir dir: Path) {
-        // Not written down anywhere, because nobody should have to know it - but a file named this way on a
-        // case-insensitive filesystem being silently skipped would be worse than the rule being invisible.
-        dir.resolve("V8__shouting.SQL").writeText("SELECT 1;")
-
-        assertEquals("V8__shouting.SQL", discover(sqlLocations = listOf("filesystem:$dir")).single().script)
-    }
-
-    @Test
-    fun `a file with another extension is not a migration`(@TempDir dir: Path) {
-        dir.resolve("V8__not_really.psql").writeText("SELECT 1;")
-        dir.resolve("V9__really.sql").writeText("SELECT 1;")
-
-        assertEquals(listOf("V9__really.sql"), discover(sqlLocations = listOf("filesystem:$dir")).map { it.script })
-    }
-
-    @Test
-    fun `walks into subdirectories`(@TempDir dir: Path) {
+    fun `takes the sql files of a directory and those under it, the suffix in either case and no other`(@TempDir dir: Path) {
         dir.resolve("nested").createDirectories()
-        dir.resolve("nested/V9__deeper.sql").writeText("SELECT 1;")
-
-        assertEquals("V9__deeper.sql", discover(sqlLocations = listOf("filesystem:$dir")).single().script)
+        for (file in listOf("V7__plain.sql", "V8__shouting.SQL", "V9__not_really.psql", "nested/V10__deeper.sql")) {
+            dir.resolve(file).writeText("SELECT 1;")
+        }
+        assertEquals(
+            listOf("V7__plain.sql", "V8__shouting.SQL", "V10__deeper.sql"),
+            discover(sqlLocations = listOf("filesystem:$dir")).map { it.script }
+        )
     }
 
     @Test
@@ -114,25 +89,13 @@ class MigrationDiscoveryTest {
     }
 
     @Test
-    fun `a class with no no-argument constructor is refused at the scan`() {
-        val e = assertThrows<MigrationException> { discover(codePackages = listOf("$fixtures.noctor")) }
-
-        assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
-        assertTrue(e.details!!.contains("V7__Needs_an_argument"), "should name the class: ${e.details}")
-    }
-
-    @Test
-    fun `an object is refused at the scan, its constructor being private`() {
-        val e = assertThrows<MigrationException> { discover(codePackages = listOf("$fixtures.objects")) }
-
-        assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
-        assertTrue(e.details!!.contains("V61__Is_an_object"), "should name the class: ${e.details}")
-    }
-
-    @Test
-    fun `a class whose name is not a migration name is refused`() {
-        val e = assertThrows<MigrationException> { discover(codePackages = listOf("$fixtures.badname")) }
-        assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
+    fun `a class that cannot be built, or is not named as a migration, is refused at the scan by its name`() {
+        val refused = mapOf("noctor" to "V7__Needs_an_argument", "objects" to "V61__Is_an_object", "badname" to "NotAMigrationName")
+        for ((fixture, className) in refused) {
+            val e = assertThrows<MigrationException>(fixture) { discover(codePackages = listOf("$fixtures.$fixture")) }
+            assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
+            assertTrue(e.details!!.contains(className), "should name the class: ${e.details}")
+        }
     }
 
     @Test
@@ -192,26 +155,18 @@ class MigrationDiscoveryTest {
     }
 
     @Test
-    fun `two migrations claiming one version are refused`(@TempDir dir: Path) {
+    fun `two migrations claiming one version are refused, two files or a file and a class`(@TempDir dir: Path) {
         // Not the same file name, and trailing zeroes do not make 1.0 a different version from 1.
         dir.resolve("V1.0__also_first.sql").writeText("SELECT 1;")
-
-        val e = assertThrows<MigrationException> {
-            discover(sqlLocations = listOf("testmigrations/basic", "filesystem:$dir"))
-        }
-
-        assertEquals(MigrationExceptionReason.DUPLICATE_MIGRATION, e.reason)
-    }
-
-    @Test
-    fun `a sql file and a class claiming one version are refused`(@TempDir dir: Path) {
         dir.resolve("V5__also_fifth.sql").writeText("SELECT 1;")
-
-        val e = assertThrows<MigrationException> {
-            discover(sqlLocations = listOf("filesystem:$dir"), codePackages = listOf("$fixtures.good"))
+        val clashes = listOf(
+            { discover(sqlLocations = listOf("testmigrations/basic", "filesystem:$dir")) },
+            { discover(sqlLocations = listOf("filesystem:$dir"), codePackages = listOf("$fixtures.good")) }
+        )
+        for (clash in clashes) {
+            val e = assertThrows<MigrationException> { clash() }
+            assertEquals(MigrationExceptionReason.DUPLICATE_MIGRATION, e.reason)
         }
-
-        assertEquals(MigrationExceptionReason.DUPLICATE_MIGRATION, e.reason)
     }
 
     @Test

@@ -1,12 +1,12 @@
 package io.github.octaviusframework.driver.io
 
+import io.github.octaviusframework.driver.OneClientServer
 import io.github.octaviusframework.driver.message.frontend.StartupMessage
+import io.github.octaviusframework.driver.skipStartupMessage
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
-import java.io.IOException
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -22,36 +22,27 @@ class PgStreamCloseTest {
 
     /** Takes the startup message, then keeps every byte the client sends after it until the socket closes. */
     private class RecordingServer : AutoCloseable {
-        private val serverSocket = ServerSocket(0)
-        val port: Int = serverSocket.localPort
         private val bytes = ByteArrayOutputStream()
 
-        private val worker = thread(isDaemon = true) {
-            try {
-                serverSocket.accept().use { socket ->
-                    val input = DataInputStream(socket.getInputStream())
-                    input.skipNBytes(input.readInt() - 4L)
-                    while (true) {
-                        val b = input.read()
-                        if (b == -1) break
-                        bytes.write(b)
-                    }
-                }
-            } catch (_: IOException) {
-                // The client reset the socket, or the test is over and closed ours
+        private val server = OneClientServer { socket ->
+            val input = DataInputStream(socket.getInputStream())
+            input.skipStartupMessage()
+            while (true) {
+                val b = input.read()
+                if (b == -1) break
+                bytes.write(b)
             }
         }
 
+        val port: Int get() = server.port
+
         /** What came after the startup message, once the client has hung up. */
         fun received(): ByteArray {
-            worker.join(5_000)
+            server.awaitEnd()
             return bytes.toByteArray()
         }
 
-        override fun close() {
-            serverSocket.close()
-            worker.join(5_000)
-        }
+        override fun close() = server.close()
     }
 
     private fun openStream(server: RecordingServer) =

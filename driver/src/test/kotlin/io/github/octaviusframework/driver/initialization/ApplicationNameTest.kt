@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
  */
 class ApplicationNameTest : AbstractIntegrationTest() {
 
-    private fun properties() = OctaviusProperties.parse(TestDatabase.URL).apply {
+    private fun properties(query: String = "") = OctaviusProperties.parse(TestDatabase.URL + query).apply {
         user = TestDatabase.USER
         password = TestDatabase.PASSWORD
     }
@@ -28,39 +28,13 @@ class ApplicationNameTest : AbstractIntegrationTest() {
         }
 
     @Test
-    fun `should reach the server as a startup parameter`() {
-        val props = properties()
-        props.applicationName = "LegioXIII-App"
-
-        assertEquals("LegioXIII-App", reportedName(props))
-    }
-
-    @Test
-    fun `should reach the server when it comes from a url`() {
-        val props = OctaviusProperties.parse("${TestDatabase.URL}?application_name=CuriaApi")
-        props.user = TestDatabase.USER
-        props.password = TestDatabase.PASSWORD
-
-        assertEquals("CuriaApi", reportedName(props))
-    }
-
-    @Test
-    fun `should win over an application_name left in additionalProperties`() {
-        val props = properties()
-        props.additionalProperties["application_name"] = "by-hand"
-        props.applicationName = "typed"
-
-        assertEquals("typed", reportedName(props))
-    }
-
-    @Test
-    fun `should leave an application_name set only in additionalProperties alone`() {
-        // The driver's own name fills a gap; it does not overwrite the way this was configured
-        // before the property existed.
-        val props = properties()
-        props.additionalProperties["application_name"] = "by-hand"
-
-        assertEquals("by-hand", reportedName(props))
+    fun `should reach the server from wherever it is set, the property ahead of additionalProperties`() {
+        assertEquals("CuriaApi", reportedName(properties("?application_name=CuriaApi")))
+        assertEquals("by-hand", reportedName(properties().apply { additionalProperties["application_name"] = "by-hand" }))
+        assertEquals("typed", reportedName(properties().apply {
+            additionalProperties["application_name"] = "by-hand"
+            applicationName = "typed"
+        }))
     }
 
     @Test

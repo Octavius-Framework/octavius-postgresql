@@ -61,21 +61,16 @@ class NestedArrayTest : AbstractIntegrationTest() {
         session.createNativeQuery("SELECT pg_typeof($1)::text").fetchRowStrict(value).get(0)
 
     @Test
-    fun `a two-dimensional array reads as a list of primitive arrays`() {
+    fun `each dimension reads as the level it is asked for, a list, an Array or a primitive array`() {
         val cohorts: List<IntArray> = read("SELECT ARRAY[[1, 2, 3], [4, 5, 6]]")
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5, 6)), cohorts.map { it.toList() })
 
-        assertEquals(2, cohorts.size)
-        assertArrayEquals(intArrayOf(1, 2, 3), cohorts[0])
-        assertArrayEquals(intArrayOf(4, 5, 6), cohorts[1])
-    }
-
-    @Test
-    fun `a three-dimensional array reads as a list of arrays of primitive arrays`() {
         val legions: List<Array<IntArray>> = read("SELECT ARRAY[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]")
-
-        assertEquals(2, legions.size)
-        assertEquals(2, legions[1].size)
+        assertEquals(listOf(2, 2), legions.map { it.size })
         assertArrayEquals(intArrayOf(7, 8), legions[1][1])
+
+        val grid: Array<List<Int>> = read("SELECT ARRAY[[1, 2], [3, 4]]")
+        assertEquals(listOf(listOf(1, 2), listOf(3, 4)), grid.toList())
     }
 
     @Test
@@ -99,40 +94,20 @@ class NestedArrayTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a collection type that has to be built its own way is not claimed`() {
-        val ex = assertThrows<MappingException> { read<java.util.LinkedList<Int>>("SELECT ARRAY[1, 2]") }
+    fun `a Kotlin type the array does not fit is refused, at the index where one element is at fault`() {
+        val linked = assertThrows<MappingException> { read<java.util.LinkedList<Int>>("SELECT ARRAY[1, 2]") }
+        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, linked.reason)
 
-        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, ex.reason)
-    }
+        val flat = assertThrows<MappingException> { read<List<Int>>("SELECT ARRAY[[1, 2], [3, 4]]") }
+        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, flat.reason)
+        assertTrue(flat.path.contains("[0]"), "expected '[0]' in path, got ${flat.path}")
 
-    @Test
-    fun `an Array of lists takes the inner dimension as lists`() {
-        val grid: Array<List<Int>> = read("SELECT ARRAY[[1, 2], [3, 4]]")
+        val primitive = assertThrows<MappingException> { read<IntArray>("SELECT ARRAY[[1, 2], [3, 4]]") }
+        assertEquals(MappingExceptionReason.CONVERSION_ERROR, primitive.reason)
 
-        assertEquals(listOf(listOf(1, 2), listOf(3, 4)), grid.toList())
-    }
-
-    @Test
-    fun `a Kotlin type with fewer levels than the array fails with the index in the path`() {
-        val ex = assertThrows<MappingException> { read<List<Int>>("SELECT ARRAY[[1, 2], [3, 4]]") }
-
-        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, ex.reason)
-        assertTrue(ex.path.contains("[0]"), "expected '[0]' in path, got ${ex.path}")
-    }
-
-    @Test
-    fun `a primitive array refuses an array of more than one dimension`() {
-        val ex = assertThrows<MappingException> { read<IntArray>("SELECT ARRAY[[1, 2], [3, 4]]") }
-
-        assertEquals(MappingExceptionReason.CONVERSION_ERROR, ex.reason)
-    }
-
-    @Test
-    fun `a NULL element fails a primitive array with its index, as it fails a List of Int`() {
-        val ex = assertThrows<MappingException> { read<IntArray>("SELECT ARRAY[1, NULL, 3]") }
-
-        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, ex.reason)
-        assertTrue(ex.path.contains("[1]"), "expected '[1]' in path, got ${ex.path}")
+        val withNull = assertThrows<MappingException> { read<IntArray>("SELECT ARRAY[1, NULL, 3]") }
+        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, withNull.reason)
+        assertTrue(withNull.path.contains("[1]"), "expected '[1]' in path, got ${withNull.path}")
     }
 
     @Test
@@ -154,13 +129,14 @@ class NestedArrayTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `primitive arrays nested in a list or an Array are written as a dimension`() {
+    fun `primitive arrays nested in a list or an Array are written as a dimension, and a ByteArray as an element`() {
         val pairs = listOf(intArrayOf(1, 2), intArrayOf(3, 4))
         assertEquals("integer[]", declaredType(pairs))
         assertEquals("{{1,2},{3,4}}", session.createNativeQuery("SELECT $1::text").fetchRowStrict(pairs).get<String>(0))
-
         val back: Array<IntArray> = roundTrip(arrayOf(intArrayOf(1, 2), intArrayOf(3, 4)))
         assertArrayEquals(intArrayOf(3, 4), back[1])
+
+        assertEquals("bytea[]", declaredType(listOf(byteArrayOf(1, 2), byteArrayOf(3))))
     }
 
     @Test
@@ -176,11 +152,6 @@ class NestedArrayTest : AbstractIntegrationTest() {
         assertEquals(listOf("[1]"), refused(listOf(intArrayOf(1, 2), null)).path.take(1))
         assertEquals(listOf("[1]"), refused(listOf(1, listOf(2))).path.take(1))
         assertEquals(listOf("[1]", "[0]"), refused(listOf(listOf(listOf(1), listOf(2, 3)))).path.take(2))
-    }
-
-    @Test
-    fun `a ByteArray inside a list stays a bytea element`() {
-        assertEquals("bytea[]", declaredType(listOf(byteArrayOf(1, 2), byteArrayOf(3))))
     }
 
     @Test
@@ -231,12 +202,17 @@ class NestedArrayTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a collection, an Array or a primitive array sent as a type of another kind is refused as not an array`() {
+    fun `a value sent as a type of another kind is refused as not that container, an element at its position`() {
         for (value in listOf(listOf(1, 2), arrayOf(1, 2), intArrayOf(1, 2))) {
             val ex = assertThrows<TypeException> { declaredType(value.withPgType(PgStandardType.INT4)) }
             assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason, value::class.simpleName)
             assertEquals("Type 'int4' is not an array", ex.details)
         }
+
+        val terms = listOf(rangeOf(1, 5), rangeOf(6, 9)).withPgType(PgStandardType.INT4_ARRAY)
+        val ex = assertThrows<TypeException> { declaredType(terms) }
+        assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason)
+        assertEquals(listOf("\$1", "[0]"), ex.path.asReversed())
     }
 
     @Test
@@ -244,15 +220,5 @@ class NestedArrayTest : AbstractIntegrationTest() {
         val ex = assertThrows<TypeException> { declaredType(emptyList<String>()) }
 
         assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, ex.reason)
-    }
-
-    @Test
-    fun `an element refused as not the container it is declared as is named by its position`() {
-        val terms = listOf(rangeOf(1, 5), rangeOf(6, 9)).withPgType(PgStandardType.INT4_ARRAY)
-
-        val ex = assertThrows<TypeException> { declaredType(terms) }
-
-        assertEquals(TypeExceptionReason.NOT_A_CONTAINER, ex.reason)
-        assertEquals(listOf("\$1", "[0]"), ex.path.asReversed())
     }
 }

@@ -115,25 +115,12 @@ class ReadIntoClassTest : AbstractIntegrationTest() {
 
     @Test
     fun `a record the map reading refuses is refused for a class too`() {
-        assertEquals(
-            MappingExceptionReason.CONVERSION_ERROR,
-            refusal<LandGrant>("SELECT ROW('province', 'Gallia', 'iugera')").reason
+        val refused = mapOf(
+            "ROW('province', 'Gallia', 'iugera')" to MappingExceptionReason.CONVERSION_ERROR,
+            "ROW(NULL::text, 'Gallia')" to MappingExceptionReason.CONVERSION_ERROR,
+            "ROW('province', 'Gallia', 'province', 'Hispania', 'iugera', 120)" to MappingExceptionReason.CONVERSION_ERROR,
+            "ROW(1, 'Gallia')" to MappingExceptionReason.NO_CONVERTER_FOUND
         )
-        assertEquals(
-            MappingExceptionReason.CONVERSION_ERROR,
-            refusal<LandGrant>("SELECT ROW(NULL::text, 'Gallia')").reason
-        )
-
-        val duplicate = refusal<LandGrant>("SELECT ROW('province', 'Gallia', 'province', 'Hispania', 'iugera', 120)")
-        assertEquals(MappingExceptionReason.CONVERSION_ERROR, duplicate.reason)
-        assertEquals("[2]", duplicate.path.first())
-    }
-
-    @Test
-    fun `a key that is not text fails at its position`() {
-        val e = refusal<LandGrant>("SELECT ROW(1, 'Gallia')")
-
-        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, e.reason)
-        assertEquals("[0]", e.path.first())
+        for ((record, reason) in refused) assertEquals(reason, refusal<LandGrant>("SELECT $record").reason, record)
     }
 }

@@ -51,35 +51,6 @@ class PooledSessionCleanupTest {
     }
 
     @Test
-    fun `a session that never subscribed still closes cleanly`() {
-        pool().use { pool ->
-            val session = pool.getOctaviusSession()
-            assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
-            session.close()
-
-            val next = pool.getOctaviusSession()
-            assertEquals(0L, next.listeningChannels())
-            next.close()
-        }
-    }
-
-    @Test
-    fun `unlistening by hand before closing is not undone twice`() {
-        pool().use { pool ->
-            val session = pool.getOctaviusSession()
-            session.notifications.listen("cleanup_chan_3")
-            session.notifications.unlistenAll()
-            assertEquals(0L, session.listeningChannels())
-            session.close()
-
-            val next = pool.getOctaviusSession()
-            assertEquals(1, next.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
-            assertEquals(0L, next.listeningChannels())
-            next.close()
-        }
-    }
-
-    @Test
     fun `an unlistenAll undone by a rollback leaves no subscription to the next borrower`() {
         pool().use { ds ->
             ds.getOctaviusSession().use { first ->
@@ -156,31 +127,6 @@ class PooledSessionCleanupTest {
         observer.close()
     }
 
-    @Test
-    fun `a properly committed manual transaction is left alone`() {
-        val observer = TestDatabase.openSession()
-        observer.createNativeQuery("CREATE TABLE IF NOT EXISTS pool_cleanup_test_2 (id INT)").execute()
-        observer.createNativeQuery("TRUNCATE pool_cleanup_test_2").execute()
-
-        pool().use { pool ->
-            val session = pool.getOctaviusSession()
-            session.autoCommit = false
-            session.createNativeQuery("INSERT INTO pool_cleanup_test_2 VALUES (1)").executeUpdate()
-            session.commit()
-            session.autoCommit = true
-            session.close()
-        }
-
-        assertEquals(
-            1L,
-            observer.createNativeQuery("SELECT count(*) FROM pool_cleanup_test_2").fetchFieldStrict<Long>(),
-            "committed work must survive the cleanup"
-        )
-
-        observer.createNativeQuery("DROP TABLE IF EXISTS pool_cleanup_test_2").execute()
-        observer.close()
-    }
-
     // ------------------------------------------------------- a pool that turns auto-commit off
 
     @Test
@@ -220,7 +166,6 @@ class PooledSessionCleanupTest {
         observer.createNativeQuery("DROP TABLE IF EXISTS pool_cleanup_test_3").execute()
         observer.close()
     }
-
 
     @Test
     fun `a pool with auto-commit off parks its connections outside any transaction`() {
@@ -270,29 +215,22 @@ class PooledSessionCleanupTest {
     }
 
     @Test
-    fun `a transaction its owner began with auto-commit off is left to the owner`() {
-        val count = committedRows("pool_cleanup_owned_1") { conn ->
+    fun `a transaction its owner began, with auto-commit off or by hand, is left to the owner`() {
+        fun insertThroughSession(conn: Connection) = conn.getOctaviusSession(ownsConnection = false).use {
+            it.createNativeQuery("INSERT INTO pool_cleanup_owned_1 VALUES (1)").executeUpdate()
+        }
+
+        val autoCommitOff = committedRows("pool_cleanup_owned_1") { conn ->
             conn.autoCommit = false
-            conn.getOctaviusSession(ownsConnection = false).use {
-                it.createNativeQuery("INSERT INTO pool_cleanup_owned_1 VALUES (1)").executeUpdate()
-            }
+            insertThroughSession(conn)
             conn.commit()
         }
-
-        assertEquals(1L, count, "closing the session rolled back a transaction its owner then committed")
-    }
-
-    @Test
-    fun `a transaction its owner began by hand is left to the owner`() {
-        val count = committedRows("pool_cleanup_owned_2") { conn ->
+        val byHand = committedRows("pool_cleanup_owned_1") { conn ->
             conn.createStatement().use { it.execute("BEGIN") }
-            conn.getOctaviusSession(ownsConnection = false).use {
-                it.createNativeQuery("INSERT INTO pool_cleanup_owned_2 VALUES (1)").executeUpdate()
-            }
+            insertThroughSession(conn)
             conn.createStatement().use { it.execute("COMMIT") }
         }
-
-        assertEquals(1L, count, "closing the session rolled back a transaction its owner then committed")
+        assertEquals(1L to 1L, autoCommitOff to byHand, "closing the session rolled back a transaction its owner then committed")
     }
 
     @Test

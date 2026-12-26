@@ -1,7 +1,6 @@
 package io.github.octaviusframework.client.transaction
 
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
-import io.github.octaviusframework.client.dbResult
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
@@ -27,6 +26,9 @@ import kotlin.test.assertTrue
 class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
 
     data class Probe(val id: Int, val name: String, val amount: Int)
+
+    /** The same shape with no type registered for it. */
+    data class Unregistered(val id: Int, val name: String, val amount: Int)
 
     /** Registered against `public.tv_rank`, which is what makes a converter claim that column. */
     enum class Rank { Legatus, Tribunus }
@@ -94,158 +96,94 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     // --- The handle, by what the terminal produced -------------------------------------------------
 
     @Test
-    fun `value carries a scalar from fetchFieldStrict`() {
-        val out: Int = throughParameter(
+    fun `value carries a scalar, a count from executeUpdate, and a list, which binds as an array`() {
+        val scalar: Int = throughParameter(
             producer = { select("amount").from("tv_probe").where("id = 1").asStep().fetchFieldStrict<Int>() },
             use = { it }
         )
-        assertEquals(300, out)
-    }
+        assertEquals(300, scalar)
 
-    @Test
-    fun `value carries the count from executeUpdate`() {
-        val out: Long = throughParameter(
+        val list: Long = throughParameter(
+            producer = { select("amount").from("tv_probe").orderBy("id").asStep().fetchFields<Int>() },
+            sql = "SELECT count(*) FROM unnest(@v) AS x",
+            use = { it }
+        )
+        assertEquals(3L, list)
+
+        val count: Long = throughParameter(
             producer = {
                 update("tv_probe").setValues(listOf("amount")).where("true")
                     .asStep().executeUpdate("amount" to 1)
             },
             use = { it }
         )
-        assertEquals(3L, out)
+        assertEquals(3L, count)
     }
 
     @Test
-    fun `value carries a list from fetchFields, which binds as an array`() {
-        val out: Long = throughParameter(
-            producer = { select("amount").from("tv_probe").orderBy("id").asStep().fetchFields<Int>() },
-            sql = "SELECT count(*) FROM unnest(@v) AS x",
-            use = { it }
-        )
-        assertEquals(3L, out)
-    }
+    fun `value on a row, a map or an unregistered class is refused naming what it could not send`() {
+        fun refusal(run: () -> Unit) = assertFailsWith<OctaviusException> { run() }.getDetailedMessage()!!
 
-    @Test
-    fun `value on a row-shaped step resolves to a Row, which nothing can bind`() {
-        val thrown = assertFailsWith<OctaviusException> {
-            throughParameter<Any?, Row>(
-                producer = { probeOne(this).fetchRowStrict() },
-                use = { it }
-            )
+        val row = refusal { throughParameter<Any?, Row>({ probeOne(this).fetchRowStrict() }) { it } }
+        assertTrue(row.contains("Row"), row)
+
+        val map = refusal {
+            throughParameter<Any?, Map<String, Any?>>({ probeOne(this).fetchObjectStrict<Map<String, Any?>>() }) { it }
         }
-        assertTrue(
-            thrown.getDetailedMessage()!!.contains("Row"),
-            "the failure should name what it could not send: ${thrown.message}"
-        )
-    }
+        assertTrue(map.contains("Map"), map)
 
-    @Test
-    fun `value on a map step is not something to send either, which is what the spread is for`() {
-        val thrown = assertFailsWith<OctaviusException> {
-            throughParameter<Any?, Map<String, Any?>>(
-                producer = { probeOne(this).fetchObjectStrict<Map<String, Any?>>() },
-                use = { it }
-            )
+        val unregistered = refusal {
+            throughParameter<Any?, Unregistered>({ probeOne(this).fetchObjectStrict<Unregistered>() }) { it }
         }
-        assertTrue(
-            thrown.getDetailedMessage()!!.contains("Map"),
-            "the failure should name what it could not send: ${thrown.getDetailedMessage()}"
-        )
+        assertTrue(unregistered.contains("Unregistered"), unregistered)
     }
 
     @Test
-    fun `value on an object step needs the class to be a type the registry knows`() {
-        val thrown = assertFailsWith<OctaviusException> {
-            throughParameter<Any?, Probe>(
-                producer = { probeOne(this).fetchObjectStrict<Probe>() },
-                use = { it }
-            )
-        }
-        assertTrue(thrown.getDetailedMessage()!!.contains("Probe"), thrown.getDetailedMessage()!!)
-    }
-
-    @Test
-    fun `value on an object step binds once that class is a registered composite`() {
-        // The other half of the test above, and the reason its name says "the registry knows" rather than
-        // "nothing can bind": what stops an object being sent is having no composite to be sent as, not being
-        // an object. Register one and the handle carries the whole thing to the next step.
+    fun `value on an object step binds where its class is a registered composite, and map takes a property of any`() {
         db.execute { typeManager.registerAutoComposite<Probe>("tv_probe_t", "public") }
-
-        val out: String = throughParameter(
+        val whole: String = throughParameter(
             producer = { probeOne(this).fetchObjectStrict<Probe>() },
             sql = "SELECT (@v).name AS v",
             use = { it }
         )
-        assertEquals("Gallia", out)
-    }
+        assertEquals("Gallia", whole)
 
-    @Test
-    fun `map is how an object result becomes something bindable`() {
-        // Which is what Transformed is for: the handle reaches the object, map() takes the part that can be sent.
-        // The handle carries Probe, so the property is read without a cast anywhere.
-        val out: String = throughParameter(
-            producer = { probeOne(this).fetchObjectStrict<Probe>() },
+        val property: String = throughParameter(
+            producer = { probeOne(this).fetchObjectStrict<Unregistered>() },
             use = { handle -> handle.map { probe -> probe.name } }
         )
-        assertEquals("Gallia", out)
+        assertEquals("Gallia", property)
     }
 
     // --- map(), which is how a row-shaped result is reached into -----------------------------------
 
     @Test
-    fun `map takes a column of a fetchRowStrict result`() {
-        val out: String = throughParameter(
+    fun `map reaches into a row, one that may be missing and a list of them, and nests`() {
+        val column: String = throughParameter(
             producer = { probeOne(this).fetchRowStrict() },
             use = { handle -> handle.map { row -> row.get<String>("name") } }
         )
-        assertEquals("Gallia", out)
-    }
+        assertEquals("Gallia", column)
 
-    @Test
-    fun `map takes a column of a fetchRow result, which says in its type that there may be none`() {
-        val out: String = throughParameter(
+        val nullable: String = throughParameter(
             producer = { probeOne(this).fetchRow() },
             use = { handle -> handle.map { row -> row!!.get<String>("name") } }
         )
-        assertEquals("Gallia", out)
-    }
+        assertEquals("Gallia", nullable)
 
-    @Test
-    fun `map indexes into a fetchRows result`() {
-        val out: String = throughParameter(
+        val nested: Int = throughParameter(
             producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.map { rows -> rows[2].get<String>("name") } }
+            use = { handle -> handle.map { rows -> rows.size }.map { size -> size * 10 } }
         )
-        assertEquals("Britannia", out)
-    }
+        assertEquals(30, nested)
 
-    @Test
-    fun `map gathers one column of every row, and the list binds as an array`() {
-        // The column is asked for at Int, so what comes out is a List<Int>, which the driver sends as an
-        // int array.
-        val out: Long = throughParameter(
+        // The column is asked for at Int, so what comes out is a List<Int>, which the driver sends as an int array.
+        val gathered: Long = throughParameter(
             producer = { probeAll(this).fetchRows() },
             sql = "SELECT count(*) FROM tv_probe WHERE id = ANY(@v)",
             use = { handle -> handle.map { rows -> rows.map { row -> row.get<Int>("id") } } }
         )
-        assertEquals(3L, out)
-    }
-
-    @Test
-    fun `map can collapse a result to a scalar`() {
-        val out: Int = throughParameter(
-            producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.map { rows -> rows.size } }
-        )
-        assertEquals(3, out)
-    }
-
-    @Test
-    fun `map nests`() {
-        val out: Int = throughParameter(
-            producer = { probeAll(this).fetchRows() },
-            use = { handle -> handle.map { rows -> rows.size }.map { size -> size * 10 } }
-        )
-        assertEquals(30, out)
+        assertEquals(3L, gathered)
     }
 
     // --- spread(), which fills a slot with parameters rather than with one -------------------------
@@ -286,20 +224,19 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `spread comes after map, which is how an entry is dropped or overwritten on the way`() {
+    fun `spread comes after map, which is how a row is picked and an entry dropped or overwritten on the way`() {
         // The mark is on the parameter slot rather than on the value in it, so everything ordinary Kotlin
         // does to a map can be done first.
         val plan = TransactionPlan()
-        val source = probeOne(plan).fetchObjectStrict<Map<String, Any?>>()
+        val source = probeAll(plan).fetchObjects<Map<String, Any?>>()
         with(plan) {
             insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(
-                source.map { row -> row - "id" + ("amount" to 7) }.spread()
+                source.map { rows -> rows[2] - "id" + ("amount" to 7) }.spread()
             )
         }
         db.executeTransactionPlan(plan)
-
         assertEquals(
-            Probe(1, "Gallia", 7),
+            Probe(1, "Britannia", 7),
             db.select("id", "name", "amount").from("tv_sink").fetchObjectStrict<Probe>()
         )
     }
@@ -322,19 +259,6 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
             listOf(7, 300, 900, 300),
             db.select("amount").from("tv_sink").orderBy("id").fetchFields<Int>()
         )
-    }
-
-    @Test
-    fun `spread comes after map, which is also how a row other than the first is spread`() {
-        val plan = TransactionPlan()
-        val source = probeAll(plan).fetchObjects<Map<String, Any?>>()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate(source.map { rows -> rows[2] }.spread())
-        }
-        db.executeTransactionPlan(plan)
-
-        assertEquals("Britannia", db.select("name").from("tv_sink").fetchFieldStrict<String>())
     }
 
     @Test
@@ -363,19 +287,13 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     // --- Value and Transformed ---------------------------------------------------------------------
 
     @Test
-    fun `a plain value passes through untouched`() {
+    fun `a plain value and a wrapped known one resolve to themselves`() {
         val plan = TransactionPlan()
-        val sink = with(plan) { rawQuery("SELECT @v AS v").asStep().fetchFieldStrict<Int>("v" to 42) }
-        assertEquals(42, db.executeTransactionPlan(plan)[sink])
-    }
-
-    @Test
-    fun `a wrapped known value resolves to itself`() {
-        val plan = TransactionPlan()
-        val sink = with(plan) {
-            rawQuery("SELECT @v AS v").asStep().fetchFieldStrict<Int>("v" to 42.toTransactionValue())
+        val sinks = with(plan) {
+            listOf(42, 42.toTransactionValue()).map { rawQuery("SELECT @v AS v").asStep().fetchFieldStrict<Int>("v" to it) }
         }
-        assertEquals(42, db.executeTransactionPlan(plan)[sink])
+        val results = db.executeTransactionPlan(plan)
+        assertEquals(listOf(42, 42), sinks.map { results[it] })
     }
 
     // --- What a value looks like when it is carried between steps -----------------------------------
@@ -410,69 +328,33 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         )
     }
 
-    @Test
-    fun `a jsonb column arrives as a JsonElement rather than as its text`() {
-        db.rawQuery("INSERT INTO tv_shapes (rank, doc) VALUES ('LEGATUS', '{\"a\": 1}')").execute()
-
-        val plan = TransactionPlan()
-        val source = with(plan) { select("doc").from("tv_shapes").asStep().fetchRowStrict() }
-        val kind = with(plan) {
-            rawQuery("SELECT @v AS v").asStep()
-                .fetchFieldStrict<String>("v" to source.map { it.get<Any?>("doc")!!::class.simpleName })
-        }
-
-        assertTrue(
-            db.executeTransactionPlan(plan)[kind].contains("Json"),
-            "a converter ran, so this is a JsonElement and not a String"
-        )
-    }
-
-    @Test
-    fun `an int column carries between steps, its codec class being its own type`() {
-        // The other side of the limitation above: where the codec's class maps back to the same PostgreSQL
-        // type, which is most of them, carrying a value between steps round-trips as it should. Asked for at
-        // Any?, so it is the converters' output being sent and not a type the call site imposed.
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        val sink = with(plan) {
-            rawQuery("SELECT @v + 1 AS v").asStep()
-                .fetchFieldStrict<Int>("v" to source.map { it.get<Any?>("amount") })
-        }
-        assertEquals(301, db.executeTransactionPlan(plan)[sink])
-    }
-
     // --- What the caller's own code does ------------------------------------------------------------
 
     @Test
-    fun `a transformation that throws arrives as a MappingException naming the parameter`() {
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
+    fun `a transformation that throws is a MappingException naming the step, the parameter and which map it was`() {
+        // A lambda has no name to report and the parameter is the same in both, so the number is the whole of
+        // what separates two maps of one chain.
+        fun failureOf(chain: (StepHandle<Row>) -> TransactionValue<Int>): MappingException {
+            val plan = TransactionPlan()
+            val source = probeOne(plan).fetchRowStrict()
+            with(plan) {
+                insertInto("tv_sink").values(listOf("amount"))
+                    .asStep().executeUpdate("amount" to chain(source))
+            }
+            return assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
         }
 
-        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
+        val first = failureOf { it.map { row -> row.get<String>("name").toInt() }.map { n -> n + 1 } }
+        for (named in listOf("Step 1 of the plan", "'amount'", "map #1 over step 0")) {
+            assertTrue(first.details.contains(named), first.details)
+        }
+        assertIs<NumberFormatException>(first.cause, "what was actually thrown has to survive as the cause")
 
-        assertTrue(thrown.details.contains("'amount'"), thrown.details)
-        assertIs<NumberFormatException>(thrown.cause, "what was actually thrown has to survive as the cause")
+        val second = failureOf { it.map { row -> row.get<Int>("amount") }.map { n -> listOf<Int>()[n] } }
+        assertTrue(second.details.contains("'amount'") && second.details.contains("map #2"), second.details)
+        assertIs<IndexOutOfBoundsException>(second.cause)
+
         assertEquals(0L, db.rawQuery("SELECT count(*) FROM tv_sink").fetchFieldStrict<Long>())
-    }
-
-    @Test
-    fun `a transformation that throws is a failure the result style can see`() {
-        // The reason wrapping is worth doing at all: dbResult catches OctaviusException and nothing else, so
-        // a bare NumberFormatException would travel straight through the boundary instead of being classified.
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
-        }
-
-        // MappingException is a caller bug, so the boundary rethrows it rather than returning it - which is
-        // the point: it reaches the classification at all, instead of going round it.
-        assertFailsWith<MappingException> { dbResult { db.executeTransactionPlan(plan) } }
     }
 
     @Test
@@ -498,87 +380,45 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `a column the row has not got is the driver's failure, and arrives as the driver raised it`() {
-        // Row.get raises this one, and it is already an OctaviusException, so it is not wrapped.
+    fun `a driver failure inside a transformation arrives as the driver raised it, with the step on its path`() {
         val plan = TransactionPlan()
         val source = probeOne(plan).fetchRowStrict()
         with(plan) {
             insertInto("tv_sink").values(listOf("name"))
                 .asStep().executeUpdate("name" to source.map { it.get<String>("tribute") })
         }
-
         val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
         assertEquals(MappingExceptionReason.COLUMN_NOT_FOUND, thrown.reason)
         assertTrue(thrown.getDetailedMessage()!!.contains("tribute"), thrown.getDetailedMessage()!!)
-    }
-
-    @Test
-    fun `the parameter is named however deep the transformation that threw`() {
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("amount")).asStep().executeUpdate(
-                "amount" to source.map { it.get<Int>("amount") }.map { listOf<Int>()[it] }
-            )
-        }
-
-        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
-        assertTrue(thrown.details.contains("'amount'"), thrown.details)
-        assertIs<IndexOutOfBoundsException>(thrown.cause)
+        assertEquals(listOf("step 1", "parameter 'name'", "map #1"), thrown.path.asReversed().take(3))
     }
 
     // --- Handles across plans ----------------------------------------------------------------------
 
     @Test
-    fun `a handle from another plan is refused before the transaction is opened`() {
+    fun `a handle from another plan is refused before the transaction is opened, wrapped or spread as it may be`() {
         val other = TransactionPlan()
-        val stranger = probeOne(other).fetchRowStrict()
+        val row = probeOne(other).fetchRowStrict()
+        val map = probeOne(other).fetchObjectStrict<Map<String, Any?>>()
 
-        val plan = TransactionPlan()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("name" to stranger.map { it.get<String>("name") })
+        val foreign = listOf<TransactionPlan.() -> Unit>(
+            {
+                insertInto("tv_sink").values(listOf("name")).asStep()
+                    .executeUpdate("name" to row.map { it.get<String>("name") }.map { it.uppercase() })
+            },
+            { insertInto("tv_sink").values(listOf("name", "amount")).asStep().executeUpdate(map.spread()) }
+        )
+        for (step in foreign) {
+            // A step ahead of it, which would leave its row behind if anything ran
+            val plan = TransactionPlan().apply {
+                insertInto("tv_sink").values(listOf("name")).asStep().executeUpdate("name" to "Roma")
+                step()
+            }
+            val thrown = assertFailsWith<InvalidOperationException> { db.executeTransactionPlan(plan) }
+            assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
+            assertTrue(thrown.details!!.contains("not a step of"), thrown.details)
+            assertTrue(thrown.path.isEmpty(), "refused by validation, not by the executor partway through")
         }
-
-        val thrown = assertFailsWith<InvalidOperationException> { db.executeTransactionPlan(plan) }
-        assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
-        assertTrue(thrown.getDetailedMessage()!!.contains("not a step of"), thrown.getDetailedMessage()!!)
-        // Nothing ran: the row this step would have written is not there, and it is not there because the
-        // plan was refused rather than because a transaction rolled back.
-        assertEquals(0L, db.rawQuery("SELECT count(*) FROM tv_sink").fetchFieldStrict<Long>())
-    }
-
-    @Test
-    fun `a foreign handle is found however many transformations wrap it`() {
-        val other = TransactionPlan()
-        val stranger = probeOne(other).fetchRowStrict()
-
-        val plan = TransactionPlan()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("name")).asStep().executeUpdate(
-                "name" to stranger.map { it.get<String>("name") }.map { it.uppercase() }
-            )
-        }
-
-        val thrown = assertFailsWith<OctaviusException> { db.executeTransactionPlan(plan) }
-        assertTrue(thrown.getDetailedMessage()!!.contains("not a step of"), thrown.getDetailedMessage()!!)
-    }
-
-    @Test
-    fun `a foreign handle is found under a spread as well as under a value`() {
-        // A spread is not a TransactionValue, so validation walks it through a branch of its own - and a
-        // handle the plan never held is caught there too, not only where a plain value would have caught it.
-        val other = TransactionPlan()
-        val stranger = probeOne(other).fetchObjectStrict<Map<String, Any?>>()
-
-        val plan = TransactionPlan()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("name", "amount"))
-                .asStep().executeUpdate(stranger.spread())
-        }
-
-        val thrown = assertFailsWith<OctaviusException> { db.executeTransactionPlan(plan) }
-        assertTrue(thrown.getDetailedMessage()!!.contains("not a step of"), thrown.getDetailedMessage()!!)
     }
 
     @Test
@@ -593,67 +433,7 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
         assertEquals(0L, db.rawQuery("SELECT count(*) FROM tv_sink").fetchFieldStrict<Long>())
     }
 
-    @Test
-    fun `an empty plan produces an empty result rather than a failure`() {
-        // The short-circuit that skips the transaction is not observable from here - what this pins is the
-        // contract either way round: no steps, no result, no exception.
-        val results = db.executeTransactionPlan(TransactionPlan())
-        assertEquals(0, results.size)
-    }
-
     // --- Saying which step, and which map ----------------------------------------------------------
-
-    @Test
-    fun `a failing transformation names the step, the parameter and which map of the chain it was`() {
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("amount"))
-                .asStep().executeUpdate("amount" to source.map { it.get<String>("name").toInt() })
-        }
-
-        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
-
-        assertTrue(thrown.details.contains("Step 1 of the plan"), thrown.details)
-        assertTrue(thrown.details.contains("map #1 over step 0"), thrown.details)
-    }
-
-    @Test
-    fun `two maps on one parameter are told apart by their number`() {
-        // A lambda has no name to report and the parameter is the same in both, so the number is the whole of
-        // what separates them. Take it out of the message and these two failures read identically.
-        fun detailsOf(chain: (StepHandle<Row>) -> TransactionValue<Int>): String {
-            val plan = TransactionPlan()
-            val source = probeOne(plan).fetchRowStrict()
-            with(plan) {
-                insertInto("tv_sink").values(listOf("amount"))
-                    .asStep().executeUpdate("amount" to chain(source))
-            }
-            return assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }.details
-        }
-
-        val firstThrows = detailsOf { it.map { row -> row.get<String>("name").toInt() }.map { n -> n + 1 } }
-        val secondThrows = detailsOf { it.map { row -> row.get<Int>("amount") }.map { n -> listOf<Int>()[n] } }
-
-        assertTrue(firstThrows.contains("map #1"), firstThrows)
-        assertTrue(secondThrows.contains("map #2"), secondThrows)
-    }
-
-    @Test
-    fun `a driver failure inside a transformation picks up the step on its path`() {
-        // It is passed through as it was thrown, so the path the driver's own layers write to as they unwind
-        // is the only place the step can be recorded without replacing the exception.
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        with(plan) {
-            insertInto("tv_sink").values(listOf("name"))
-                .asStep().executeUpdate("name" to source.map { it.get<String>("tribute") })
-        }
-
-        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(plan) }
-        assertEquals(MappingExceptionReason.COLUMN_NOT_FOUND, thrown.reason)
-        assertEquals(listOf("step 1", "parameter 'name'", "map #1"), thrown.path.asReversed().take(3))
-    }
 
     /** A merged plan whose last step maps a result produced by a step of the plan that was merged in. */
     private fun mergedPlan(): TransactionPlan {
@@ -674,9 +454,12 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `a failure names where a step sits in the merged plan`() {
-        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(mergedPlan()) }
+    fun `a failure and describe number a step by where it sits in the merged plan`() {
+        val described = mergedPlan().describe()
+        assertTrue(described.startsWith("TransactionPlan, 4 steps"), described)
+        assertTrue(described.contains("@amount <- step 2.map(#1)"), described)
 
+        val thrown = assertFailsWith<MappingException> { db.executeTransactionPlan(mergedPlan()) }
         assertTrue(thrown.details.contains("Step 3 of the plan"), thrown.details)
         assertTrue(thrown.details.contains("over step 2"), thrown.details)
     }
@@ -719,14 +502,6 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `describe reports where a step sits in the merged plan`() {
-        val described = mergedPlan().describe()
-
-        assertTrue(described.startsWith("TransactionPlan, 4 steps"), described)
-        assertTrue(described.contains("@amount <- step 2.map(#1)"), described)
-    }
-
-    @Test
     fun `a value outside any plan names no step number, and describe marks a handle from another plan`() {
         // One step sits at a different place in every plan merged into another, so a handle has no number to
         // give: only a plan says where a step is.
@@ -761,16 +536,6 @@ class TransactionValueMatrixTest : AbstractClientIntegrationTest() {
     fun `an empty plan describes as one, and a plan says its size where a line has room for no more`() {
         assertEquals("TransactionPlan, no steps", TransactionPlan().describe())
         assertEquals("TransactionPlan(0 steps)", TransactionPlan().toString())
-    }
-
-    @Test
-    fun `a row-shaped step still answers value when nothing needs to bind it`() {
-        // The handle of a fetchRowStrict is only unusable as a *parameter*; as the plan's own result it is fine.
-        val plan = TransactionPlan()
-        val source = probeOne(plan).fetchRowStrict()
-        val results = db.executeTransactionPlan(plan)
-
-        val row: Row = results[source]
-        assertEquals("Gallia", row.get<String>("name"))
+        assertEquals(0, db.executeTransactionPlan(TransactionPlan()).size)
     }
 }

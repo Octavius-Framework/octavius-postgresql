@@ -69,48 +69,27 @@ class ReflectionCompositeMappingTest : AbstractIntegrationTest() {
     private val tiro = Freedman(15, "Marcus Tullius Tiro", Domicile("Via Sacra", "Roma"))
 
     @Test
-    fun `a property under PgName reads from the attribute it names`() {
-        val read = openSession().use {
-            it.createNativeQuery("SELECT ROW(15, 'Marcus Tullius Tiro', ROW('Via Sacra', 'Roma')::domicile)::freedman")
-                .fetchFieldStrict<Freedman>()
-        }
-
-        assertEquals(tiro, read)
-    }
-
-    @Test
-    fun `a property under PgName is written to the attribute it names`() {
+    fun `a property under PgName is written to the attribute it names, and read from it`() {
         val row = openSession().use {
             it.createNativeQuery("SELECT ($1).full_name AS name, (($1).home_address).city AS city, $1 AS back")
                 .fetchRowStrict(tiro)
         }
-
         assertEquals("Marcus Tullius Tiro", row.get<String>("name"))
         assertEquals("Roma", row.get<String>("city"))
         assertEquals(tiro, row.get<Freedman>("back"))
     }
 
     @Test
-    fun `a private constructor property is read and written like any other`() {
+    fun `a private constructor property and a private class are read and written like any other`() {
         val curius = Informer("Curius", "Fulvia")
-
-        val row = openSession().use {
-            it.createNativeQuery("SELECT ($1).source AS source, $1 AS back").fetchRowStrict(curius)
-        }
-
-        assertEquals("Fulvia", row.get<String>("source"))
-        assertEquals(curius, row.get<Informer>("back"))
-    }
-
-    @Test
-    fun `a private class is read and written like any other`() {
         val rufus = Explorator("Rufus", "Gallia")
+        openSession().use {
+            val row = it.createNativeQuery("SELECT ($1).source AS source, $1 AS back").fetchRowStrict(curius)
+            assertEquals("Fulvia", row.get<String>("source"))
+            assertEquals(curius, row.get<Informer>("back"))
 
-        val read = openSession().use {
-            it.createNativeQuery("SELECT $1").fetchFieldStrict<Explorator>(rufus)
+            assertEquals(rufus, it.createNativeQuery("SELECT $1").fetchFieldStrict<Explorator>(rufus))
         }
-
-        assertEquals(rufus, read)
     }
 
     @Test

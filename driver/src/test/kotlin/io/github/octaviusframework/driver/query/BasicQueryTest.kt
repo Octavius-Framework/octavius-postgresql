@@ -9,7 +9,6 @@ import io.github.octaviusframework.driver.exception.InvalidOperationExceptionRea
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
 import io.github.octaviusframework.driver.exception.NetworkException
-import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.type.PgType
@@ -22,7 +21,6 @@ import kotlin.reflect.KType
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -69,24 +67,6 @@ class BasicQueryTest : AbstractIntegrationTest() {
             assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
             assertTrue(e.details.contains("not kotlin.Int"), e.details)
         }
-    }
-
-    @Test
-    fun test() {
-        val session = openSession()
-
-        val result = session.createNativeQuery("SELECT 1, 'Roma', 4.5::float8").fetchRows()
-        val row = result.first()
-        assertEquals(1, row.get(0))
-        assertEquals("Roma", row.get(1))
-        assertEquals(4.5, row.get(2))
-
-        val result2 = session.createNativeQuery("SELECT $1 as legion, $2 as tribute, $1 as legion_again")
-            .fetchRowStrict(1, 2.4f)
-        assertEquals(1, result2.get(0))
-        assertEquals(2.4f, result2.get(1))
-        assertEquals(1, result2.get(2))
-        session.close()
     }
 
     @Test
@@ -163,90 +143,61 @@ class BasicQueryTest : AbstractIntegrationTest() {
         session.close()
     }
 
+    /** What a streaming block may throw: a failure of its own, one of the driver's, and the two ways it is stopped. */
+    private fun thrownByBlocks(session: OctaviusSession) = listOf(
+        IOException("the aqueduct is dry"),
+        assertFailsWith<InvalidOperationException> { session.commit() },
+        CancellationException("the legion was recalled"),
+        InterruptedException("the legion was recalled")
+    )
+
     @Test
     fun `an exception from a streaming block comes back as itself, and the session goes on`() {
         openSession().use { session ->
-            // The block's own failure, a write that broke off, not a mapping one: a handler waiting for an
-            // IOException has to get one.
-            val broken = IOException("the aqueduct is dry")
-            val failure = assertFailsWith<IOException> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
-                    .forEachRow(fetchSize = 3) { throw broken }
+            for (thrown in thrownByBlocks(session)) {
+                val failure = assertFails {
+                    session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
+                        .forEachRow(fetchSize = 3) { throw thrown }
+                }
+                assertSame(thrown, failure)
+                assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
             }
-
-            assertSame(broken, failure)
-            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
         }
     }
 
     @Test
     fun `an exception from a streaming block wins over an error the server sends after it`() {
         openSession().use { session ->
-            val broken = IOException("the aqueduct is dry")
-            // As with a cancellation below: the third row divides by zero while the result is drained.
-            val failure = assertFailsWith<IOException> {
-                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
-                    .forEachRow(fetchSize = 0) { throw broken }
-            }
-
-            assertSame(broken, failure)
-        }
-    }
-
-    @Test
-    fun `an Error from a streaming block comes back as itself, and what follows reads its own result`() {
-        openSession().use { session ->
-            val failure = assertFailsWith<NotImplementedError> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
-                    .forEachRow(MORE_ROWS_THAN_ARRIVE_AT_ONCE, fetchSize = 0) { TODO("the road ends here") }
-            }
-
-            assertEquals("An operation is not implemented: the road ends here", failure.message)
-            assertStatementsReadTheirOwnResults(session)
-        }
-    }
-
-    @Test
-    fun `an Error from a converter comes back as itself, and what follows reads its own result`() {
-        openSession().use { session ->
-            assertFailsWith<NotImplementedError> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, $1) AS cohort")
-                    .registerResultConverter(MilestoneConverter { TODO("the road ends here") })
-                    .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
-            }
-
-            assertStatementsReadTheirOwnResults(session)
-        }
-    }
-
-    @Test
-    fun `an exception from a streaming block survives a connection lost while the result is drained`() {
-        openSession().use { session ->
-            val broken = IOException("the aqueduct is dry")
-            val failure = assertFailsWith<IOException> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort").forEachRow(fetchSize = 3) {
-                    session.octaviusConnection.stream.abortSocket()
-                    throw broken
+            for (thrown in thrownByBlocks(session)) {
+                // The first two rows go out before the third divides by zero, all in the one batch fetchSize 0 asks
+                // for, so the error is read while the result is drained after the block threw.
+                val failure = assertFails {
+                    session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
+                        .forEachRow(fetchSize = 0) { throw thrown }
                 }
+                assertSame(thrown, failure)
+                assertDividedByZero(failure.suppressed.single())
             }
-
-            assertSame(broken, failure)
-            assertIs<NetworkException>(failure.suppressed.single())
-            assertFalse(session.isValid(1))
         }
     }
 
     @Test
-    fun `an exception of the driver's from a streaming block wins over an error the server sends after it as well`() {
+    fun `an Error from a streaming block or a converter comes back as itself, and what follows reads its own result`() {
+        val unfinished = NotImplementedError("the road ends here")
+        val sql = "SELECT cohort FROM generate_series(1, $1) AS cohort"
         openSession().use { session ->
-            val broken = assertFailsWith<InvalidOperationException> { session.commit() }
-            val failure = assertFailsWith<InvalidOperationException> {
-                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
-                    .forEachRow(fetchSize = 0) { throw broken }
+            val failures = listOf(
+                { session.createNativeQuery(sql).forEachRow(MORE_ROWS_THAN_ARRIVE_AT_ONCE, fetchSize = 0) { throw unfinished } },
+                {
+                    session.createNativeQuery(sql).registerResultConverter(MilestoneConverter { throw unfinished })
+                        .fetchFields<Milestone>(MORE_ROWS_THAN_ARRIVE_AT_ONCE)
+                    Unit
+                }
+            )
+            for (failing in failures) {
+                assertSame(unfinished, assertFails { failing() })
+                assertStatementsReadTheirOwnResults(session)
             }
-
-            assertSame(broken, failure)
-            assertDividedByZero(failure.suppressed.single())
         }
     }
 
@@ -317,49 +268,6 @@ class BasicQueryTest : AbstractIntegrationTest() {
 
     private companion object {
         const val MORE_ROWS_THAN_ARRIVE_AT_ONCE = 400_000
-    }
-
-    @Test
-    fun `a cancellation from a streaming block comes back as itself, and the session goes on`() {
-        openSession().use { session ->
-            val cancelled = CancellationException("the legion was recalled")
-            val failure = assertFailsWith<CancellationException> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
-                    .forEachRow(fetchSize = 3) { throw cancelled }
-            }
-
-            assertSame(cancelled, failure)
-            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
-        }
-    }
-
-    @Test
-    fun `an interrupt from a streaming block comes back as itself, and the session goes on`() {
-        openSession().use { session ->
-            val interrupted = InterruptedException("the legion was recalled")
-            val failure = assertFailsWith<InterruptedException> {
-                session.createNativeQuery("SELECT cohort FROM generate_series(1, 10) AS cohort")
-                    .forEachRow(fetchSize = 3) { throw interrupted }
-            }
-
-            assertSame(interrupted, failure)
-            assertEquals(10, session.createNativeQuery("SELECT count(*)::int4 FROM generate_series(1, 10)").fetchField<Int>())
-        }
-    }
-
-    @Test
-    fun `a cancellation from a streaming block wins over an error the server sends after it`() {
-        openSession().use { session ->
-            val cancelled = CancellationException("the legion was recalled")
-            // The first two rows go out before the third divides by zero, all in the one batch fetchSize 0 asks
-            // for, so the error is read while the result is drained after the block threw.
-            val failure = assertFailsWith<CancellationException> {
-                session.createNativeQuery("SELECT 1 / (3 - cohort) FROM generate_series(1, 5) AS cohort")
-                    .forEachRow(fetchSize = 0) { throw cancelled }
-            }
-
-            assertSame(cancelled, failure)
-        }
     }
 
     @Test

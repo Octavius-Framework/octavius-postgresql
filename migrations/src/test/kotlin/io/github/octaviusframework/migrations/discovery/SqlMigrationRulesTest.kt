@@ -20,15 +20,11 @@ class SqlMigrationRulesTest {
     }
 
     @Test
-    fun `the no-transaction directive is read from the header`() {
-        assertFalse(transactionality("-- octavius:no-transaction\nCREATE INDEX CONCURRENTLY i ON t (c);"))
-    }
-
-    @Test
-    fun `spacing and case around the directive do not matter`() {
-        assertFalse(transactionality("--octavius:no-transaction\nSELECT 1;"))
-        assertFalse(transactionality("--   Octavius:  No-Transaction  \nSELECT 1;"))
-        assertFalse(transactionality("\n\n-- a note first\n-- octavius:no-transaction\nSELECT 1;"))
+    fun `the no-transaction directive is read from the header, whatever its spacing and case`() {
+        for (header in listOf(
+            "-- octavius:no-transaction", "--octavius:no-transaction", "--   Octavius:  No-Transaction  ",
+            "\n\n-- a note first\n-- octavius:no-transaction"
+        )) assertFalse(transactionality("$header\nCREATE INDEX CONCURRENTLY i ON t (c);"), header)
     }
 
     @Test
@@ -50,31 +46,20 @@ class SqlMigrationRulesTest {
     // ------------------------------------------------------- transaction control
 
     @Test
-    fun `an ordinary script passes`() {
+    fun `an ordinary script passes, a longer word beginning with a control keyword in it or not`() {
         control("CREATE TABLE castra (id int);\nINSERT INTO castra VALUES (1);")
+        control("ENDORSE the treaty; BEGINNING_OF_TIME(); SELECT commits FROM ledger;")
     }
 
     @Test
-    fun `a script that opens or closes a transaction is refused`() {
-        for (statement in listOf("BEGIN", "START TRANSACTION", "COMMIT", "END", "ROLLBACK", "ABORT")) {
+    fun `a script that opens or closes a transaction is refused, behind a comment too`() {
+        for (statement in listOf(
+            "BEGIN", "START TRANSACTION", "COMMIT", "END", "ROLLBACK", "ABORT",
+            "-- why we do this\nCOMMIT", "/* outer /* inner */ still outer */ COMMIT"
+        )) {
             assertThrows<MigrationException>("$statement should be refused") {
                 control("CREATE TABLE castra (id int);\n$statement;\nSELECT 1;")
             }
         }
-    }
-
-    @Test
-    fun `a COMMIT hidden behind comments is still found`() {
-        assertThrows<MigrationException> { control("-- why we do this\nCOMMIT;") }
-        assertThrows<MigrationException> { control("/* a reason */ COMMIT;") }
-        assertThrows<MigrationException> { control("/* outer /* inner */ still outer */ COMMIT;") }
-    }
-
-    @Test
-    fun `a longer word beginning with a control keyword is not one`() {
-        // Guards against matching on a prefix: the first word is taken whole and compared whole.
-        control("ENDORSE the treaty;")
-        control("BEGINNING_OF_TIME();")
-        control("SELECT commits FROM ledger;")
     }
 }

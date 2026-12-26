@@ -27,18 +27,7 @@ class ExecuteTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `execute told to ignore the rows discards them`() {
-        openSession().use { session ->
-            session.createNativeQuery("SELECT 1").execute(ignoreRows = true)
-
-            // The session still works, which is the half worth asserting: the rows were drained on the way
-            // to ReadyForQuery rather than left on the socket for the next statement to trip over.
-            assertEquals(42, session.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
-        }
-    }
-
-    @Test
-    fun `a whole script runs past a statement in it that returns rows`() {
+    fun `execute told to ignore the rows runs a whole script past a statement that returns them`() {
         openSession().use { session ->
             // What a script written elsewhere looks like: pg_dump puts a SELECT pg_catalog.setval(...) after
             // every sequence.

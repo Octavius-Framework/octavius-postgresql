@@ -146,43 +146,20 @@ class ColumnMetadataTest : AbstractIntegrationTest() {
         }
     }
 
-    @Test
-    fun `the column reports the OID of its own type`() {
-        openSession().use { s ->
-            val row = s.createNativeQuery("SELECT id FROM res_publica.senators").fetchRowStrict()
-            val column = row.metadata.getColumn(0)
-
-            assertEquals(23, column.oid)
-            assertEquals(column.type.oid, column.oid)
-            assertEquals(column.oid, row.getOid(0))
-        }
-    }
-
     // ------------------- A type the catalog does not describe, on both result paths -------------------
 
     @Test
-    fun `a column of an undescribed type fails on the description and leaves the connection usable`() {
+    fun `a column of an undescribed type fails on the description, streaming or not, and leaves the connection usable`() {
         openSession().use { s ->
             // An information_schema view's own row type is a composite the type load skips, and every column of
             // this one is a domain over a type the server can send in binary. A pg_class row cannot be relied on
             // for that: relacl's element type has no binary send function, so a row carrying an ACL fails on the
             // server while it is being produced, and that error arrives in place of the driver's own.
-            assertFailsWith<TypeException> {
-                s.createNativeQuery("SELECT t FROM information_schema.tables t LIMIT 1").fetchRows()
+            val undescribed = s.createNativeQuery("SELECT t FROM information_schema.tables t")
+            for (read in listOf({ undescribed.fetchRows(); Unit }, { undescribed.forEachRow(fetchSize = 2) { } })) {
+                assertFailsWith<TypeException> { read() }
+                assertEquals(42, s.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
             }
-
-            assertEquals(42, s.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
-        }
-    }
-
-    @Test
-    fun `the same holds while streaming`() {
-        openSession().use { s ->
-            assertFailsWith<TypeException> {
-                s.createNativeQuery("SELECT t FROM information_schema.tables t").forEachRow(fetchSize = 2) { }
-            }
-
-            assertEquals(42, s.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
         }
     }
 

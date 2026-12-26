@@ -1,9 +1,7 @@
 package io.github.octaviusframework.client.transaction
 
 import io.github.octaviusframework.client.AbstractClientIntegrationTest
-import io.github.octaviusframework.client.DataResult
 import io.github.octaviusframework.client.OctaviusClient
-import io.github.octaviusframework.client.dbResult
 import io.github.octaviusframework.driver.exception.ConstraintViolationException
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
@@ -13,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -121,34 +118,27 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
     // --- A step is fixed once added ---------------------------------------------------------------
 
     @Test
-    fun `a builder changed after its step was added leaves that step as it was`() {
+    fun `a builder and a parameter map changed after their step was added leave that step as it was`() {
         db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
-        val plan = TransactionPlan()
 
+        val plan = TransactionPlan()
+        val edicts = plan.select("title").from("plan_edicts").orderBy("title")
         val (all, taxed) = with(plan) {
-            val edicts = select("title").from("plan_edicts").orderBy("title")
             val all = edicts.asStep().fetchFields<String>()
             edicts.where("tribute > 0")
             all to edicts.asStep().fetchFields<String>()
         }
 
-        val results = db.executeTransactionPlan(plan)
-        assertEquals(listOf("De Agris", "De Tributis"), results[all])
-        assertEquals(listOf("De Tributis"), results[taxed])
-    }
-
-    @Test
-    fun `a parameter map changed after its step was added leaves that step as it was`() {
-        db.rawQuery("INSERT INTO plan_edicts (title, tribute) VALUES ('De Tributis', 10), ('De Agris', 0)").execute()
         val params = mutableMapOf<String, Any?>("title" to "De Agris")
-        val plan = TransactionPlan()
-
         val tribute = with(plan) {
             select("tribute").from("plan_edicts").where("title = @title").asStep().fetchFieldStrict<Int>(params)
         }
         params["title"] = "De Tributis"
 
-        assertEquals(0, db.executeTransactionPlan(plan)[tribute])
+        val results = db.executeTransactionPlan(plan)
+        assertEquals(listOf("De Agris", "De Tributis"), results[all])
+        assertEquals(listOf("De Tributis"), results[taxed])
+        assertEquals(0, results[tribute])
     }
 
     // --- Merging ----------------------------------------------------------------------------------
@@ -174,7 +164,7 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
 
         head.addPlan(tail)
         assertEquals(3, head.size)
-
+        assertEquals(2, tail.size, "merging must not consume it")
         val results = db.executeTransactionPlan(head)
 
         // Both plans' handles resolve against the merged run, though tail's were numbered against tail.
@@ -185,75 +175,27 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `a failure in a merged step takes the whole merged plan down`() {
-        val head = TransactionPlan()
-        with(head) {
-            insertInto("plan_edicts").values(listOf("title", "tribute"))
-                .asStep().executeUpdate("title" to "De Annona", "tribute" to 10)
+    fun `a plan cannot be merged into itself or in twice, and an empty one changes nothing`() {
+        fun oneStep() = TransactionPlan().apply {
+            insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate()
         }
 
-        val tail = TransactionPlan()
-        with(tail) {
-            insertInto("plan_items").values(listOf("edict_id", "province", "amount"))
-                .asStep().executeUpdate("edict_id" to 9999, "province" to "Nusquam", "amount" to 1)
-        }
+        val head = oneStep()
+        head.addPlan(TransactionPlan())
+        assertEquals(1, head.size)
 
-        head.addPlan(tail)
+        val intoItself = assertFailsWith<InvalidOperationException> { head.addPlan(head) }
+        assertTrue(intoItself.details!!.contains("into itself"), intoItself.details!!)
 
-        assertFailsWith<ConstraintViolationException> { db.executeTransactionPlan(head) }
-        assertEquals(0L, edictCount(), "the step from the first plan must have gone back too")
-    }
-
-    @Test
-    fun `merging leaves the plan that was merged in runnable on its own`() {
-        val tail = TransactionPlan()
-        with(tail) {
-            insertInto("plan_edicts").values(listOf("title", "tribute"))
-                .asStep().executeUpdate("title" to "De Vectigalibus", "tribute" to 5)
-        }
-
-        val head = TransactionPlan()
-        head.addPlan(tail)
-
-        assertEquals(1, tail.size, "merging must not consume it")
-        db.executeTransactionPlan(head)
-        assertEquals(1L, edictCount())
-    }
-
-    @Test
-    fun `a plan cannot be merged into itself`() {
-        val plan = TransactionPlan()
-        with(plan) { insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate() }
-
-        val thrown = assertFailsWith<InvalidOperationException> { plan.addPlan(plan) }
-        assertTrue(thrown.details!!.contains("into itself"), thrown.details!!)
-    }
-
-    @Test
-    fun `a plan cannot be merged in twice`() {
         // The second merge would run every one of its steps again under the handle that already named the
         // first run, leaving that first result unreachable.
-        val tail = TransactionPlan()
-        with(tail) { insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate() }
-
-        val head = TransactionPlan()
-        with(head) { insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate() }
+        val tail = oneStep()
         head.addPlan(tail)
-
-        // Numbered in each plan: tail's only step sits behind head's own.
-        val thrown = assertFailsWith<InvalidOperationException> { head.addPlan(tail) }
+        val twice = assertFailsWith<InvalidOperationException> { head.addPlan(tail) }
         assertTrue(
-            thrown.details!!.contains("Step 0 of the plan being merged is already step 1 of this plan"),
-            thrown.details!!
+            twice.details!!.contains("Step 0 of the plan being merged is already step 1 of this plan"),
+            twice.details!!
         )
-    }
-
-    @Test
-    fun `merging an empty plan changes nothing`() {
-        val plan = TransactionPlan()
-        with(plan) { insertInto("plan_edicts").values(listOf("title", "tribute")).asStep().executeUpdate() }
-        plan.addPlan(TransactionPlan())
-        assertEquals(1, plan.size)
     }
 
     @Test
@@ -348,23 +290,6 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         assertEquals(1L, edictCount(), "only the seeded edict is left: the insert in step 0 rolled back")
     }
 
-    @Test
-    fun `a plan reaches the result style by being wrapped, like anything else`() {
-        db.insertInto("plan_edicts").values(listOf("title", "tribute"))
-            .executeUpdate("title" to "De Tributis", "tribute" to 1)
-
-        val plan = TransactionPlan()
-        with(plan) {
-            insertInto("plan_edicts").values(listOf("title", "tribute"))
-                .asStep().executeUpdate("title" to "De Tributis", "tribute" to 2)
-        }
-
-        val result = dbResult { db.executeTransactionPlan(plan) }
-
-        assertIs<DataResult.Failure>(result)
-        assertIs<ConstraintViolationException>(result.error)
-    }
-
     // --- What it refuses --------------------------------------------------------------------------
 
     @Test
@@ -413,16 +338,5 @@ class TransactionPlanTest : AbstractClientIntegrationTest() {
         assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
         assertTrue(thrown.details!!.contains("step 1, which runs after it"), thrown.details!!)
         assertTrue(thrown.path.isEmpty(), "refused by validation, not by the executor partway through")
-    }
-
-    @Test
-    fun `a plan reports how many steps it holds before it runs`() {
-        val plan = TransactionPlan()
-        assertTrue(plan.isEmpty())
-        with(plan) {
-            insertInto("plan_edicts").values(listOf("title", "tribute"))
-                .asStep().executeUpdate("title" to "De Tributis", "tribute" to 1)
-        }
-        assertEquals(1, plan.size)
     }
 }

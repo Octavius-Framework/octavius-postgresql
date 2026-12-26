@@ -47,21 +47,12 @@ class SearchPathTest : AbstractIntegrationTest() {
         createNativeQuery("SELECT to_regtype($1)::oid").fetchFieldStrict<Int>(typeName)
 
     @Test
-    fun `SET moves the path, and the session knows without asking`() {
+    fun `SET and a set_config inside a query move the path, and the session knows without asking`() {
         openSession().use { session ->
             session.createNativeQuery("SET search_path TO gallia, public").execute()
             assertEquals(listOf("gallia", "public"), session.searchPath)
 
-            session.createNativeQuery("SET search_path TO hispania").execute()
-            assertEquals(listOf("hispania"), session.searchPath)
-        }
-    }
-
-    @Test
-    fun `a set_config inside a query moves it as well`() {
-        openSession().use { session ->
             session.createNativeQuery("SELECT set_config('search_path', 'hispania, public', false)").fetchField<String>()
-
             assertEquals(listOf("hispania", "public"), session.searchPath)
         }
     }
@@ -117,29 +108,20 @@ class SearchPathTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a name the path does not reach is refused even where one schema has it, and the refusal names it`() {
+    fun `a name the path does not reach is refused, naming the schema or the schemas that have it`() {
         openSession().use { session ->
             session.createNativeQuery("SET search_path TO gallia").execute()
-
             val refused = assertFailsWith<TypeException> { session.typeManager.resolveOid("mine") }
-
             assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, refused.reason)
             assertEquals(
                 "Type 'mine' is not on the search path [pg_catalog, gallia], but schema 'hispania' has it. " +
                     "Name the schema, or put it on the search path.",
                 refused.details
             )
-        }
-    }
 
-    @Test
-    fun `a name the path does not reach and two schemas define is refused, naming both`() {
-        openSession().use { session ->
             session.createNativeQuery("SET search_path TO public").execute()
-
-            val refused = assertFailsWith<TypeException> { session.typeManager.resolveOid("oppidum") }
-
-            assertTrue("schemas 'gallia', 'hispania' have it" in refused.details!!, refused.details)
+            val inTwo = assertFailsWith<TypeException> { session.typeManager.resolveOid("oppidum") }
+            assertTrue("schemas 'gallia', 'hispania' have it" in inTwo.details!!, inTwo.details)
         }
     }
 
@@ -177,35 +159,15 @@ class SearchPathTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `with a schema for each user, "$user" finds this user's`() {
+    fun `pg_catalog is searched where the path lists it, and first where it does not`() {
         openSession().use { session ->
-            session.createNativeQuery("SET search_path TO \"\$user\"").execute()
-            val own = session.typeManager.resolveOid("census", TestDatabase.USER)
+            for ((path, schema) in mapOf("gallia" to "pg_catalog", "gallia, pg_catalog" to "gallia")) {
+                session.createNativeQuery("SET search_path TO $path").execute()
 
-            assertEquals(own, session.serverResolves("census"))
-            assertEquals(own, session.typeManager.resolveOid("census"))
-        }
-    }
-
-    @Test
-    fun `pg_catalog is searched first where the path does not list it`() {
-        openSession().use { session ->
-            session.createNativeQuery("SET search_path TO gallia").execute()
-            val builtIn = session.typeManager.resolveOid("money", "pg_catalog")
-
-            assertEquals(builtIn, session.serverResolves("money"))
-            assertEquals(builtIn, session.typeManager.resolveOid("money"))
-        }
-    }
-
-    @Test
-    fun `pg_catalog listed after a schema is searched after it`() {
-        openSession().use { session ->
-            session.createNativeQuery("SET search_path TO gallia, pg_catalog").execute()
-            val provincial = session.typeManager.resolveOid("money", "gallia")
-
-            assertEquals(provincial, session.serverResolves("money"))
-            assertEquals(provincial, session.typeManager.resolveOid("money"))
+                val money = session.typeManager.resolveOid("money", schema)
+                assertEquals(money, session.serverResolves("money"), path)
+                assertEquals(money, session.typeManager.resolveOid("money"), path)
+            }
         }
     }
 

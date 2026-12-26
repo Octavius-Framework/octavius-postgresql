@@ -15,55 +15,30 @@ class PgDateTextTest {
     }
 
     @Test
-    fun `an ordinary year is left alone in both directions`() {
-        bothWays("2024-03-15", "2024-03-15")
+    fun `a year is written with no sign past four digits, and before year one as BC`() {
         bothWays("0001-01-01", "0001-01-01")
         bothWays("9999-12-31", "9999-12-31")
-    }
-
-    @Test
-    fun `a year past four digits loses the sign PostgreSQL will not read`() {
         bothWays("+10000-01-02", "10000-01-02")
-        // 5874897 is what a `date` reaches, so this one is storable - and was not castable before.
-        bothWays("+5874897-12-31", "5874897-12-31")
-    }
-
-    @Test
-    fun `ISO year zero is one BC`() {
         // ISO counts through a year zero and PostgreSQL does not, which is the whole off-by-one.
         bothWays("0000-01-02", "0001-01-02 BC")
-    }
-
-    @Test
-    fun `a negative ISO year is one further back in BC`() {
         bothWays("-0001-01-02", "0002-01-02 BC")
-        // -4712 is what a `date` reaches going back, and PostgreSQL calls it 4713 BC.
+        // The two ends of what a `date` reaches.
+        bothWays("+5874897-12-31", "5874897-12-31")
         bothWays("-4712-01-01", "4713-01-01 BC")
     }
 
     @Test
-    fun `a time and an offset ride along untouched, and BC goes last`() {
+    fun `a time, its fraction and an offset ride along untouched, and BC goes last`() {
         bothWays("+10000-01-02T03:04:05", "10000-01-02T03:04:05")
         bothWays("-0001-01-02T03:04:05", "0002-01-02T03:04:05 BC")
-        bothWays("-0001-01-02T03:04:05Z", "0002-01-02T03:04:05Z BC")
+        bothWays("-0001-12-31T23:59:59.999999999Z", "0002-12-31T23:59:59.999999999Z BC")
         bothWays("+100000-01-01T00:00:00Z", "100000-01-01T00:00:00Z")
     }
 
     @Test
-    fun `fractional seconds survive`() {
-        bothWays("-0001-12-31T23:59:59.999999999Z", "0002-12-31T23:59:59.999999999Z BC")
-    }
-
-    @Test
-    fun `reading is lenient, so a payload already written in ISO still decodes`() {
-        // Built in SQL, or written before this translation existed. Only writing is opinionated.
-        assertEquals("+10000-01-02", PgDateText.toIso("+10000-01-02"))
-        assertEquals("-0001-01-02", PgDateText.toIso("-0001-01-02"))
-        assertEquals("2024-03-15", PgDateText.toIso("2024-03-15"))
-    }
-
-    @Test
-    fun `a lowercase era suffix is read too`() {
+    fun `reading takes ISO as well, and the era in lower case`() {
+        // As a payload built in SQL may spell it. Only writing is opinionated.
+        for (iso in listOf("+10000-01-02", "-0001-01-02", "2024-03-15")) assertEquals(iso, PgDateText.toIso(iso))
         assertEquals("0000-01-02", PgDateText.toIso("0001-01-02 bc"))
     }
 

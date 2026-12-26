@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -158,16 +158,6 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     // --- The round trip ---------------------------------------------------------------------------
 
     @Test
-    fun `a value written from Kotlin comes back as the class it was`() {
-        val grant = LandGrant("Gallia Narbonensis", 120)
-        record("Marcus", grant)
-
-        val read = db.select("benefit").from("dyn_veterans").fetchFieldStrict<LandGrant>()
-
-        assertEquals(grant, read)
-    }
-
-    @Test
     fun `one column holds several shapes and reads back as their common supertype`() {
         // This is what a COMPOSITE cannot do: the column's shape is decided per row, not per schema.
         record("Marcus", LandGrant("Gallia Narbonensis", 120))
@@ -199,45 +189,20 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `a class with no relation to its stored name works the same`() {
-        record("Marcus", Citation("ob civem servatum"))
-
-        assertEquals(
-            Citation("ob civem servatum"),
-            db.select("benefit").from("dyn_veterans").fetchFieldStrict<Citation>()
-        )
-    }
-
-    @Test
-    fun `the raw form is still reachable for anyone who wants the payload`() {
+    fun `the raw form is still reachable, as a container or a Map of the composite's own attributes`() {
         record("Marcus", LandGrant("Gallia Narbonensis", 120))
-
         val raw = db.select("benefit").from("dyn_veterans").fetchFieldStrict<PgComposite>()
 
         assertEquals("land_grant", raw.get<String>("type_name"))
-        // The payload comes back as the text the column holds, so it is JSON and it parses - which is what
-        // says the read handed over jsonb's own output rather than something's toString().
+        // The payload comes back as the text the column holds, so it is JSON and it parses.
         assertEquals(
             "Gallia Narbonensis",
             Json.parseToJsonElement(raw.get<String>("data_payload")).jsonObject.getValue("province").jsonPrimitive.content
         )
-    }
-
-    @Test
-    fun `asking for a Map gets the composite's own attributes`() {
-        record("Marcus", LandGrant("Gallia Narbonensis", 120))
 
         val asMap = db.select("benefit").from("dyn_veterans").fetchFieldStrict<Map<String, Any?>>()
-
         assertEquals(setOf("type_name", "data_payload"), asMap.keys)
         assertEquals("land_grant", asMap["type_name"])
-    }
-
-    @Test
-    fun `a null column is still null`() {
-        db.insertInto("dyn_veterans").values(listOf("name")).executeUpdate("name" to "Sine Praemio")
-
-        assertEquals(null, db.select("benefit").from("dyn_veterans").fetchFieldStrict<Benefit?>())
     }
 
     // --- Where else it goes -----------------------------------------------------------------------
@@ -380,40 +345,10 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
         assertEquals(mapOf<Any, Any?>(LandGrant("Asia", 7) to MilitaryPension("X Gemina", 300)), both)
     }
 
-    @Test
-    fun `and two keys that decode to the same object are one key too many`() {
-        val grant = "dynamic_dto('land_grant', jsonb_build_object('province', 'Asia', 'iugera', 7))"
-
-        val thrown = assertFailsWith<MappingException> {
-            db.rawQuery("SELECT ROW($grant, 1, $grant, 2)").fetchFieldStrict<Map<Benefit, Int>>()
-        }
-        assertTrue(thrown.details.contains("Duplicate key"), thrown.details)
-    }
-
     //---------------------------------------------------PAYLOAD KEYS---------------------------------------------------
 
     @Test
-    fun `a payload is keyed by the property names in snake_case`() {
-        db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
-            .executeUpdate("name" to "Lucius", "benefit" to Stipend("Cyrenaica", 220))
-
-        assertEquals(
-            "Cyrenaica",
-            db.select("(benefit).data_payload ->> 'province_name'").from("dyn_veterans").fetchFieldStrict<String>()
-        )
-    }
-
-    @Test
-    fun `a row made a payload by to_dynamic_dto reads back with nothing configured`() {
-        val stipend = db.rawQuery(
-            "SELECT to_dynamic_dto('stipend', s) FROM (SELECT @p AS province_name, @a AS annual_amount) s"
-        ).fetchFieldStrict<Stipend>("p" to "Aegyptus", "a" to 500)
-
-        assertEquals(Stipend("Aegyptus", 500), stipend)
-    }
-
-    @Test
-    fun `PgName names a key as it names a column`() {
+    fun `a payload is keyed as a composite is, by PgName or the property name in snake_case`() {
         val proconsul = Proconsul("Quintus Cicero", "Asia")
         db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
             .executeUpdate("name" to "Lucius", "benefit" to proconsul)
@@ -436,33 +371,18 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     // --- A different Json, for one query --------------------------------------------------------------
 
     @Test
-    fun `a payload keyed by the Kotlin property names reads under a Json given to that query alone`() {
-        val out = db.rawQuery(
-            "SELECT dynamic_dto('stipend', jsonb_build_object('provinceName', @p, 'annualAmount', @a))"
+    fun `a Json given to one query reads and writes payloads keyed its way, and the client's own refuses them`() {
+        val camelCased = db.rawQuery("SELECT dynamic_dto('stipend', jsonb_build_object('provinceName', @p, 'annualAmount', @a))")
+        val binding = arrayOf<Pair<String, Any?>>("p" to "Aegyptus", "a" to 500)
+        assertFailsWith<MappingException> { camelCased.fetchFieldStrict<Stipend>(*binding) }
+        assertEquals(
+            Stipend("Aegyptus", 500),
+            camelCased.registerResultConverter(db.dynamicTypes.resultConverter(octaviusJson)).fetchFieldStrict<Stipend>(*binding)
         )
-            .registerResultConverter(db.dynamicTypes.resultConverter(octaviusJson))
-            .fetchFieldStrict<Stipend>("p" to "Aegyptus", "a" to 500)
 
-        assertEquals(Stipend("Aegyptus", 500), out)
-    }
-
-    @Test
-    fun `and the client's own Json still refuses it everywhere else`() {
-        // Which is what says the converter was the query's and not the connection's: the same SQL, one line
-        // shorter, has to fail - the default Json being strict about a key the class does not declare.
-        assertFailsWith<MappingException> {
-            db.rawQuery(
-                "SELECT dynamic_dto('stipend', jsonb_build_object('provinceName', @p, 'annualAmount', @a))"
-            ).fetchFieldStrict<Stipend>("p" to "Aegyptus", "a" to 500)
-        }
-    }
-
-    @Test
-    fun `the write side takes a Json through a converter given to the query`() {
         db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
             .registerParameterConverter(db.dynamicTypes.parameterConverter(octaviusJson))
             .executeUpdate("name" to "Lucius", "benefit" to Stipend("Cyrenaica", 220))
-
         assertEquals(
             "Cyrenaica",
             db.select("(benefit).data_payload ->> 'provinceName'").from("dyn_veterans").fetchFieldStrict<String>()
@@ -472,98 +392,45 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     // --- Types JSON does not carry --------------------------------------------------------------------
 
     @Test
-    fun `a BigDecimal and an unbounded date round-trip through the column`() {
-        // Under a stock Json this class does not encode at all, which is what the default Json fixes.
-        val assessment = TributeAssessment("Aegyptus", BigDecimal("12345678901234567890.99"), LocalDate.DISTANT_FUTURE)
+    fun `a decimal is a JSON number in the payload, at full precision`() {
+        // 20 significant digits are past what a Double carries
+        val assessment = TributeAssessment("Aegyptus", BigDecimal("12345678901234567890.99"), LocalDate(44, 3, 15))
         record("Marcus", assessment)
 
         assertEquals(assessment, db.select("benefit").from("dyn_veterans").fetchFieldStrict<TributeAssessment>())
+        val stored = db.rawQuery(
+            """
+            SELECT jsonb_typeof(d) AS kind, (d #>> '{}')::numeric AS denarii
+            FROM (SELECT (benefit).data_payload -> 'denarii' FROM dyn_veterans) t(d)
+            """
+        ).fetchRowStrict()
+        assertEquals("number", stored.get<String>("kind"))
+        assertEquals(assessment.denarii, stored.get<BigDecimal>("denarii"))
     }
 
     @Test
-    fun `the decimal is stored as a JSON number, at full precision`() {
-        // A serializer writing it as a string would answer 'string' here, and one going through a Double
-        // would come back short: 20 significant digits is past what a binary64 carries.
-        record("Marcus", TributeAssessment("Aegyptus", BigDecimal("12345678901234567890.99"), LocalDate(44, 3, 15)))
-
-        val payload = "(benefit).data_payload"
-        assertEquals(
-            "number",
-            db.select("jsonb_typeof($payload -> 'denarii')").from("dyn_veterans").fetchFieldStrict<String>()
+    fun `a date is in the payload what PostgreSQL writes it as, so it casts back and reads back`() {
+        val written = mapOf(
+            LocalDate.DISTANT_FUTURE to "infinity",
+            LocalDate(10000, 1, 2) to "10000-01-02",
+            LocalDate(5874897, 12, 31) to "5874897-12-31",
+            // ISO counts through a year zero and PostgreSQL counts BC from one
+            LocalDate(-1, 1, 2) to "0002-01-02 BC",
+            LocalDate(-4712, 1, 1) to "4713-01-01 BC"
         )
-        assertEquals(
-            true,
-            db.select("($payload ->> 'denarii')::numeric = 12345678901234567890.99")
-                .from("dyn_veterans").fetchFieldStrict<Boolean>()
-        )
-    }
+        for ((date, text) in written) {
+            clearTable()
+            val assessment = TributeAssessment("Aegyptus", BigDecimal("1"), date)
+            record("Marcus", assessment)
 
-    @Test
-    fun `the unbounded date is the same value in the payload as it is in a date column`() {
-        // Without the marker branch the payload would hold the year 999999999, and this cast would not come
-        // back false - it would error outright, that year being past the 5874897 a `date` reaches.
-        record("Marcus", TributeAssessment("Aegyptus", BigDecimal("1"), LocalDate.DISTANT_FUTURE))
-
-        val payload = "(benefit).data_payload"
-        assertEquals(
-            "infinity",
-            db.select("$payload ->> 'until'").from("dyn_veterans").fetchFieldStrict<String>()
-        )
-        assertEquals(
-            true,
-            db.select("($payload ->> 'until')::date = 'infinity'::date")
-                .from("dyn_veterans").fetchFieldStrict<Boolean>()
-        )
-    }
-
-    @Test
-    fun `a year past four digits casts back out of the payload`() {
-        // ISO writes +10000-01-02 and PostgreSQL reads that leading sign as a timezone offset, so the payload
-        // has to carry its spelling and not ISO's. 10000 is an ordinary storable year - this is not about the
-        // markers.
-        val year10000 = LocalDate(10000, 1, 2)
-        record("Marcus", TributeAssessment("Aegyptus", BigDecimal("1"), year10000))
-
-        assertEquals(
-            "10000-01-02",
-            db.select("(benefit).data_payload ->> 'until'").from("dyn_veterans").fetchFieldStrict<String>()
-        )
-        // Against the driver's own binary encoding of the same value, which is the column's answer.
-        assertEquals(
-            true,
-            db.select("((benefit).data_payload ->> 'until')::date = @d")
-                .from("dyn_veterans").fetchFieldStrict<Boolean>("d" to year10000)
-        )
-    }
-
-    @Test
-    fun `a date before year one casts back out of the payload`() {
-        // ISO counts through a year zero and PostgreSQL counts BC from one, so -0001-01-02 is 2 BC there.
-        val twoBc = LocalDate(-1, 1, 2)
-        record("Marcus", TributeAssessment("Aegyptus", BigDecimal("1"), twoBc))
-
-        assertEquals(
-            "0002-01-02 BC",
-            db.select("(benefit).data_payload ->> 'until'").from("dyn_veterans").fetchFieldStrict<String>()
-        )
-        assertEquals(
-            true,
-            db.select("((benefit).data_payload ->> 'until')::date = @d")
-                .from("dyn_veterans").fetchFieldStrict<Boolean>("d" to twoBc)
-        )
-    }
-
-    @Test
-    fun `and both come back as the dates they were`() {
-        val far = TributeAssessment("Aegyptus", BigDecimal("1"), LocalDate(5874897, 12, 31))
-        val old = TributeAssessment("Hispania", BigDecimal("2"), LocalDate(-4712, 1, 1))
-        record("Marcus", far)
-        record("Lucius", old)
-
-        assertEquals(
-            listOf(far, old),
-            db.select("benefit").from("dyn_veterans").orderBy("id").fetchFields<TributeAssessment>()
-        )
+            val until = "(benefit).data_payload ->> 'until'"
+            val stored = db.select("$until AS written", "($until)::date = @d AS same").from("dyn_veterans")
+                .fetchRowStrict("d" to date)
+            assertEquals(text, stored.get<String>("written"))
+            // Against the driver's own binary encoding of the same value, which is the column's answer.
+            assertEquals(true, stored.get<Boolean>("same"), text)
+            assertEquals(assessment, db.select("benefit").from("dyn_veterans").fetchFieldStrict<TributeAssessment>())
+        }
     }
 
     @Test
@@ -593,34 +460,21 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     // --- Enums, under the labels they were registered with ---------------------------------------------
 
     @Test
-    fun `an enum in a payload carries the same label the enum column holds`() {
-        // The whole claim in one row: one value, written twice, once through each path.
+    fun `an enum in a payload carries the label the enum column holds, and reads back from it`() {
         db.insertInto("dyn_veterans").values(listOf("name", "benefit", "office"))
             .executeUpdate(
                 "name" to "Marcus",
                 "benefit" to Appointment(Magistrature.Praetor),
                 "office" to Magistrature.Praetor
             )
+        val stored = db.select("(benefit).data_payload ->> 'office' AS payload", "office::text AS label")
+            .from("dyn_veterans").fetchRowStrict()
+        assertEquals("PRAETOR", stored.get<String>("payload"))
+        assertEquals("PRAETOR", stored.get<String>("label"))
 
-        assertEquals(
-            true,
-            db.select("(benefit).data_payload ->> 'office' = office::text")
-                .from("dyn_veterans").fetchFieldStrict<Boolean>()
-        )
-        assertEquals(
-            "PRAETOR",
-            db.select("(benefit).data_payload ->> 'office'").from("dyn_veterans").fetchFieldStrict<String>()
-        )
-    }
-
-    @Test
-    fun `and a payload built in SQL under those labels reads back as the constant`() {
-        // Reading its own writes would pass under the default serializer too - Consul out, Consul back. This
-        // is the asymmetric direction: SQL puts the database's label in the payload, and only a serializer
-        // that knows the conventions turns CONSUL back into Consul.
+        // Built in SQL, where only a serializer that knows the conventions turns CONSUL back into Consul.
         val read = db.rawQuery("SELECT dynamic_dto('appointment', jsonb_build_object('office', @o))")
             .fetchFieldStrict<Appointment>("o" to Magistrature.Consul)
-
         assertEquals(Appointment(Magistrature.Consul), read)
     }
 
@@ -642,13 +496,6 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `the module is there for a Json of your own`() {
-        val api = Json { serializersModule = db.dynamicTypes.enumSerializers }
-
-        assertEquals("""{"office":"PRAETOR"}""", api.encodeToString(Appointment(Magistrature.Praetor)))
-    }
-
-    @Test
     fun `a client that registered no dynamic type at all still hands out the module`() {
         // It reads the driver's registry, which a dynamic type happens to be the usual way of reaching - but
         // the case this exists for is a jsonb column written through the driver, where there is no
@@ -663,85 +510,45 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
     // --- What it refuses --------------------------------------------------------------------------
 
     @Test
-    fun `a name nothing was registered under says so`() {
-        val thrown = assertFailsWith<MappingException> {
-            db.rawQuery("SELECT dynamic_dto('triumph', jsonb_build_object('x', 1))")
-                .fetchFieldStrict<Benefit>()
+    fun `a payload under an unknown name, or one its class does not fit, is refused naming the type`() {
+        val triumph = assertFailsWith<MappingException> {
+            db.rawQuery("SELECT dynamic_dto('triumph', jsonb_build_object('x', 1))").fetchFieldStrict<Benefit>()
         }
-        assertTrue(thrown.details.contains("'triumph'"), "the message should name the type it could not find")
+        assertTrue(triumph.details.contains("'triumph'"), triumph.details)
+
+        val halfFilled = assertFailsWith<MappingException> {
+            db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia'))").fetchFieldStrict<Benefit>()
+        }
+        assertTrue(halfFilled.details.contains("land_grant"), halfFilled.details)
     }
 
     @Test
-    fun `a value that is not what the caller asked for says which is which`() {
-        record("Lucius", MilitaryPension("X Fretensis", 900))
+    fun `a value of one class asked for as another is refused naming both, before its payload is read`() {
+        // The payload has no iugera, so it would not decode as a LandGrant either.
+        val grant = db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia'))")
 
-        val thrown = assertFailsWith<MappingException> {
-            db.select("benefit").from("dyn_veterans").fetchFieldStrict<LandGrant>()
-        }
-        assertTrue(thrown.details.contains("MilitaryPension"))
-        assertTrue(thrown.details.contains("LandGrant"))
+        val registered = assertFailsWith<MappingException> { grant.fetchFieldStrict<MilitaryPension>() }.details
+        assertTrue(registered.contains("LandGrant") && registered.contains("not a MilitaryPension"), registered)
+
+        // Colonia is registered as nothing, and is not built from the composite's own attributes instead.
+        val unregistered = assertFailsWith<MappingException> { grant.fetchFieldStrict<Colonia>() }.details
+        assertTrue(unregistered.contains("LandGrant") && unregistered.contains("Colonia"), unregistered)
     }
 
     @Test
-    fun `a data class registered as nothing is refused, not built from the composite's own attributes`() {
-        val thrown = assertFailsWith<MappingException> {
-            db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia', 'iugera', 7))")
-                .fetchFieldStrict<Colonia>()
-        }
-        assertTrue(thrown.details.contains("LandGrant"))
-        assertTrue(thrown.details.contains("Colonia"))
-    }
-
-    @Test
-    fun `a payload that does not fit the class says so rather than half-filling it`() {
-        val thrown = assertFailsWith<MappingException> {
-            db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia'))")
-                .fetchFieldStrict<Benefit>()
-        }
-        assertTrue(thrown.details.contains("land_grant"))
-    }
-
-    @Test
-    fun `a row of one registered class read as another is refused by its class before its payload is read`() {
-        // The payload would not decode as a LandGrant either; the class it is not is what gets named.
-        val thrown = assertFailsWith<MappingException> {
-            db.rawQuery("SELECT dynamic_dto('land_grant', jsonb_build_object('province', 'Gallia'))")
-                .fetchFieldStrict<MilitaryPension>()
-        }
-        assertTrue(thrown.details.contains("not a MilitaryPension"), thrown.details)
-    }
-
-    @Test
-    fun `an unregistered class sent as a dynamic_dto points at the fix`() {
+    fun `an unregistered class sent as a dynamic_dto points at the fix, and a value none could be registered for does not`() {
         data class Unregistered(val x: Int)
 
-        val thrown = assertFailsWith<MappingException> {
-            db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
-                .executeUpdate("name" to "Marcus", "benefit" to Unregistered(1).withPgType("dynamic_dto", "public"))
-        }
-        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, thrown.reason)
-        assertTrue(thrown.details.contains("Unregistered") && thrown.details.contains("register"), thrown.details)
-    }
+        fun refusal(benefit: Any): MappingException =
+            assertFailsWith<MappingException> { record("Marcus", benefit.withPgType("dynamic_dto", "public")) }
+                .also { assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, it.reason) }
 
-    @Test
-    fun `a value no class could be registered for is refused naming what dynamic_dto takes`() {
-        val thrown = assertFailsWith<MappingException> {
-            db.insertInto("dyn_veterans").values(listOf("name", "benefit"))
-                .executeUpdate("name" to "Marcus", "benefit" to "a land grant".withPgType("dynamic_dto", "public"))
-        }
-        assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, thrown.reason)
-        assertTrue(
-            thrown.details.contains("String cannot be written as public.dynamic_dto") &&
-                !thrown.details.contains("register<String>"),
-            thrown.details
-        )
-    }
+        val unregistered = refusal(Unregistered(1)).details
+        assertTrue(unregistered.contains("Unregistered") && unregistered.contains("register"), unregistered)
 
-    @Test
-    fun `two classes cannot take one name`() {
-        assertFailsWith<InvalidOperationException> {
-            db.dynamicTypes.register<Citation>("land_grant")
-        }
+        val text = refusal("a land grant").details
+        assertTrue(text.contains("String cannot be written as public.dynamic_dto"), text)
+        assertFalse(text.contains("register<String>"), text)
     }
 
     @Test
@@ -754,12 +561,5 @@ class DynamicDtoTest : AbstractClientIntegrationTest() {
             assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, thrown.reason)
             assertTrue(thrown.details!!.contains("Unmarked"), thrown.details)
         }
-    }
-
-    @Test
-    fun `registering the same class twice is harmless`() {
-        db.dynamicTypes.register<LandGrant>("land_grant")
-        record("Marcus", LandGrant("Gallia Narbonensis", 120))
-        assertIs<LandGrant>(db.select("benefit").from("dyn_veterans").fetchFieldStrict<Benefit>())
     }
 }

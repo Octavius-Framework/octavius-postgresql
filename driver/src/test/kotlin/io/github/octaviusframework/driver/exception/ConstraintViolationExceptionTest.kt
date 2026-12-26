@@ -2,11 +2,10 @@ package io.github.octaviusframework.driver.exception
 
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.oshai.kotlinlogging.KotlinLogging
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertAll
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 
 class ConstraintViolationExceptionTest : AbstractIntegrationTest() {
 
@@ -23,111 +22,64 @@ class ConstraintViolationExceptionTest : AbstractIntegrationTest() {
             term_years  INT CHECK (term_years > 0)
         );
         CREATE TABLE garrisons (id INT PRIMARY KEY, province_id INT REFERENCES provinces(id) ON DELETE RESTRICT);
+        INSERT INTO provinces VALUES (1), (2);
+        INSERT INTO governors VALUES (1, 1, 'Varus', 5);
+        INSERT INTO garrisons VALUES (1, 2);
     """.trimIndent()
 
-    @BeforeEach
-    fun emptyTables() {
-        openSession().use { it.createNativeQuery("TRUNCATE provinces, governors, garrisons").execute() }
-    }
+    private class Violation(
+        val sql: String,
+        val reason: ConstraintViolationExceptionReason,
+        val sqlState: String,
+        val table: String,
+        val constraint: String? = null,
+        val column: String? = null
+    )
 
     @Test
-    fun `should throw UNIQUE_CONSTRAINT_VIOLATION`() {
+    fun `each kind of constraint is a reason of its own, naming what was violated`() {
+        val violations = listOf(
+            Violation(
+                "INSERT INTO provinces VALUES (1)",
+                ConstraintViolationExceptionReason.UNIQUE_CONSTRAINT_VIOLATION, "23505", "provinces", "provinces_pkey"
+            ),
+            Violation(
+                "INSERT INTO governors VALUES (2, 999, 'Varus', 5)",
+                ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, "23503", "governors", "governors_province_id_fkey"
+            ),
+            Violation(
+                "DELETE FROM provinces WHERE id = 1",
+                ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, "23503", "governors", "governors_province_id_fkey"
+            ),
+            // ON DELETE RESTRICT refuses under a code of its own
+            Violation(
+                "DELETE FROM provinces WHERE id = 2",
+                ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, "23001", "garrisons", "garrisons_province_id_fkey"
+            ),
+            Violation(
+                "INSERT INTO governors VALUES (2, NULL, NULL, 5)",
+                ConstraintViolationExceptionReason.NOT_NULL_VIOLATION, "23502", "governors", column = "cognomen"
+            ),
+            Violation(
+                "INSERT INTO governors VALUES (2, NULL, 'Varus', 0)",
+                ConstraintViolationExceptionReason.CHECK_CONSTRAINT_VIOLATION, "23514", "governors", "governors_term_years_check"
+            )
+        )
         openSession().use { session ->
-            session.createNativeQuery("INSERT INTO provinces (id) VALUES (1)").execute()
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("INSERT INTO provinces (id) VALUES (1)").execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.UNIQUE_CONSTRAINT_VIOLATION, exception.reason)
-            assertEquals("provinces", exception.table)
-            assertNotNull(exception.constraint) // Usually provinces_pkey
-            assertEquals("public", exception.schema)
-        }
-    }
-
-    @Test
-    fun `should throw FOREIGN_KEY_VIOLATION`() {
-        openSession().use { session ->
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("INSERT INTO governors (id, province_id, cognomen, term_years) VALUES (1, 999, 'Varus', 5)")
-                    .execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, exception.reason)
-            assertEquals("governors", exception.table)
-            assertNotNull(exception.constraint)
-            assertEquals("public", exception.schema)
-        }
-    }
-
-    @Test
-    fun `should throw FOREIGN_KEY_VIOLATION deleting a row a NO ACTION key references`() {
-        openSession().use { session ->
-            session.createNativeQuery("INSERT INTO provinces (id) VALUES (1)").execute()
-            session.createNativeQuery("INSERT INTO governors (id, province_id, cognomen, term_years) VALUES (1, 1, 'Varus', 5)")
-                .execute()
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("DELETE FROM provinces WHERE id = 1").execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, exception.reason)
-            assertEquals("23503", exception.sqlState)
-            assertEquals("governors", exception.table)
-            assertNotNull(exception.constraint)
-            assertEquals("public", exception.schema)
-        }
-    }
-
-    @Test
-    fun `should throw FOREIGN_KEY_VIOLATION deleting a row a RESTRICT key references`() {
-        openSession().use { session ->
-            session.createNativeQuery("INSERT INTO provinces (id) VALUES (1)").execute()
-            session.createNativeQuery("INSERT INTO garrisons (id, province_id) VALUES (1, 1)").execute()
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("DELETE FROM provinces WHERE id = 1").execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.FOREIGN_KEY_VIOLATION, exception.reason)
-            assertEquals("23001", exception.sqlState)
-            assertEquals("garrisons", exception.table)
-            assertNotNull(exception.constraint)
-            assertEquals("public", exception.schema)
-        }
-    }
-
-    @Test
-    fun `should throw NOT_NULL_VIOLATION`() {
-        openSession().use { session ->
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("INSERT INTO governors (id, province_id, cognomen, term_years) VALUES (1, NULL, NULL, 5)")
-                    .execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.NOT_NULL_VIOLATION, exception.reason)
-            assertEquals("governors", exception.table)
-            assertEquals("cognomen", exception.column)
-            assertEquals("public", exception.schema)
-        }
-    }
-
-    @Test
-    fun `should throw CHECK_CONSTRAINT_VIOLATION`() {
-        openSession().use { session ->
-
-            val exception = assertFailsWith<ConstraintViolationException> {
-                session.createNativeQuery("INSERT INTO governors (id, province_id, cognomen, term_years) VALUES (1, NULL, 'Varus', 0)")
-                    .execute()
-            }
-            logger.error(exception) { "" }
-            assertEquals(ConstraintViolationExceptionReason.CHECK_CONSTRAINT_VIOLATION, exception.reason)
-            assertEquals("governors", exception.table)
-            assertNotNull(exception.constraint)
-            assertEquals("public", exception.schema)
+            assertAll(violations.map { violation ->
+                {
+                    val exception = assertFailsWith<ConstraintViolationException>(violation.sql) {
+                        session.createNativeQuery(violation.sql).execute()
+                    }
+                    logger.error(exception) { "" }
+                    assertEquals(violation.reason, exception.reason)
+                    assertEquals(violation.sqlState, exception.sqlState)
+                    assertEquals("public", exception.schema)
+                    assertEquals(violation.table, exception.table)
+                    assertEquals(violation.constraint, exception.constraint)
+                    assertEquals(violation.column, exception.column)
+                }
+            })
         }
     }
 }

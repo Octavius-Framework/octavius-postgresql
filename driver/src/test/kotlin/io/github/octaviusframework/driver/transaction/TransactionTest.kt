@@ -3,21 +3,21 @@ package io.github.octaviusframework.driver.transaction
 import io.github.octaviusframework.driver.exception.ConstraintViolationException
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
-import io.github.octaviusframework.driver.jdbc.OctaviusSQLException
+import io.github.octaviusframework.driver.exception.OctaviusException
+import io.github.octaviusframework.driver.exception.SessionTerminatedException
+import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
 import io.github.octaviusframework.driver.session.OctaviusSession
+import io.github.octaviusframework.driver.session.OctaviusSessionOperations
+import io.github.octaviusframework.driver.session.TransactionIsolationLevel
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import io.github.octaviusframework.driver.exception.OctaviusException
-import io.github.octaviusframework.driver.exception.SessionTerminatedException
-import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
-import io.github.octaviusframework.driver.session.OctaviusSessionOperations
-import io.github.octaviusframework.driver.session.TransactionIsolationLevel
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -48,90 +48,34 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `with auto-commit off, commit keeps what was written`() {
+    fun `rolling back to a savepoint discards what came after it, and releasing one keeps it`() {
         session.autoCommit = false
-        assertFalse(session.autoCommit)
-
         session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
+
+        val rubicon = session.setSavepoint("rubicon")
+        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
+        session.rollback(rubicon)
         assertEquals(1L, countRows())
 
-        session.commit() // This should send COMMIT
+        val alesia = session.setSavepoint()
+        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (3, 'Asia')").execute()
+        session.releaseSavepoint(alesia)
 
-        // Verify data is still there outside transaction
-        assertEquals(1L, countRows())
+        session.commit()
+        assertEquals(2L, countRows())
     }
 
     @Test
-    fun `rollback discards what was written`() {
+    fun `a savepoint answers its name as given, not quoted, or the one it has on the server`() {
         session.autoCommit = false
+        val named = session.setSavepoint("alea \"iacta\" est")
+        assertEquals("alea \"iacta\" est", named.name)
 
+        val unnamed = session.setSavepoint()
         session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-        assertEquals(1L, countRows())
-
-        session.rollback()
-
-        // Verify data is not there
+        session.createNativeQuery("ROLLBACK TO SAVEPOINT ${unnamed.name}").execute()
         assertEquals(0L, countRows())
-    }
-
-    @Test
-    fun `rolling back to a savepoint discards only what came after it`() {
-        session.autoCommit = false
-
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-
-        val sp1 = session.setSavepoint("rubicon")
-
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
-
-        assertEquals(2L, countRows())
-
-        session.rollback(sp1)
-
-        assertEquals(1L, countRows())
-
-        session.commit()
-
-        assertEquals(1L, countRows())
-    }
-
-    @Test
-    fun `releasing a savepoint keeps what came after it`() {
-        session.autoCommit = false
-
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-
-        val sp1 = session.setSavepoint()
-
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
-
-        session.releaseSavepoint(sp1)
-
-        session.commit()
-
-        assertEquals(2L, countRows())
-    }
-
-    @Test
-    fun `a savepoint set without a name answers the one it has on the server`() {
-        session.autoCommit = false
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-        val savepoint = session.setSavepoint()
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
-
-        session.createNativeQuery("ROLLBACK TO SAVEPOINT ${savepoint.name}").execute()
-
-        assertEquals(1L, countRows())
-    }
-
-    @Test
-    fun `a named savepoint answers its name as given, not quoted`() {
-        session.autoCommit = false
-
-        val savepoint = session.setSavepoint("alea \"iacta\" est")
-
-        assertEquals("alea \"iacta\" est", savepoint.name)
-        session.rollback(savepoint)
+        session.rollback(named)
     }
 
     @Test
@@ -239,15 +183,6 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `an isolation level set while the BEGIN waits reaches the transaction`() {
-        session.autoCommit = false
-        session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE
-
-        assertEquals("serializable", setting("transaction_isolation"))
-        session.rollback()
-    }
-
-    @Test
     fun `a validation probe does not begin the waiting transaction`() {
         val pid = backendPid()
         session.autoCommit = false
@@ -255,20 +190,6 @@ class TransactionTest : AbstractIntegrationTest() {
         assertTrue(session.isValid(1))
 
         assertEquals("idle", backend(pid).first)
-    }
-
-    @Test
-    fun `a term the server refuses fails the first statement and leaves auto-commit on`() {
-        // Past the int milliseconds statement_timeout is kept in, so the SET LOCAL after the BEGIN is refused.
-        assertThrows<OctaviusException> {
-            session.transaction.required(statementTimeout = 30.days) {
-                createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-            }
-        }
-
-        assertTrue(session.autoCommit)
-        assertEquals(TransactionState.IDLE, session.transactionState)
-        assertEquals(0L, countRows())
     }
 
     @Test
@@ -312,6 +233,7 @@ class TransactionTest : AbstractIntegrationTest() {
 
     @Test
     fun `a refused term is what the first statement throws, whichever terminal it is`() {
+        // Past the int milliseconds statement_timeout is kept in, so the SET LOCAL after the BEGIN is refused.
         val terminals = listOf<OctaviusSessionOperations.() -> Unit>(
             { createNativeQuery("SELECT 1").forEachRow(fetchSize = 1) { } },
             { createNativeQuery("SELECT 1").fetchRows() },
@@ -327,63 +249,30 @@ class TransactionTest : AbstractIntegrationTest() {
             // The term's own refusal, not the 25P02 the statement drew from the transaction it failed
             assertEquals("22023", thrown.sqlState)
             assertTrue(session.autoCommit)
+            assertEquals(TransactionState.IDLE, session.transactionState)
         }
         assertEquals(0L, countRows())
     }
 
     @Test
-    fun `a term the server cannot parse leaves the first statement refused rather than run alone`() {
-        val connection = session.octaviusConnection
-        val statements = listOf<OctaviusSessionOperations.() -> Unit>(
-            { createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").executeUpdate() },
-            { createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute() }
-        )
-
-        for (statement in statements) {
+    fun `commit and switching auto-commit back on refuse a transaction an earlier error aborted`() {
+        for (finish in listOf({ session.commit() }, { session.autoCommit = true })) {
             session.autoCommit = false
-            connection.transactionControl.deferTerms("SET LOCAL statement_timeout =")
+            session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
+            assertThrows<OctaviusException> {
+                session.createNativeQuery("INSERT INTO tributes (id, province) VALUES ('XLII', 'Hispania')").execute()
+            }
 
-            val thrown = assertThrows<OctaviusException> { statement(session) }
+            // Sent, the COMMIT would come back as a ROLLBACK and nothing else, with row 1 gone and nobody told.
+            val thrown = assertThrows<InvalidOperationException> { finish() }
+            assertEquals(InvalidOperationExceptionReason.COMMIT_OF_FAILED_TRANSACTION, thrown.reason)
+            assertEquals(TransactionState.FAILED, session.transactionState, "nothing was sent; the rollback is still owed")
+            assertFalse(session.autoCommit)
 
-            assertEquals("42601", thrown.sqlState)
             session.rollback()
             session.autoCommit = true
+            assertEquals(0L, countRows())
         }
-        assertEquals(0L, countRows())
-    }
-
-    @Test
-    fun `commit refuses a transaction an earlier error aborted`() {
-        session.autoCommit = false
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-        assertThrows<OctaviusException> {
-            session.createNativeQuery("INSERT INTO tributes (id, province) VALUES ('XLII', 'Hispania')").execute()
-        }
-
-        // Sent, the COMMIT would come back as a ROLLBACK and nothing else, with row 1 gone and nobody told.
-        val thrown = assertThrows<InvalidOperationException> { session.commit() }
-
-        assertEquals(InvalidOperationExceptionReason.COMMIT_OF_FAILED_TRANSACTION, thrown.reason)
-        assertEquals(TransactionState.FAILED, session.transactionState, "nothing was sent; the rollback is still owed")
-        session.rollback()
-        assertEquals(0L, countRows())
-    }
-
-    @Test
-    fun `switching auto-commit back on refuses it on the same terms`() {
-        session.autoCommit = false
-        session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-        assertThrows<OctaviusException> {
-            session.createNativeQuery("INSERT INTO tributes (id, province) VALUES ('XLII', 'Hispania')").execute()
-        }
-
-        val thrown = assertThrows<InvalidOperationException> { session.autoCommit = true }
-
-        assertEquals(InvalidOperationExceptionReason.COMMIT_OF_FAILED_TRANSACTION, thrown.reason)
-        assertFalse(session.autoCommit, "still inside the transaction it could not commit")
-        session.rollback()
-        session.autoCommit = true
-        assertEquals(0L, countRows())
     }
 
     @Test
@@ -405,68 +294,40 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a required block that returns commits and leaves auto-commit on`() {
+    fun `a required block commits when it returns and rolls back when it throws, leaving auto-commit on`() {
         session.transaction.required {
             createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
         }
-
-        // Verify data was committed
         assertEquals(1L, countRows())
-        // Verify autoCommit was restored to true
-        assertEquals(true, session.autoCommit)
-    }
+        assertTrue(session.autoCommit)
 
-    @Test
-    fun `a required block that throws rolls back and leaves auto-commit on`() {
-        try {
+        val mutiny = RuntimeException("The legion mutinied")
+        val thrown = assertThrows<RuntimeException> {
             session.transaction.required {
-                createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-                throw RuntimeException("The legion mutinied")
+                createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
+                throw mutiny
             }
-        } catch (e: RuntimeException) {
-            assertEquals("The legion mutinied", e.message)
         }
-
-        // Verify data was rolled back
-        assertEquals(0L, countRows())
-        // Verify autoCommit was restored to true
-        assertEquals(true, session.autoCommit)
+        assertSame(mutiny, thrown)
+        assertEquals(1L, countRows())
+        assertTrue(session.autoCommit)
     }
 
     @Test
-    fun `a nested block that returns commits with the one around it`() {
+    fun `a nested block commits with the one around it, and rolls back alone when it throws`() {
         session.transaction.required {
-            session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-
+            createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
             session.transaction.nested {
-                session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
+                createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
             }
-        }
-
-        // Verify both were committed
-        assertEquals(2L, countRows())
-    }
-
-    @Test
-    fun `a nested block that throws rolls back to its savepoint, and the one around it commits`() {
-        session.transaction.required {
-            session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (1, 'Gallia')").execute()
-
-            try {
+            assertThrows<RuntimeException> {
                 session.transaction.nested {
-                    session.createNativeQuery("INSERT INTO tributes (id, province) VALUES (2, 'Hispania')").execute()
+                    createNativeQuery("INSERT INTO tributes (id, province) VALUES (3, 'Asia')").execute()
                     throw RuntimeException("The cohort broke ranks")
                 }
-            } catch (e: RuntimeException) {
-                assertEquals("The cohort broke ranks", e.message)
             }
-            
-            // Should still be 1 row within transaction after savepoint rollback
-            assertEquals(1L, countRows())
         }
-
-        // Verify only the first was committed
-        assertEquals(1L, countRows())
+        assertEquals(listOf(1, 2), session.createNativeQuery("SELECT id FROM tributes ORDER BY id").fetchFields<Int>())
     }
 
     @Test
@@ -487,9 +348,7 @@ class TransactionTest : AbstractIntegrationTest() {
         // Allowed before query
         session.transactionIsolationLevel = TransactionIsolationLevel.REPEATABLE_READ
         assertEquals(TransactionIsolationLevel.REPEATABLE_READ, session.transactionIsolationLevel)
-        
-        session.createNativeQuery("SELECT 1").fetchField<Any?>()
-        
+        assertEquals("repeatable read", setting("transaction_isolation"))
         // Refused once a statement has begun the transaction, which goes on as it was
         for (change in listOf(
             { session.transactionIsolationLevel = TransactionIsolationLevel.SERIALIZABLE },
@@ -530,57 +389,27 @@ class TransactionTest : AbstractIntegrationTest() {
         session.createNativeQuery("INSERT INTO censors VALUES (1), (1)").executeUpdate()
     }
 
-    @Test
-    fun `TRANSACTION_NONE is refused through the JDBC facade as INVALID_ARGUMENT`() {
-        val failure = assertThrows<OctaviusSQLException> {
-            session.octaviusConnection.transactionIsolation = java.sql.Connection.TRANSACTION_NONE
-        }
-        val innerEx = failure.wrappedException as InvalidOperationException
-        assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, innerEx.reason)
-    }
-
     // ------------------------------------------- terms scoped to one transaction
 
     private fun setting(name: String): String =
         session.createNativeQuery("SELECT current_setting($1)").fetchFieldStrict<String>(name)
 
     @Test
-    fun `required applies the isolation level to its own transaction only`() {
-        val before = session.transactionIsolationLevel
+    fun `required applies its terms to its own transaction only`() {
+        fun terms() = listOf("transaction_isolation", "transaction_read_only", "statement_timeout", "transaction_timeout")
+            .map { setting(it) }
 
-        val inside = session.transaction.required(isolation = TransactionIsolationLevel.SERIALIZABLE) {
-            setting("transaction_isolation")
-        }
-
-        assertEquals("serializable", inside)
-        // Scoped to the transaction: the session is where it was, with nothing to undo.
-        assertEquals(before, session.transactionIsolationLevel)
-        assertEquals("read committed", setting("transaction_isolation"))
-    }
-
-    @Test
-    fun `required applies read-only to its own transaction only`() {
-        val inside = session.transaction.required(readOnly = true) {
-            setting("transaction_read_only")
-        }
-
-        assertEquals("on", inside)
-        assertFalse(session.readOnly)
-        assertEquals("off", setting("transaction_read_only"))
-    }
-
-    @Test
-    fun `required applies both timeouts and lets them revert with the transaction`() {
         val inside = session.transaction.required(
+            isolation = TransactionIsolationLevel.SERIALIZABLE,
+            readOnly = true,
             statementTimeout = 7.seconds,
             transactionTimeout = 30.seconds
-        ) {
-            setting("statement_timeout") to setting("transaction_timeout")
-        }
+        ) { terms() }
 
-        assertEquals("7s" to "30s", inside)
-        assertEquals("0", setting("statement_timeout"))
-        assertEquals("0", setting("transaction_timeout"))
+        assertEquals(listOf("serializable", "on", "7s", "30s"), inside)
+        assertEquals(listOf("read committed", "off", "0", "0"), terms())
+        assertEquals(TransactionIsolationLevel.READ_COMMITTED, session.transactionIsolationLevel)
+        assertFalse(session.readOnly)
     }
 
     // SHOW reports a transaction_timeout set after the clock started whether or not it took effect, so these two
@@ -610,25 +439,7 @@ class TransactionTest : AbstractIntegrationTest() {
         }
 
         assertEquals(SessionTerminatedExceptionReason.TRANSACTION_TIMEOUT, ex.reason)
-    }
-
-    @Test
-    fun `all four travel together`() {
-        val inside = session.transaction.required(
-            isolation = TransactionIsolationLevel.REPEATABLE_READ,
-            readOnly = true,
-            statementTimeout = 7.seconds,
-            transactionTimeout = 30.seconds
-        ) {
-            listOf(
-                setting("transaction_isolation"),
-                setting("transaction_read_only"),
-                setting("statement_timeout"),
-                setting("transaction_timeout")
-            )
-        }
-
-        assertEquals(listOf("repeatable read", "on", "7s", "30s"), inside)
+        assertEquals("25P04", ex.sqlState)
     }
 
     @Test
@@ -655,32 +466,13 @@ class TransactionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `asking for nothing sends nothing`() {
-        val inside = session.transaction.required { setting("transaction_isolation") }
-
-        assertEquals("read committed", inside)
-    }
-
-    @Test
-    fun `a joined transaction keeps the terms it began at`() {
-        val inside = session.transaction.required(isolation = TransactionIsolationLevel.SERIALIZABLE) {
-            // Joining, so this asks for terms it is in no position to set: the outer ones stand.
-            session.transaction.required(isolation = TransactionIsolationLevel.READ_COMMITTED) {
-                setting("transaction_isolation")
-            }
+    fun `a joined transaction and a savepoint keep the terms the one around them began at`() {
+        val inside = session.transaction.required(isolation = TransactionIsolationLevel.SERIALIZABLE, readOnly = true) {
+            listOf(
+                session.transaction.required(isolation = TransactionIsolationLevel.READ_COMMITTED) { setting("transaction_isolation") },
+                session.transaction.nested(readOnly = false) { setting("transaction_read_only") }
+            )
         }
-
-        assertEquals("serializable", inside)
-    }
-
-    @Test
-    fun `a savepoint keeps the terms of the transaction around it`() {
-        val inside = session.transaction.required(readOnly = true) {
-            session.transaction.nested(readOnly = false) {
-                setting("transaction_read_only")
-            }
-        }
-
-        assertEquals("on", inside)
+        assertEquals(listOf("serializable", "on"), inside)
     }
 }

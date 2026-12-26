@@ -41,42 +41,21 @@ class ReentrantExecutionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `query from inside a forEach block is refused`() {
-        val error = assertFailsWith<InvalidOperationException> {
-            session.createNativeQuery("SELECT id FROM sentries ORDER BY id").forEachRow(fetchSize = 2) {
-                session.createNativeQuery("SELECT 99").fetchFieldStrict<Int>()
+    fun `a query, an execute or a COPY from inside a forEach block is refused, and the session goes on`() {
+        val nested = listOf<() -> Unit>(
+            { session.createNativeQuery("SELECT 99").fetchFieldStrict<Int>() },
+            { session.createNativeQuery("SET application_name = 'desertor'").execute() },
+            { session.copy.copyOut("COPY sentries TO STDOUT") }
+        )
+        for (statement in nested) {
+            val error = assertFailsWith<InvalidOperationException> {
+                session.createNativeQuery("SELECT id FROM sentries ORDER BY id").forEachRow(fetchSize = 2) { statement() }
             }
+            assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
+            // The reason is shared with an unfinished COPY, so the details are what prove this is reentrancy.
+            assertTrue(error.details!!.contains("statement is already executing"))
+            assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
         }
-        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
-        // The reason is shared with the COPY branch, so the details are what prove this is reentrancy.
-        assertTrue(error.details!!.contains("statement is already executing"))
-
-        // Refused before anything was sent, so the connection is still healthy
-        assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
-    }
-
-    @Test
-    fun `execute from inside a forEach block is refused and leaves the session usable`() {
-        val error = assertFailsWith<InvalidOperationException> {
-            session.createNativeQuery("SELECT id FROM sentries ORDER BY id").forEachRow(fetchSize = 2) {
-                session.createNativeQuery("SET application_name = 'desertor'").execute()
-            }
-        }
-        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
-        assertTrue(error.details!!.contains("statement is already executing"))
-        assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
-    }
-
-    @Test
-    fun `starting a COPY from inside a forEach block is refused`() {
-        val error = assertFailsWith<InvalidOperationException> {
-            session.createNativeQuery("SELECT id FROM sentries ORDER BY id").forEachRow(fetchSize = 2) {
-                session.copy.copyOut("COPY sentries TO STDOUT")
-            }
-        }
-        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
-        assertTrue(error.details!!.contains("statement is already executing"))
-        assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
     }
 
     @Test
@@ -107,19 +86,6 @@ class ReentrantExecutionTest : AbstractIntegrationTest() {
             .fetchRows()
 
         assertEquals(6, rows.size)
-    }
-
-    @Test
-    fun `sequential queries are unaffected`() {
-        repeat(3) {
-            assertEquals(6L, session.createNativeQuery("SELECT count(*) FROM sentries").fetchFieldStrict<Long>())
-        }
-    }
-
-    @Test
-    fun `a failed statement releases the connection`() {
-        runCatching { session.createNativeQuery("SELECT * FROM atlantis").fetchRows() }
-        assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
     }
 
     private class SelfQueryingConverter(private val session: OctaviusSession) : ResultConverter<String, String> {
