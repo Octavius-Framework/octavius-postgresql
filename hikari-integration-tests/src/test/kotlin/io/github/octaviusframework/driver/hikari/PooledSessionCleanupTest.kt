@@ -2,14 +2,20 @@ package io.github.octaviusframework.driver.hikari
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.github.octaviusframework.driver.exception.InvalidOperationException
+import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.jdbc.getOctaviusSession
 import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.driver.session.TransactionState
 import io.github.octaviusframework.testsupport.TestDatabase
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A pooled connection outlives the session borrowed through it, so whatever that session left
@@ -63,6 +69,34 @@ class PooledSessionCleanupTest {
             }
 
             ds.getOctaviusSession().use { second -> assertEquals(0L, second.listeningChannels()) }
+        }
+    }
+
+    // ------------------------------------------------------------ handles that outlive the session
+
+    @Test
+    fun `what was taken from a closed session does not run on the next borrower's connection`() {
+        pool().use { pool ->
+            val first = pool.getOctaviusSession()
+            val native = first.createNativeQuery("SELECT 1")
+            val named = first.createNamedQuery("SELECT @n::int")
+            val copy = first.copy
+            val notifications = first.notifications
+            first.close()
+
+            val calls = mapOf<String, () -> Any?>(
+                "a native query" to { native.fetchField<Int>() },
+                "a native query's execute" to { native.execute(ignoreRows = true) },
+                "a named query" to { named.fetchField<Int>("n" to 1) },
+                "a COPY" to { copy.copyOut("COPY (SELECT 1) TO STDOUT") },
+                "a listener loop" to { runBlocking { withTimeout(2.seconds) { notifications.runListenerLoop(100) } } },
+            )
+            pool.getOctaviusSession().use {
+                for ((what, call) in calls) {
+                    val refused = assertFailsWith<InvalidOperationException>(what) { call() }
+                    assertEquals(InvalidOperationExceptionReason.RESOURCE_CLOSED, refused.reason, what)
+                }
+            }
         }
     }
 

@@ -127,6 +127,26 @@ class DefaultSessionProviderNestingTest : AbstractIntegrationTest() {
         }
     }
 
+    @Test
+    fun `a NESTED transaction takes its savepoint in one begun through the session itself`() {
+        withProbeTable { db ->
+            fun record(tag: String) = db.rawQuery("INSERT INTO probe_rows VALUES (@tag)").executeUpdate("tag" to tag)
+
+            db.execute {
+                transaction.required {
+                    record("kept")
+                    assertFailsWith<IllegalStateException> {
+                        db.transaction(propagation = TransactionPropagation.NESTED) {
+                            record("gone")
+                            error("back to the savepoint")
+                        }
+                    }
+                }
+            }
+            assertEquals(listOf("kept"), db.rawQuery("SELECT tag FROM probe_rows").fetchFields<String>())
+        }
+    }
+
     // --- Querying from inside a result -------------------------------------------------------------
     //
     // A client query made from inside a `forEach*` block runs on the session the walk is reading from,

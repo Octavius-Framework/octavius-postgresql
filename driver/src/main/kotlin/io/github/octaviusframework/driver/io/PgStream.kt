@@ -169,10 +169,12 @@ internal class PgStream(
     val cancelsInFlight = AtomicInteger()
 
     /**
-     * Refuses a second exchange or transfer while one runs, which [lock] cannot: it is reentrant, and the thread
-     * running a callback is the one that holds it.
+     * Refuses a broken stream, and a second exchange or transfer while one runs, which [lock] cannot: it is
+     * reentrant, and the thread running a callback is the one that holds it. Asked under [lock], since the exchange
+     * waited for may be the one that broke the stream.
      */
     fun checkAvailable() {
+        checkIntact()
         if (copyInProgress) {
             throw InvalidOperationException(
                 InvalidOperationExceptionReason.CONNECTION_BUSY,
@@ -193,6 +195,7 @@ internal class PgStream(
     /**
      * Starts an exchange, paired with [endExchange] in a `finally`, after [readUnsolicited].
      *
+     * @throws NetworkException if the stream broke earlier.
      * @throws SessionTerminatedException if the server ended the session while nobody was reading.
      */
     fun beginExchange() {
@@ -228,31 +231,32 @@ internal class PgStream(
         }
 
     /**
-     * Runs [block] under the read timeout [ms], then returns the socket to [networkTimeout] as it stands by then, so
-     * a timeout set meanwhile from another thread is not lost.
+     * Runs [block] under the read timeout [ms], then returns the socket to the one of the [withReadTimeout] around
+     * this, or else to [networkTimeout] as it stands by then, so a timeout set meanwhile from another thread is not
+     * lost.
      */
     fun <T> withReadTimeout(ms: Int, block: () -> T): T {
-        timeoutLock.withLock {
+        val outer = timeoutLock.withLock {
             applyTimeout(ms)
-            temporaryTimeout = ms
+            temporaryTimeout.also { temporaryTimeout = ms }
         }
         val result = try {
             block()
         } catch (t: Throwable) {
             try {
-                endTemporaryTimeout()
+                returnToTimeout(outer)
             } catch (restore: Exception) {
                 t.addSuppressed(restore)
             }
             throw t
         }
-        endTemporaryTimeout()
+        returnToTimeout(outer)
         return result
     }
 
-    private fun endTemporaryTimeout() = timeoutLock.withLock {
-        temporaryTimeout = null
-        applyTimeout(configuredTimeout)
+    private fun returnToTimeout(outer: Int?) = timeoutLock.withLock {
+        temporaryTimeout = outer
+        applyTimeout(outer ?: configuredTimeout)
     }
 
     private fun applyTimeout(ms: Int) {
@@ -714,6 +718,15 @@ internal class PgStream(
     @Volatile
     var brokenBecause: String? = null
         private set
+
+    /** Raises `CONNECTION_ERROR` (`08006`) with [brokenBecause] in `details` if the stream broke. */
+    fun checkIntact() {
+        if (isBroken) throw NetworkException(
+            NetworkExceptionReason.CONNECTION_ERROR,
+            details = "This connection broke earlier. $brokenBecause",
+            sqlState = "08006"
+        )
+    }
 
     /** Marks the stream broken, keeping [because] unless something broke it first. */
     private fun markBroken(because: String) {

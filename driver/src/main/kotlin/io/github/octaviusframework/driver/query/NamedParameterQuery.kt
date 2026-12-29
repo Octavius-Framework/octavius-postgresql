@@ -4,14 +4,13 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.OctaviusException
-import io.github.octaviusframework.driver.execution.QueryExecutor
 import io.github.octaviusframework.driver.parser.ParsedSql
 import io.github.octaviusframework.driver.parser.SqlParameterParser
 
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.row.Rows
 import io.github.octaviusframework.driver.type.PgType
-import io.github.octaviusframework.driver.registry.TypeManager
+import io.github.octaviusframework.driver.session.OctaviusSession
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -25,9 +24,8 @@ import kotlin.reflect.typeOf
  */
 class NamedParameterQuery internal constructor(
     sql: String,
-    queryExecutor: QueryExecutor,
-    typeManager: TypeManager
-) : Query<NamedParameterQuery>(sql, queryExecutor, typeManager) {
+    session: OctaviusSession
+) : Query<NamedParameterQuery>(sql, session) {
 
     internal fun prepareNamedQuery(params: Map<String, Any?>): Pair<ParsedSql, Array<out Any?>> {
         val parsed = SqlParameterParser.parse(sql)

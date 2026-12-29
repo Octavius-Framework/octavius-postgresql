@@ -251,9 +251,8 @@ session.createNativeQuery("""
 PostgreSQL runs such a script in an implicit transaction, so a statement failing halfway takes the ones before it down
 with it. Inside `transaction.required { }` it joins the transaction already open.
 
-A statement that returns rows is refused with `InvalidOperationException(RESULT_MISMATCH)`.
-`execute(ignoreRows = true)` drops the rows instead, which a script from `pg_dump` needs, with its
-`SELECT pg_catalog.setval(...)` for every sequence. A `COPY` is refused either way: it runs through
+A statement that returns rows is refused with `InvalidOperationException(RESULT_MISMATCH)`, and
+`execute(ignoreRows = true)` drops the rows instead. A `COPY` is refused either way: it runs through
 [`session.copy`](copy.md#error-handling).
 
 The Extended Query Protocol, which the `fetch*` family and `executeUpdate()` go through, takes one statement, so

@@ -15,11 +15,47 @@
 - **[BREAKING]** `InvalidOperationExceptionReason.UNEXPECTED_RESULT` is now `RESULT_MISMATCH`, which also covers rows
   that were expected and cannot come.
 
+#### Fixed
+
+- After a read timed out, everything on the session fails with `NetworkException(CONNECTION_ERROR)`. A query object made
+  before the timeout, a query waiting in another thread and a `COPY` still ran, and could read the answer of the query
+  that had timed out as their own.
+
+- A query, a `CopyManager` and a `NotificationManager` kept past the `close()` of their session are refused with
+  `InvalidOperationException(RESOURCE_CLOSED)`, where they ran on the connection of the pool's next borrower, inside its
+  transaction.
+
+- `isValid(timeout)` keeps to its timeout over TLS when a notification has arrived on a connection that then died. It
+  waited for as long as `networkTimeout` allowed, which by default is for good.
+
+- What a data class throws as it is built, such as a `require` in its `init`, is the `cause` of the
+  `MappingException(CONVERSION_ERROR)`, with its message in `details`, where that was an `InvocationTargetException` and
+  `null`.
+
 ### Client
 
 #### Added
 
 - `fetchRows` of a query and of a plan's step returns the driver's `Rows`, with the `metadata` of an empty result.
+
+#### Fixed
+
+- `NESTED` takes a savepoint in a transaction begun with the session's own `transaction.required` inside `db.execute`,
+  where it joined it: work of a block that threw was committed with the rest.
+
+- An empty list of a class registered in `dynamicTypes`, or of a sealed one over such classes, goes through `toDataMap`
+  as a `dynamic_dto[]`, where it was refused with `TypeException(TYPE_NOT_FOUND)`.
+
+- A class registered in `dynamicTypes` is written where the declared type is a domain over `dynamic_dto`, an attribute
+  of a composite included.
+
+### Migrations
+
+#### Fixed
+
+- A file with a quote, a dollar quote or a block comment that never closes is refused with
+  `MigrationException(INVALID_MIGRATION)` naming the file and the line, where it was a `StatementException` naming
+  neither.
 
 ## Version 2.18.0 (v2.18.0) (2026-12-26)
 

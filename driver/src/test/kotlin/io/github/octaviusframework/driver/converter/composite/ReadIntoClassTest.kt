@@ -8,6 +8,7 @@ import kotlinx.datetime.LocalDate
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 /**
  * A composite and an anonymous `ROW(...)` of keys and values read into the data class asked for with nothing
@@ -22,6 +23,12 @@ class ReadIntoClassTest : AbstractIntegrationTest() {
     data class LandGrant(val province: String, val iugera: Int, val grantedOn: LocalDate? = null)
     data class Settlement(val cognomen: String, val grants: List<LandGrant>, val tribute: Tribute)
     data class Allotment(val province: String, val iugera: Int = 0)
+
+    data class Levy(val strength: Int, val province: String = "Italia") {
+        init {
+            require(strength > 0) { "a levy raises somebody" }
+        }
+    }
 
     override val schema = """
         CREATE TYPE tribute AS (amount int, currency text);
@@ -66,6 +73,19 @@ class ReadIntoClassTest : AbstractIntegrationTest() {
     fun `the driver's container is still there when asked for by name`() {
         val raw = read<PgComposite>("SELECT ROW(40, 'denarius')::tribute")
         assertEquals(listOf<Any?>(40, "denarius"), raw.fields.toList())
+    }
+
+    @Test
+    fun `a value the class refuses as it is built fails with the class's own exception as the cause`() {
+        // With every property given, and with one left to its default, which is built another way.
+        for (columns in listOf("-1 AS strength, 'Gallia' AS province", "-1 AS strength")) {
+            val e = openSession().use {
+                assertFailsWith<MappingException>(columns) { it.createNativeQuery("SELECT $columns").fetchObject<Levy>() }
+            }
+
+            assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason, columns)
+            assertEquals("a levy raises somebody", assertIs<IllegalArgumentException>(e.cause, columns).message)
+        }
     }
 
     // --- Records --------------------------------------------------------------------------------------

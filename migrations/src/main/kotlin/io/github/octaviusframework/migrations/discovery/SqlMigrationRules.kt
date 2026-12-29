@@ -1,6 +1,8 @@
 package io.github.octaviusframework.migrations.discovery
 
+import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.parser.SqlScript
+import io.github.octaviusframework.driver.parser.SqlStatement
 import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.invalidMigration
 
@@ -76,10 +78,11 @@ internal object SqlMigrationRules {
      * recorded as applied whole. Without a transaction it is no better: a `BEGIN` there wraps the rest of
      * the file, which is the one thing the file asked not to happen.
      *
-     * @throws MigrationException `INVALID_MIGRATION` naming the statement and where it is.
+     * @throws MigrationException `INVALID_MIGRATION` naming the statement and where it is, or the line of a quote, a
+     *   dollar quote or a block comment that never closes, past which there are no statements to look at.
      */
     fun refuseTransactionControl(content: String, origin: String) {
-        for (statement in SqlScript.split(content)) {
+        for (statement in statementsOf(content, origin)) {
             val keyword = statement.keyword ?: continue
             if (keyword in TRANSACTION_CONTROL) {
                 throw invalidMigration(
@@ -91,6 +94,13 @@ internal object SqlMigrationRules {
                 )
             }
         }
+    }
+
+    private fun statementsOf(content: String, origin: String): List<SqlStatement> = try {
+        SqlScript.split(content)
+    } catch (e: StatementException) {
+        val line = content.take(e.position!! - 1).count { it == '\n' } + 1
+        throw invalidMigration(origin, "${e.details}, opened on line $line.")
     }
 
     /** The directive named by a comment line, or `null` where the line is an ordinary comment. */

@@ -6,13 +6,13 @@ import io.github.octaviusframework.driver.exception.DataException
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
-import io.github.octaviusframework.driver.execution.QueryExecutor
 import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.message.backend.*
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyDataMessage
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyDoneMessage
 import io.github.octaviusframework.driver.message.frontend.FrontendCopyFailMessage
 import io.github.octaviusframework.driver.message.frontend.SimpleQueryMessage
+import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.InputStream
 import java.io.OutputStream
@@ -24,10 +24,7 @@ private val logger = KotlinLogging.logger {}
  * Runs `COPY … FROM STDIN` and `COPY … TO STDOUT` on this session. With auto-commit off, a `COPY` begins the
  * transaction like any other statement.
  */
-class CopyManager internal constructor(
-    private val stream: PgStream,
-    private val queryExecutor: QueryExecutor
-) {
+class CopyManager internal constructor(private val session: OctaviusSession) {
 
     companion object {
         /** Chunk size of the [InputStream] overload of [copyIn]. */
@@ -40,7 +37,7 @@ class CopyManager internal constructor(
      *
      * @throws InvalidOperationException `RESULT_MISMATCH` if [sql] did not start a COPY IN.
      */
-    fun copyIn(sql: String): CopyIn = start<CopyInResponseMessage, CopyIn>(sql, "COPY IN") { CopyIn(stream) }
+    fun copyIn(sql: String): CopyIn = start<CopyInResponseMessage, CopyIn>(sql, "COPY IN", ::CopyIn)
 
     /**
      * Starts [sql], a `COPY … TO STDOUT`, and returns the handle to read it through. The connection runs nothing
@@ -48,13 +45,17 @@ class CopyManager internal constructor(
      *
      * @throws InvalidOperationException `RESULT_MISMATCH` if [sql] did not start a COPY OUT.
      */
-    fun copyOut(sql: String): CopyOut = start<CopyOutResponseMessage, CopyOut>(sql, "COPY OUT") { CopyOut(stream) }
+    fun copyOut(sql: String): CopyOut = start<CopyOutResponseMessage, CopyOut>(sql, "COPY OUT", ::CopyOut)
 
     /**
      * Sends [sql] and, once the server answers with an [R], returns the handle [handle] makes. A server that ran it
      * to the end without one raises its error, or `RESULT_MISMATCH` where it had none.
      */
-    private inline fun <reified R : BackendMessage, H> start(sql: String, kind: String, handle: () -> H): H {
+    private inline fun <reified R : BackendMessage, H> start(sql: String, kind: String, handle: (PgStream) -> H): H {
+        // The manager may outlive its session.
+        session.checkOpen()
+        val stream = session.octaviusConnection.stream
+        val queryExecutor = session.octaviusConnection.queryExecutor
         stream.lock.lock()
         try {
             stream.checkAvailable()
@@ -68,7 +69,7 @@ class CopyManager internal constructor(
                 when (val msg = stream.receiveMessage()) {
                     is R -> {
                         logger.debug { "[PID: ${stream.processId}] $kind started:\n$sql" }
-                        return handle()
+                        return handle(stream)
                     }
                     // Where a COPY OUT was asked for: it would wait for data no handle is there to write.
                     is CopyInResponseMessage -> queryExecutor.refuseCopyIn(syncAfterFail = false)

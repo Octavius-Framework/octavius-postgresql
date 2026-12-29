@@ -18,14 +18,14 @@ Both are an [`OctaviusException`](../driver/exceptions.md#the-base-class), and p
 The `reason` is for a log line or a metric to go by, and `details` names the file, the class or the version at fault. In
 the order a run can hit them:
 
-| Stage                       | Reason                | What it means                                                                                                                      |
-|:----------------------------|:----------------------|:-----------------------------------------------------------------------------------------------------------------------------------|
-| Before anything: the config | `CONFIGURATION`       | Nowhere to look, a `filesystem:` path that is not one, a version that is not one, a session already in a transaction               |
-| Finding the migrations      | `INVALID_MIGRATION`   | One migration cannot be used: its name, its own `COMMIT`, an unknown directive, an unfilled placeholder, a missing constructor     |
-| Finding the migrations      | `DUPLICATE_MIGRATION` | Two claim one identity: the same version, or the same script found twice                                                           |
-| Reading the history         | `VALIDATION_FAILED`   | Disk and history disagree: one changed, a versioned one is gone, one arrived below what is applied                                 |
-| Reading the history         | `HISTORY_INCOMPLETE`  | A previous run died inside a migration that had no transaction                                                                     |
-| Applying                    | `MIGRATION_FAILED`    | A migration written in Kotlin threw something that is not an `OctaviusException`, from its constructor included; it is the `cause` |
+| Stage                       | Reason                | What it means                                                                                                                                     |
+|:----------------------------|:----------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------|
+| Before anything: the config | `CONFIGURATION`       | Nowhere to look, a `filesystem:` path that is not one, a version that is not one, a session already in a transaction                              |
+| Finding the migrations      | `INVALID_MIGRATION`   | One migration cannot be used: its name, its own `COMMIT`, an unclosed quote, an unknown directive, an unfilled placeholder, a missing constructor |
+| Finding the migrations      | `DUPLICATE_MIGRATION` | Two claim one identity: the same version, or the same script found twice                                                                          |
+| Reading the history         | `VALIDATION_FAILED`   | Disk and history disagree: one changed, a versioned one is gone, one arrived below what is applied                                                |
+| Reading the history         | `HISTORY_INCOMPLETE`  | A previous run died inside a migration that had no transaction                                                                                    |
+| Applying                    | `MIGRATION_FAILED`    | A migration written in Kotlin threw something that is not an `OctaviusException`, from its constructor included; it is the `cause`                |
 
 Only with the last one has any migration run, and a run stopped by the first three has not touched the database at all.
 What to do about `VALIDATION_FAILED` and `HISTORY_INCOMPLETE` is in

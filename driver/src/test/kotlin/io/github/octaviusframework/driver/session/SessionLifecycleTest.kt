@@ -6,6 +6,7 @@ import io.github.octaviusframework.driver.exception.ExecutionAbortedException
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.junit.jupiter.api.Test
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,16 +43,28 @@ class SessionLifecycleTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `should time out on the socket, and say the stream broke on the call after it`() {
+    fun `should time out on the socket, and say the stream broke on every call after it`() {
         openSession { socketTimeout = 1 }.use { session ->
-            val timedOut = assertFailsWith<NetworkException> {
-                session.createNativeQuery("SELECT pg_sleep(2)").fetchRows()
+            val query = session.createNativeQuery("SELECT $1 FROM pg_sleep(CASE WHEN $1 = 'late' THEN 1.4 ELSE 0 END)")
+            // Waits for the lock behind the query that times out, and would be the first to read its answer.
+            val waiting = CompletableFuture.supplyAsync {
+                Thread.sleep(300)
+                runCatching { session.createNativeQuery("SELECT 'waiting'").fetchField<String>() }
             }
+
+            val timedOut = assertFailsWith<NetworkException> { query.fetchField<String>("late") }
             assertEquals(NetworkExceptionReason.CONNECTION_TIMEOUT, timedOut.reason)
 
-            val next = assertFailsWith<NetworkException> { session.createNativeQuery("SELECT 1") }
-
-            assertEquals(NetworkExceptionReason.CONNECTION_ERROR, next.reason)
+            val calls = mapOf<String, () -> Any?>(
+                "a query waiting its turn" to { waiting.get().getOrThrow() },
+                "the same query again" to { query.fetchField<String>("next") },
+                "a new query" to { session.createNativeQuery("SELECT 'new'").fetchField<String>() },
+                "a COPY" to { session.copy.copyOut("COPY (SELECT 1) TO STDOUT") },
+            )
+            for ((what, call) in calls) {
+                val broken = assertFailsWith<NetworkException>(what) { call() }
+                assertEquals(NetworkExceptionReason.CONNECTION_ERROR, broken.reason, what)
+            }
         }
     }
 

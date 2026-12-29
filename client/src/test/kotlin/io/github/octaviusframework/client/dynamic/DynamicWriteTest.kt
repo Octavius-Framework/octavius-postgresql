@@ -5,7 +5,10 @@ import io.github.octaviusframework.client.OctaviusClient
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.exception.TypeException
+import io.github.octaviusframework.driver.exception.TypeExceptionReason
 import io.github.octaviusframework.driver.type.withPgType
+import io.github.octaviusframework.driver.util.reflection.toDataMap
 import kotlinx.serialization.Serializable
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
@@ -21,9 +24,11 @@ import kotlin.test.assertTrue
  */
 class DynamicWriteTest : AbstractClientIntegrationTest() {
 
+    sealed interface Distinction
+
     /** Registered as a dynamic type and as nothing else. */
     @Serializable
-    data class Triumph(val general: String, val enemy: String)
+    data class Triumph(val general: String, val enemy: String) : Distinction
 
     /** Registered both ways. */
     @Serializable
@@ -35,12 +40,20 @@ class DynamicWriteTest : AbstractClientIntegrationTest() {
      */
     data class Decoration(val award: Honour, val citation: Triumph)
 
+    /** A composite whose [triumph] is a domain over `public.dynamic_dto`. */
+    data class Procession(val route: String, val triumph: Triumph)
+
     override val schema = DYNAMIC_DTO_DDL + ";\n" + """
         CREATE TYPE public.honour AS (title text, year int);
         CREATE TYPE public.decoration AS (award public.honour, citation public.dynamic_dto);
+        CREATE DOMAIN public.triumph_dto AS public.dynamic_dto CHECK ((VALUE).type_name = 'triumph');
+        CREATE TYPE public.procession AS (route text, triumph public.triumph_dto);
         CREATE TABLE dyn_write (
             id            SERIAL PRIMARY KEY,
             as_dynamic    public.dynamic_dto,
+            as_dynamics   public.dynamic_dto[],
+            as_domain     public.triumph_dto,
+            as_procession public.procession,
             as_composite  public.honour,
             as_composites public.honour[],
             as_nested     public.decoration
@@ -54,6 +67,7 @@ class DynamicWriteTest : AbstractClientIntegrationTest() {
         db.execute {
             typeManager.registerAutoComposite<Honour>("honour", "public")
             typeManager.registerAutoComposite<Decoration>("decoration", "public")
+            typeManager.registerAutoComposite<Procession>("procession", "public")
         }
     }
 
@@ -85,6 +99,38 @@ class DynamicWriteTest : AbstractClientIntegrationTest() {
         db.write("as_dynamic", triumph)
 
         assertEquals(triumph, db.read<Any>("as_dynamic"))
+    }
+
+    data class Fasti(val triumphs: List<Triumph>)
+    data class Cursus(val distinctions: List<Distinction>)
+    data class Career(val honours: List<Honour>)
+
+    @Test
+    fun `an empty list goes out by the class its property declares, a sealed one over a registered class too`() {
+        for (row in listOf(Fasti(emptyList()).toDataMap(), Cursus(emptyList()).toDataMap())) {
+            db.write("as_dynamics", row.values.single()!!)
+        }
+        assertEquals(
+            listOf(emptyList<Any>(), emptyList()),
+            db.select("as_dynamics").from("dyn_write").fetchFields<List<Any>>()
+        )
+
+        // A registered composite too, so nothing says which array an empty one is.
+        val either = assertFailsWith<TypeException> {
+            db.write("as_dynamics", Career(emptyList()).toDataMap().values.single()!!)
+        }
+        assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, either.reason)
+    }
+
+    @Test
+    fun `a domain over dynamic_dto takes it, named or as an attribute`() {
+        val triumph = Triumph("Scipio", "Carthage")
+        db.write("as_domain", triumph.withPgType("triumph_dto", "public"))
+        assertEquals(triumph, db.read<Triumph>("as_domain"))
+
+        val procession = Procession("Via Sacra", triumph)
+        db.write("as_procession", procession)
+        assertEquals(procession, db.select("as_procession").from("dyn_write").where("id = 2").fetchFieldStrict<Procession>())
     }
 
     //-----------------------------------------------REGISTERED BOTH WAYS-----------------------------------------------

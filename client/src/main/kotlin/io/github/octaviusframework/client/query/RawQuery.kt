@@ -25,7 +25,7 @@ class RawQuery internal constructor(
      * hand-written `INSERT`, `UPDATE` or `DELETE` goes through [executeUpdate][RunnableQuery.executeUpdate].
      *
      * @param ignoreRows Whether a statement returning rows may pass; the rows are discarded either way. Set it for
-     * a script where a `SELECT` is legitimate, as `pg_dump`'s `SELECT pg_catalog.setval(...)` is.
+     * a script where a `SELECT` is legitimate, as `SELECT setval(...)` is.
      * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `RESULT_MISMATCH` where a
      * statement returned rows and [ignoreRows] is `false`, or started a `COPY`.
      */

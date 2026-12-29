@@ -48,6 +48,7 @@ class NotificationManager internal constructor(private val session: OctaviusSess
     ) {
         val keepaliveMs = keepaliveMillis(keepalive)
         if (connection.closeRequested) return
+        session.checkOpen()
         refuseOpenTransaction()
 
         withContext(dispatcher ?: OctaviusDispatchers.Virtual) {

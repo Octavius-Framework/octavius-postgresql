@@ -1,6 +1,8 @@
 package io.github.octaviusframework.migrations.discovery
 
 import io.github.octaviusframework.migrations.MigrationException
+import io.github.octaviusframework.migrations.MigrationExceptionReason
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -41,6 +43,17 @@ class SqlMigrationRulesTest {
             transactionality("CREATE TABLE castra (id int);\n-- octavius:no-transaction\nSELECT 1;")
         }
         assertTrue(e.details!!.contains("header"), "the refusal should say where it belongs: ${e.details}")
+    }
+
+    // ------------------------------------------------------- unclosed quotes
+
+    @Test
+    fun `a quote or a comment that never closes is refused with the file and the line it opens on`() {
+        for (unclosed in listOf("SELECT 'x", "SELECT E'x\\'", "SELECT \"x", "DO $$ BEGIN", "/* why we do this")) {
+            val e = assertThrows<MigrationException>(unclosed) { control("SELECT 1;\n$unclosed;\nSELECT 2;") }
+            assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason, unclosed)
+            assertTrue(e.details!!.startsWith("V1__x.sql: ") && e.details.endsWith("on line 2."), e.details)
+        }
     }
 
     // ------------------------------------------------------- transaction control
