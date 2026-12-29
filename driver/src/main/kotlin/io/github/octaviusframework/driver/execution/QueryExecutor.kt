@@ -7,6 +7,7 @@ import io.github.octaviusframework.driver.io.PgStream
 import io.github.octaviusframework.driver.message.backend.*
 import io.github.octaviusframework.driver.message.frontend.*
 import io.github.octaviusframework.driver.message.translator.ExceptionTranslator
+import io.github.octaviusframework.driver.parser.SqlScanner
 import io.github.octaviusframework.driver.row.Row
 import io.github.octaviusframework.driver.row.RowMetadata
 import io.github.octaviusframework.driver.row.Rows
@@ -95,7 +96,7 @@ internal class QueryExecutor(
         if (index >= 0) throw StatementException(
             StatementExceptionReason.SYNTAX_ERROR,
             details = "SQL cannot contain the NUL (\\0) character. Nothing was sent.",
-            position = index + 1
+            position = SqlScanner.positionOf(sql, index)
         )
     }
 

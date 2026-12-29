@@ -80,6 +80,20 @@ class StatementExceptionTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `the caret stands under the fault past characters a String holds as two`() {
+        openSession().use { session ->
+            // The first is the server's to refuse, the second the parser's.
+            for ((sql, fault) in listOf("SELECT '🏛🏛',\n '🦅🦅', nope" to "nope", "SELECT '🏛🏛',\n '🦅🦅', 'ave" to "'ave")) {
+                val exception = assertFailsWith<StatementException>(sql) { session.createNamedQuery(sql).fetchRow() }
+                assertEquals(sql.codePointCount(0, sql.indexOf(fault)) + 1, exception.position, sql)
+
+                val (line, caret) = exception.toString().substringAfter("Error at position").lines().drop(1)
+                assertEquals(fault, line.substring(caret.indexOf('^')), sql)
+            }
+        }
+    }
+
+    @Test
     fun `a placeholder given no value is UNDEFINED_OBJECT and the session goes on`() {
         openSession().use { session ->
             val calls = mapOf(

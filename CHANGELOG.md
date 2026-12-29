@@ -32,6 +32,9 @@
   `MappingException(CONVERSION_ERROR)`, with its message in `details`, where that was an `InvocationTargetException` and
   `null`.
 
+- The caret of a `StatementException` stands under the fault in SQL with an emoji before it, where it stood too far to
+  the left. `position` counts code points whether the server or the parameter parser reports it.
+
 ### Client
 
 #### Added
@@ -56,6 +59,8 @@
 - A file with a quote, a dollar quote or a block comment that never closes is refused with
   `MigrationException(INVALID_MIGRATION)` naming the file and the line, where it was a `StatementException` naming
   neither.
+
+- `-- octavius:no-transaction` may stand below a `/* */` comment, such as a licence, where the file was refused.
 
 ## Version 2.18.0 (v2.18.0) (2026-12-26)
 

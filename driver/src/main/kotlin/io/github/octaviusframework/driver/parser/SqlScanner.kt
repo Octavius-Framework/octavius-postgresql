@@ -44,6 +44,9 @@ internal object SqlScanner {
         return end
     }
 
+    /** The 1-based position of [index], counted in code points as PostgreSQL counts the ones it reports. */
+    fun positionOf(sql: String, index: Int): Int = sql.codePointCount(0, index) + 1
+
     /** Whether a comment starts at [i]. */
     fun isCommentStart(sql: String, i: Int): Boolean {
         if (i + 1 >= sql.length) return false
@@ -119,7 +122,7 @@ internal object SqlScanner {
         throw StatementException(
             StatementExceptionReason.UNCLOSED_TOKEN,
             "Unclosed dollar-quoted string",
-            position = start + 1
+            position = positionOf(sql, start)
         )
     }
 
@@ -151,7 +154,7 @@ internal object SqlScanner {
         throw StatementException(
             StatementExceptionReason.UNCLOSED_TOKEN,
             "Unclosed backslash-escaped literal",
-            position = start + 1
+            position = positionOf(sql, start)
         )
     }
 
@@ -161,7 +164,7 @@ internal object SqlScanner {
             throw StatementException(
                 StatementExceptionReason.UNCLOSED_TOKEN,
                 "Unclosed token - [${endChar}]",
-                position = start + 1
+                position = positionOf(sql, start)
             )
         }
         return index
@@ -186,7 +189,7 @@ internal object SqlScanner {
             throw StatementException(
                 StatementExceptionReason.UNCLOSED_TOKEN,
                 "Unclosed multi-line comment",
-                position = start + 1
+                position = positionOf(sql, start)
             )
         }
         return i - 1

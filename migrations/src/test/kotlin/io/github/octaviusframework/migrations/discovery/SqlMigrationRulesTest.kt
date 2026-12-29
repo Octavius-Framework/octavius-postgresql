@@ -25,7 +25,8 @@ class SqlMigrationRulesTest {
     fun `the no-transaction directive is read from the header, whatever its spacing and case`() {
         for (header in listOf(
             "-- octavius:no-transaction", "--octavius:no-transaction", "--   Octavius:  No-Transaction  ",
-            "\n\n-- a note first\n-- octavius:no-transaction"
+            "\n\n-- a note first\n-- octavius:no-transaction",
+            "/* Property of the Senate\n * /* and the People */ of Rome */\n-- octavius:no-transaction"
         )) assertFalse(transactionality("$header\nCREATE INDEX CONCURRENTLY i ON t (c);"), header)
     }
 
@@ -38,11 +39,14 @@ class SqlMigrationRulesTest {
     }
 
     @Test
-    fun `a directive below the header is refused`() {
-        val e = assertThrows<MigrationException> {
-            transactionality("CREATE TABLE castra (id int);\n-- octavius:no-transaction\nSELECT 1;")
+    fun `a directive below the header, or inside something else, is refused`() {
+        for (above in listOf(
+            "CREATE TABLE castra (id int);", "/* the camps */ CREATE TABLE castra (id int);",
+            "/* not yet:", "DO $$ BEGIN"
+        )) {
+            val e = assertThrows<MigrationException>(above) { transactionality("$above\n-- octavius:no-transaction\n") }
+            assertTrue(e.details!!.contains("line 2 ") && "header" in e.details, "$above: ${e.details}")
         }
-        assertTrue(e.details!!.contains("header"), "the refusal should say where it belongs: ${e.details}")
     }
 
     // ------------------------------------------------------- unclosed quotes
@@ -50,7 +54,7 @@ class SqlMigrationRulesTest {
     @Test
     fun `a quote or a comment that never closes is refused with the file and the line it opens on`() {
         for (unclosed in listOf("SELECT 'x", "SELECT E'x\\'", "SELECT \"x", "DO $$ BEGIN", "/* why we do this")) {
-            val e = assertThrows<MigrationException>(unclosed) { control("SELECT 1;\n$unclosed;\nSELECT 2;") }
+            val e = assertThrows<MigrationException>(unclosed) { control("SELECT '🏛🏛';\n$unclosed;\nSELECT 2;") }
             assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason, unclosed)
             assertTrue(e.details!!.startsWith("V1__x.sql: ") && e.details.endsWith("on line 2."), e.details)
         }
