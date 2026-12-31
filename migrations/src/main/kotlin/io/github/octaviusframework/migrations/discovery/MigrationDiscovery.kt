@@ -36,7 +36,7 @@ internal object MigrationDiscovery {
             )
         }
 
-        val migrations = discoverSql(config) + discoverCode(config)
+        val migrations = (discoverSql(config) + discoverCode(config)).sortedWith(RUN_ORDER)
 
         refuseDuplicates(migrations)
 
@@ -52,7 +52,7 @@ internal object MigrationDiscovery {
             logger.debug { migrations.joinToString(", ") { "${it.label} (${it.origin})" } }
         }
 
-        return migrations.sortedWith(RUN_ORDER)
+        return migrations
     }
 
     /**

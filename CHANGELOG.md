@@ -62,6 +62,9 @@
 
 - `-- octavius:no-transaction` may stand below a `/* */` comment, such as a licence, where the file was refused.
 
+- The migrations found are logged in the order they run, where files gathered from several modules or jars were listed
+  one source after another. The order they ran in was right.
+
 ## Version 2.18.0 (v2.18.0) (2026-12-26)
 
 ### Driver
