@@ -10,6 +10,7 @@ import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.SessionTerminatedException
 import io.github.octaviusframework.driver.exception.SessionTerminatedExceptionReason
 import io.github.octaviusframework.driver.jdbc.getOctaviusSession
+import io.github.octaviusframework.driver.session.OctaviusSession
 import io.github.octaviusframework.testsupport.TestDatabase
 import io.github.octaviusframework.testsupport.assumeUnreadFatalSurvives
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -139,20 +140,24 @@ class PooledSessionExceptionTest {
     }
 
     @Test
-    fun `should give up a connection whose stream broke rather than keep it borrowed`() {
+    fun `should give up a connection that was aborted or whose stream broke, rather than keep it borrowed`() {
+        val losses = listOf<OctaviusSession.() -> Unit>(
+            { abort() },
+            { assertThrows<NetworkException> { createNativeQuery("SELECT pg_sleep(2)").fetchRows() } }
+        )
         pool {
             jdbcUrl = "${TestDatabase.URL}?socketTimeout=1"
             connectionTimeout = 5_000
         }.use { ds ->
-            ds.getOctaviusSession().use { session ->
-                assertThrows<NetworkException> { session.createNativeQuery("SELECT pg_sleep(2)").fetchRows() }
-            }
+            for (lose in losses) {
+                ds.getOctaviusSession().use { it.lose() }
 
-            // A broken stream latches the connection closed, and the abort that closing the session sends has
-            // to raise all the same - it is the pool's only signal to evict. Swallowed, the pool of one would
-            // count the connection borrowed for good and this borrow would time out.
-            ds.getOctaviusSession().use { session ->
-                assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
+                // The connection is latched closed, and the abort that closing the session sends has to raise all
+                // the same - it is the pool's only signal to evict. Swallowed, the pool of one would count the
+                // connection borrowed for good and this borrow would time out.
+                ds.getOctaviusSession().use { session ->
+                    assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>())
+                }
             }
         }
     }
@@ -275,5 +280,4 @@ class PooledSessionExceptionTest {
             }
         }
     }
-
 }

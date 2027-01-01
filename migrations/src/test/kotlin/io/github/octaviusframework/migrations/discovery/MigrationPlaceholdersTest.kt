@@ -25,20 +25,11 @@ class MigrationPlaceholdersTest {
     // ------------------------------------------------------------- substitution
 
     @Test
-    fun `the same placeholder is replaced everywhere it appears`() {
+    fun `a placeholder is replaced everywhere it appears, with the text its value is`() {
+        // A paste, not a parameter: nothing is quoted on the way in.
         assertEquals(
-            "CREATE SCHEMA roma; GRANT USAGE ON SCHEMA roma TO legio;",
-            resolve($$"""CREATE SCHEMA ${s}; GRANT USAGE ON SCHEMA ${s} TO legio;""", "s" to "roma")
-        )
-    }
-
-    @Test
-    fun `the value goes in as the text it is, quoting and all`() {
-        // A paste, not a parameter: nothing is quoted on the way in, which is why the values belong to the
-        // deployment. Whatever is in the map is what the server reads.
-        assertEquals(
-            "INSERT INTO settings VALUES ('two words');",
-            resolve($$"""INSERT INTO settings VALUES ('${label}');""", "label" to "two words")
+            "CREATE SCHEMA roma; INSERT INTO roma.settings VALUES ('two words');",
+            resolve($$"""CREATE SCHEMA ${s}; INSERT INTO ${s}.settings VALUES ('${label}');""", "s" to "roma", "label" to "two words")
         )
     }
 
@@ -59,18 +50,7 @@ class MigrationPlaceholdersTest {
     // ------------------------------------------------------------- the escape
 
     @Test
-    fun `a backslash makes it ordinary text`() {
-        assertEquals(
-            $$"""INSERT INTO templates (body) VALUES ('Salve, ${name}');""",
-            resolve(
-                $$"""INSERT INTO templates (body) VALUES ('Salve, \${name}');""",
-                "name" to "should not be used here"
-            )
-        )
-    }
-
-    @Test
-    fun `the escape does not stop the placeholders around it`() {
+    fun `a backslash makes one ordinary text, and leaves those around it alone`() {
         assertEquals(
             $$"""INSERT INTO templates VALUES ('roma', 'Salve, ${name}');""",
             resolve(
@@ -84,30 +64,11 @@ class MigrationPlaceholdersTest {
     // ------------------------------------------------------------- refusals
 
     @Test
-    fun `a placeholder with no value is refused`() {
-        // The failure this exists for: left standing, it would sit inside a string literal, be stored
-        // verbatim, and nothing would ever say so.
+    fun `a placeholder with no value is refused, naming it, its line and what is configured`() {
         val e = assertThrows<MigrationException> {
-            resolve($$"""INSERT INTO settings VALUES ('${tenant}');""", "schema" to "roma")
+            resolve("SELECT 1;\nSELECT 2;\n" + $$"""INSERT INTO settings VALUES ('${tenant}');""", "schema" to "roma")
         }
-
         assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
-        assertTrue(e.details!!.contains("tenant"), "it should name the placeholder: ${e.details}")
-        assertTrue(e.details.contains("schema"), "it should list what is configured: ${e.details}")
-    }
-
-    @Test
-    fun `the refusal names the line the placeholder is on`() {
-        val e = assertThrows<MigrationException> {
-            resolve(
-                $$"""
-                SELECT 1;
-                SELECT 2;
-                GRANT ALL ON SCHEMA ${schema} TO legio;
-                """.trimIndent(),
-                "role" to "legio"
-            )
-        }
-        assertTrue(e.details!!.contains("line 3"), "it should point at line 3: ${e.details}")
+        for (named in listOf("tenant", "line 3", "schema")) assertTrue(e.details!!.contains(named), e.details)
     }
 }

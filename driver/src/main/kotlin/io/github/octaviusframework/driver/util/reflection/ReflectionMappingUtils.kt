@@ -3,6 +3,7 @@ package io.github.octaviusframework.driver.util.reflection
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import java.lang.reflect.InvocationTargetException
 import kotlin.reflect.KClass
 import kotlin.reflect.KParameter
 import kotlin.reflect.KType
@@ -30,7 +31,8 @@ internal fun requireStringKeys(mapType: KType, keyedBy: String) {
 
 /**
  * Builds a data class from [metadata], each parameter's value from [resolveValue]. A [MissingToken] takes the
- * declared default, and nothing else; a `NULL` is a value, which a default never replaces.
+ * declared default, and nothing else; a `NULL` is a value, which a default never replaces. What the class throws as
+ * it is built comes out as it was.
  *
  * @param kClass Named in the exception only.
  * @throws MappingException `REQUIRED_ATTRIBUTE_MISSING` if a property is missing and declares no default, or is
@@ -82,14 +84,19 @@ fun <T : Any> instantiateDataObject(
         }
     }
 
-    if (!defaultsNeeded) return metadata.constructor.call(*args)
+    try {
+        if (!defaultsNeeded) return metadata.constructor.call(*args)
 
-    // Only callBy can leave a parameter out for its default to fill, and it takes the arguments by parameter.
-    val byParameter = HashMap<KParameter, Any?>(properties.size * 2)
-    for (i in properties.indices) {
-        if (args[i] !== MissingToken) byParameter[properties[i].parameter] = args[i]
+        // Only callBy can leave a parameter out for its default to fill, and it takes the arguments by parameter.
+        val byParameter = HashMap<KParameter, Any?>(properties.size * 2)
+        for (i in properties.indices) {
+            if (args[i] !== MissingToken) byParameter[properties[i].parameter] = args[i]
+        }
+        return metadata.constructor.callBy(byParameter)
+    } catch (e: InvocationTargetException) {
+        // What the class itself threw, such as a `require` in its `init`.
+        throw e.targetException
     }
-    return metadata.constructor.callBy(byParameter)
 }
 
 /**

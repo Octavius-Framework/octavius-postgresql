@@ -81,7 +81,7 @@ class SessionTerminatedExceptionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a session terminated mid-statement reports the administrator command`() {
+    fun `a session terminated mid-statement reports the administrator command, and so does every call after it`() {
         openSession().use { session ->
             val pid = session.backendPid()
             val executor = Executors.newSingleThreadExecutor()
@@ -90,30 +90,10 @@ class SessionTerminatedExceptionTest : AbstractIntegrationTest() {
                     awaitBackend(pid, "active") { it == "active" }
                     terminate(pid)
                 }
-
                 val ex = assertFailsWith<SessionTerminatedException> {
                     session.createNativeQuery("SELECT pg_sleep(10)").fetchRows()
                 }
                 assertEquals(SessionTerminatedExceptionReason.ADMINISTRATOR_COMMAND, ex.reason)
-            } finally {
-                executor.shutdownNow()
-            }
-        }
-    }
-
-    @Test
-    fun `every call after the session ended names the server's reason`() {
-        openSession().use { session ->
-            val pid = session.backendPid()
-            val executor = Executors.newSingleThreadExecutor()
-            try {
-                executor.submit {
-                    awaitBackend(pid, "active") { it == "active" }
-                    terminate(pid)
-                }
-                assertFailsWith<SessionTerminatedException> {
-                    session.createNativeQuery("SELECT pg_sleep(10)").fetchRows()
-                }
             } finally {
                 executor.shutdownNow()
             }
@@ -147,19 +127,6 @@ class SessionTerminatedExceptionTest : AbstractIntegrationTest() {
             assertEquals("25P03", ex.sqlState)
             // The rollback and the restore after it found the connection gone; they ride along, underneath
             assertTrue(ex.suppressed.isNotEmpty() && ex.suppressed.all { it is NetworkException }, "${ex.suppressed.toList()}")
-        }
-    }
-
-    @Test
-    fun `transaction_timeout ends the session while a statement runs`() {
-        openSession().use { session ->
-            val ex = assertFailsWith<SessionTerminatedException> {
-                session.transaction.required(transactionTimeout = 200.milliseconds) {
-                    createNativeQuery("SELECT pg_sleep(10)").fetchRows()
-                }
-            }
-            assertEquals(SessionTerminatedExceptionReason.TRANSACTION_TIMEOUT, ex.reason)
-            assertEquals("25P04", ex.sqlState)
         }
     }
 

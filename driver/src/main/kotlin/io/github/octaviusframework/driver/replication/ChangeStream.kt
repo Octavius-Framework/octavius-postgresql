@@ -185,7 +185,7 @@ class ChangeStream internal constructor(
         val frame = nextFrame() ?: return null
         if (frame !is PgOutputFrame.Begin) {
             throw InvalidOperationException(
-                InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                InvalidOperationExceptionReason.RESULT_MISMATCH,
                 "pgoutput sent a change or a commit outside a transaction."
             )
         }

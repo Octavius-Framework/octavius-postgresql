@@ -22,39 +22,39 @@ import javax.sql.DataSource
  */
 class DefaultSessionProvider(private val dataSource: DataSource) : SessionProvider {
 
-    /** The session bound to this thread, and whether a transaction is open on it: [execute] binds without one. */
-    private class Binding(val session: OctaviusSession, val inTransaction: Boolean)
-
-    private val bound = ThreadLocal<Binding?>()
+    /** The session bound to this thread, in a transaction or not. */
+    private val bound = ThreadLocal<OctaviusSession?>()
 
     override fun <T> execute(action: OctaviusSessionOperations.() -> T): T {
         val active = bound.get()
-        if (active != null) return active.session.action()
-        return inNewSession(inTransaction = false) { it.action() }
+        if (active != null) return active.action()
+        return inNewSession { it.action() }
     }
 
     override fun <T> transaction(definition: TransactionDefinition, block: () -> T): T {
-        // A session of its own; inNewSession puts the outer binding back afterwards.
-        if (definition.propagation == TransactionPropagation.REQUIRES_NEW) {
-            return newTransaction(definition, block)
-        }
+        // REQUIRES_NEW takes a session of its own; inNewSession puts the outer binding back afterwards.
+        val active = if (definition.propagation == TransactionPropagation.REQUIRES_NEW) null else bound.get()
+        if (active == null) return inNewSession { session -> open(session, definition, block) }
+        return open(active, definition, block)
+    }
 
-        val active = bound.get() ?: return newTransaction(definition, block)
-
-        // Bound by execute, with no transaction to join, so this scope opens one, as both remaining
-        // propagations do where none is running.
-        if (!active.inTransaction) {
-            return withBinding(Binding(active.session, inTransaction = true)) {
-                open(active.session, definition, block)
-            }
-        }
-
-        return if (definition.propagation == TransactionPropagation.REQUIRED) {
-            // The driver's required joins the running transaction, so this does not commit. The terms go to it
-            // anyway, and it decides what a joined transaction can honour and warns about the rest.
-            open(active.session, definition, block)
+    /**
+     * Runs [block] in a transaction on [session]: a new one, or the one running there, joined or, for `NESTED`, under
+     * a savepoint. The driver decides which, so one begun through the session itself counts too, and warns of the
+     * terms a running one cannot honour. Every term of a new one goes out with the `BEGIN` and ends with the
+     * transaction, so none follows the connection back to the pool.
+     */
+    private fun <T> open(session: OctaviusSession, definition: TransactionDefinition, block: () -> T): T =
+        if (definition.propagation == TransactionPropagation.NESTED) {
+            session.transaction.nested(
+                definition.isolation,
+                definition.readOnly,
+                definition.statementTimeout,
+                definition.transactionTimeout,
+                definition.snapshot
+            ) { block() }
         } else {
-            active.session.transaction.nested(
+            session.transaction.required(
                 definition.isolation,
                 definition.readOnly,
                 definition.statementTimeout,
@@ -62,40 +62,21 @@ class DefaultSessionProvider(private val dataSource: DataSource) : SessionProvid
                 definition.snapshot
             ) { block() }
         }
-    }
-
-    /** Borrows a session, opens a transaction on it and runs [block] inside. */
-    private fun <T> newTransaction(definition: TransactionDefinition, block: () -> T): T =
-        inNewSession(inTransaction = true) { session -> open(session, definition, block) }
-
-    /**
-     * Runs [block] in a transaction on [session]: a new one, or the one running there, which it joins. Every term of
-     * a new one goes out with the `BEGIN` and ends with the transaction, so none follows the connection back to the
-     * pool.
-     */
-    private fun <T> open(session: OctaviusSession, definition: TransactionDefinition, block: () -> T): T =
-        session.transaction.required(
-            definition.isolation,
-            definition.readOnly,
-            definition.statementTimeout,
-            definition.transactionTimeout,
-            definition.snapshot
-        ) { block() }
 
     /** Borrows a session, binds it for the duration of [body], and gives it back afterwards. */
-    private fun <T> inNewSession(inTransaction: Boolean, body: (OctaviusSession) -> T): T {
+    private fun <T> inNewSession(body: (OctaviusSession) -> T): T {
         val session = dataSource.getOctaviusSession()
         try {
-            return withBinding(Binding(session, inTransaction)) { body(session) }
+            return withBinding(session) { body(session) }
         } finally {
             session.close()
         }
     }
 
-    /** Runs [body] with [binding], then puts the previous one back, so `REQUIRES_NEW` returns to the outer session. */
-    private fun <T> withBinding(binding: Binding, body: () -> T): T {
+    /** Runs [body] with [session] bound, then the previous one again, so `REQUIRES_NEW` returns to the outer one. */
+    private fun <T> withBinding(session: OctaviusSession, body: () -> T): T {
         val previous = bound.get()
-        bound.set(binding)
+        bound.set(session)
         try {
             return body()
         } finally {

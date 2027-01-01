@@ -2,6 +2,7 @@ package io.github.octaviusframework.client.transaction
 
 import io.github.octaviusframework.client.query.RunnableQuery
 import io.github.octaviusframework.driver.row.Row
+import io.github.octaviusframework.driver.row.Rows
 
 /**
  * Turns a query into a step of a [TransactionPlan] instead of running it; returned by
@@ -18,11 +19,11 @@ class StepBuilder internal constructor(
 ) {
 
     /** Adds a step that returns every row. */
-    fun fetchRows(params: Map<String, Any?> = emptyMap()): StepHandle<List<Row>> =
+    fun fetchRows(params: Map<String, Any?> = emptyMap()): StepHandle<Rows> =
         plan.addStep(query, params) { q, p -> q.preparedQuery().fetchRows(p) }
 
     /** Adds a step that returns every row. */
-    fun fetchRows(vararg params: Pair<String, Any?>): StepHandle<List<Row>> = fetchRows(params.toMap())
+    fun fetchRows(vararg params: Pair<String, Any?>): StepHandle<Rows> = fetchRows(params.toMap())
 
     /** Adds a step that returns one row, or `null` where none matched. */
     fun fetchRow(params: Map<String, Any?> = emptyMap()): StepHandle<Row?> =

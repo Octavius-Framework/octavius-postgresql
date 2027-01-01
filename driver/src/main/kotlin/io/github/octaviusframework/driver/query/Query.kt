@@ -13,6 +13,7 @@ import io.github.octaviusframework.driver.execution.QueryExecutor
 import io.github.octaviusframework.driver.execution.ParameterSerializer
 import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeManager
+import io.github.octaviusframework.driver.session.OctaviusSession
 import kotlin.reflect.KType
 
 /**
@@ -23,9 +24,17 @@ import kotlin.reflect.KType
 @Suppress("UNCHECKED_CAST")
 abstract class Query<T : Query<T>> internal constructor(
     internal val sql: String,
-    internal val queryExecutor: QueryExecutor,
-    internal val typeManager: TypeManager
+    private val session: OctaviusSession
 ) {
+    private val typeManager: TypeManager = session.typeManager
+
+    /** The executor of the session's connection, refused once the session is closed: the query may outlive it. */
+    internal val queryExecutor: QueryExecutor
+        get() {
+            session.checkOpen()
+            return session.octaviusConnection.queryExecutor
+        }
+
     // Null until something is registered, so a query without converters of its own allocates no lists.
     private var localResultConverters: MutableList<ResultConverter<*, *>>? = null
     private var localParameterConverters: MutableList<ParameterConverter<*>>? = null
@@ -87,8 +96,8 @@ abstract class Query<T : Query<T>> internal constructor(
      * server as literal text.
      *
      * @param ignoreRows Whether a statement returning rows may pass, its rows discarded. Set it for a script
-     * whose `SELECT`s are meant, such as a `pg_dump`.
-     * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `UNEXPECTED_RESULT` if a
+     * whose `SELECT`s are meant, such as `SELECT setval(...)`.
+     * @throws io.github.octaviusframework.driver.exception.InvalidOperationException `RESULT_MISMATCH` if a
      * statement returned rows and [ignoreRows] is `false`, or started a `COPY`.
      */
     fun execute(ignoreRows: Boolean = false) {

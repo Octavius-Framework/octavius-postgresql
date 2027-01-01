@@ -90,9 +90,27 @@ class OctaviusMigrator private constructor(
      */
     fun migrate(): MigrationReport = withSession { session ->
         val startedAt = System.nanoTime()
-        val discovered = MigrationDiscovery.discover(config)
+        val report = applyMissing(session, MigrationDiscovery.discover(config), startedAt)
 
-        val report = lock.withLock(session) {
+        // The catalog was read when the first connection opened, before the migrations created their types. Also where
+        // this run applied nothing: another instance may have applied them since.
+        session.reloadTypes()
+        report
+    }
+
+    /**
+     * Applies those of [discovered] the history has not recorded, under this history's lock.
+     *
+     * @param reloadTypes Whether to read the type catalog again before the first of them, for a run whose session has
+     * been through another history already: that may have created a type a Kotlin migration here maps.
+     */
+    private fun applyMissing(
+        session: OctaviusSession,
+        discovered: List<DiscoveredMigration>,
+        startedAt: Long,
+        reloadTypes: Boolean = false
+    ): MigrationReport =
+        lock.withLock(session) {
             if (!history.exists(session)) history.bootstrap(session)
 
             var recorded = history.readAll(session)
@@ -122,6 +140,7 @@ class OctaviusMigrator private constructor(
                 return@withLock MigrationReport(emptyList(), elapsedMs(startedAt))
             }
 
+            if (reloadTypes) session.reloadTypes()
             for (migration in toRun) {
                 logger.info { "Applying ${migration.label} (${migration.origin})" }
                 runner.run(session, migration)
@@ -133,12 +152,6 @@ class OctaviusMigrator private constructor(
             logger.info { "Octavius applied ${applied.size} migrations in ${report.durationMs}ms" }
             report
         }
-
-        // The catalog was read when the first connection opened, before the migrations created their types. Also where
-        // this run applied nothing: another instance may have applied them since.
-        session.reloadTypes()
-        report
-    }
 
     /**
      * What the run would do, without doing any of it.
@@ -192,17 +205,6 @@ class OctaviusMigrator private constructor(
         }
     }
 
-    private fun requireAutoCommit(session: OctaviusSession) {
-        if (!session.autoCommit || session.transactionState != TransactionState.IDLE) {
-            throw MigrationException(
-                MigrationExceptionReason.CONFIGURATION,
-                "This session already has a transaction open. The run opens and commits transactions of its " +
-                    "own - one per migration - so it cannot be nested inside one: a migration would be " +
-                    "recorded as applied while its work sat uncommitted in somebody else's transaction."
-            )
-        }
-    }
-
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
 
     companion object {
@@ -215,5 +217,44 @@ class OctaviusMigrator private constructor(
          */
         fun onSession(session: OctaviusSession, config: MigratorConfig = MigratorConfig()): OctaviusMigrator =
             OctaviusMigrator(null, session, config)
+
+        /**
+         * Runs [migrate] for each of [configs] in turn, for an application that keeps several histories in one
+         * database, such as one per schema.
+         *
+         * They share one session, one scan of the classpath and the `reloadTypes()` at the end, and a Kotlin migration
+         * maps a type that a history before its own created. Every migration is found before the first one runs, so one
+         * that cannot be used stops all of them. A run that fails ends it there, and what the histories before it
+         * applied stays.
+         *
+         * @param configs One for each history, in the order to run them.
+         * @return What each of them applied, in the same order.
+         * @throws MigrationException as [migrate] throws it, for any of them.
+         * @throws ConcurrencyException as [migrate] throws it, for any of them.
+         */
+        fun migrateAll(dataSource: DataSource, configs: List<MigratorConfig>): List<MigrationReport> =
+            dataSource.getOctaviusSession().use { session ->
+                requireAutoCommit(session)
+                val discovered = MigrationDiscovery.discoverAll(configs)
+
+                val reports = configs.zip(discovered).mapIndexed { index, (config, found) ->
+                    OctaviusMigrator(null, session, config)
+                        .applyMissing(session, found, startedAt = System.nanoTime(), reloadTypes = index > 0)
+                }
+
+                session.reloadTypes()
+                reports
+            }
+
+        private fun requireAutoCommit(session: OctaviusSession) {
+            if (!session.autoCommit || session.transactionState != TransactionState.IDLE) {
+                throw MigrationException(
+                    MigrationExceptionReason.CONFIGURATION,
+                    "This session already has a transaction open. The run opens and commits transactions of its " +
+                        "own - one per migration - so it cannot be nested inside one: a migration would be " +
+                        "recorded as applied while its work sat uncommitted in somebody else's transaction."
+                )
+            }
+        }
     }
 }

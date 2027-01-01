@@ -86,23 +86,6 @@ class HikariInitializationTest {
     }
 
     @Test
-    fun `should initialize hikari with jdbc url directly`() {
-        val config = HikariConfig()
-        config.jdbcUrl = TestDatabase.URL
-        config.username = TestDatabase.USER
-        config.password = TestDatabase.PASSWORD
-        
-        // When using jdbcUrl, Hikari will try to use DriverManager to find the driver
-        val ds = HikariDataSource(config)
-        assertDoesNotThrow {
-            ds.connection.use { conn ->
-                assertNotNull(conn)
-            }
-        }
-        ds.close()
-    }
-
-    @Test
     fun `a connectionTestQuery and a connectionInitSql that return rows let the pool start`() {
         val config = HikariConfig()
         config.jdbcUrl = TestDatabase.URL

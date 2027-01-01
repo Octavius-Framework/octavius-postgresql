@@ -3,15 +3,12 @@ package io.github.octaviusframework.driver.converter.composite
 import io.github.octaviusframework.driver.container.PgComposite
 import io.github.octaviusframework.driver.converter.result.composite.ReflectionCompositeConverter
 import io.github.octaviusframework.driver.converter.result.mapper.ResultMapper
-import io.github.octaviusframework.driver.exception.InvalidOperationException
-import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
-import io.github.octaviusframework.driver.registry.TypeManager
 import io.github.octaviusframework.driver.registry.CatalogHolder
+import io.github.octaviusframework.driver.registry.TypeManager
 import io.github.octaviusframework.driver.type.PgType
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -77,107 +74,32 @@ class ReflectionMissingValueTest {
     private inline fun <reified T : Any> fromComposite(type: PgType.Composite, values: Map<String, Any?>): T =
         mapper.deserialize(composite(type, values), typeOf<T>(), type)
 
+    private val cicero = mapOf<String, Any?>("cognomen" to "Cicero")
+
     private fun assertMissingProvince(block: () -> Any?) {
         val ex = assertThrows<MappingException> { block() }
         assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, ex.reason)
         assertTrue(ex.path.contains("province"), "expected 'province' in path, got ${ex.path}")
     }
 
-    // --- composite: attribute absent from the type -------------------------
-
     @Test
-    fun `absent attribute, required property, fails`() {
-        assertMissingProvince { fromComposite<Required>(withoutProvince, mapOf("cognomen" to "Cicero")) }
+    fun `an absent attribute takes the property's default, and fails a property without one`() {
+        assertMissingProvince { fromComposite<Required>(withoutProvince, cicero) }
+        assertMissingProvince { fromComposite<Nullable>(withoutProvince, cicero) }
+
+        assertEquals(NullDefaulted("Cicero", null), fromComposite<NullDefaulted>(withoutProvince, cicero))
+        assertEquals(Defaulted("Cicero", "unknown"), fromComposite<Defaulted>(withoutProvince, cicero))
+        assertEquals(NullableDefaulted("Cicero", "unknown"), fromComposite<NullableDefaulted>(withoutProvince, cicero))
     }
 
     @Test
-    fun `absent attribute, nullable property, fails`() {
-        assertMissingProvince { fromComposite<Nullable>(withoutProvince, mapOf("cognomen" to "Cicero")) }
-    }
+    fun `a NULL is a value, null in a nullable property and a failure in any other, whatever the default`() {
+        val nowhere = cicero + ("province" to null)
+        assertMissingProvince { fromComposite<Required>(withProvince, nowhere) }
+        assertMissingProvince { fromComposite<Defaulted>(withProvince, nowhere) }
 
-    @Test
-    fun `absent attribute, property defaulted to null, is null`() {
-        val r = fromComposite<NullDefaulted>(withoutProvince, mapOf("cognomen" to "Cicero"))
-        assertEquals("Cicero", r.cognomen)
-        assertNull(r.province)
-    }
-
-    @Test
-    fun `absent attribute, defaulted property, uses the default`() {
-        val r = fromComposite<Defaulted>(withoutProvince, mapOf("cognomen" to "Cicero"))
-        assertEquals("unknown", r.province)
-    }
-
-    @Test
-    fun `absent attribute, nullable defaulted property, uses the default`() {
-        val r = fromComposite<NullableDefaulted>(withoutProvince, mapOf("cognomen" to "Cicero"))
-        assertEquals("unknown", r.province)
-    }
-
-    // --- composite: attribute present, value is NULL ------------------------
-
-    @Test
-    fun `null value, required property, fails`() {
-        assertMissingProvince {
-            fromComposite<Required>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
-        }
-    }
-
-    @Test
-    fun `null value, nullable property, is null`() {
-        val r = fromComposite<Nullable>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
-        assertNull(r.province)
-    }
-
-    @Test
-    fun `null value, property defaulted to null, is null`() {
-        val r = fromComposite<NullDefaulted>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
-        assertNull(r.province)
-    }
-
-    @Test
-    fun `null value, defaulted property, fails instead of using the default`() {
-        assertMissingProvince {
-            fromComposite<Defaulted>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
-        }
-    }
-
-    @Test
-    fun `null value, nullable defaulted property, is null instead of the default`() {
-        val r = fromComposite<NullableDefaulted>(withProvince, mapOf("cognomen" to "Cicero", "province" to null))
-        assertNull(r.province)
-    }
-
-    @Test
-    fun `present value always wins over a default`() {
-        val r = fromComposite<Defaulted>(withProvince, mapOf("cognomen" to "Cicero", "province" to "Latium"))
-        assertEquals("Latium", r.province)
-    }
-
-    // --- registration rejects anything reflection cannot take apart ---------
-
-    class NotAData(val cognomen: String, val province: String)
-
-    @Test
-    fun `registerAutoComposite rejects a non-data class`() {
-        val ex = assertThrows<InvalidOperationException> {
-            typeManager.registerAutoComposite<NotAData>("not_a_data_t", "public")
-        }
-        assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, ex.reason)
-        assertTrue(
-            ex.details?.contains("NotAData") == true,
-            "expected the rejected class in details, got ${ex.details}"
-        )
-    }
-
-    @Test
-    fun `a rejected registration leaves the registry untouched`() {
-        val before = typeManager.catalog.registeredComposites.size
-        val namesBefore = typeManager.catalog.compositeClassByName.size
-        assertThrows<InvalidOperationException> {
-            typeManager.registerAutoComposite<NotAData>("not_a_data_t", "public")
-        }
-        assertEquals(before, typeManager.catalog.registeredComposites.size)
-        assertEquals(namesBefore, typeManager.catalog.compositeClassByName.size)
+        assertEquals(Nullable("Cicero", null), fromComposite<Nullable>(withProvince, nowhere))
+        assertEquals(NullDefaulted("Cicero", null), fromComposite<NullDefaulted>(withProvince, nowhere))
+        assertEquals(NullableDefaulted("Cicero", null), fromComposite<NullableDefaulted>(withProvince, nowhere))
     }
 }

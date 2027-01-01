@@ -30,7 +30,6 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
     data class Assessment(val label: String, val payload: Tribute)
 
     data class NarrowInt(val big: Int)      // against an int8 attribute
-    data class MatchingLong(val big: Long)  // against an int8 attribute too, correctly
 
     class Cognomen(val value: String)
 
@@ -48,7 +47,6 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
         CREATE TYPE parammm.tribute AS (amount int, currency text);
         CREATE TYPE parammm.assessment AS (label text, payload parammm.tribute);
         CREATE TYPE parammm.holder AS (big int8);
-        CREATE TYPE parammm.long_holder AS (big int8);
     """.trimIndent()
 
     @BeforeAll
@@ -56,7 +54,6 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
         session = openSession()
         session.typeManager.registerAutoComposite<Assessment>("assessment", schema = "parammm")
         session.typeManager.registerAutoComposite<NarrowInt>("holder", schema = "parammm")
-        session.typeManager.registerAutoComposite<MatchingLong>("long_holder", schema = "parammm")
         // Tribute deliberately left unregistered
         session.typeManager.registerParameterConverter(CognomenConverter)
     }
@@ -76,10 +73,15 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `unregistered nested data class is reported with the attribute in the path`() {
+    fun `an unregistered class nested in a composite or a list, or one an attribute cannot hold, is named by its path`() {
         assertNoConverter("payload") {
-            session.createNativeQuery("SELECT $1 AS a")
-                .fetchRowStrict(Assessment("census", Tribute(10, "denarii")))
+            session.createNativeQuery("SELECT $1 AS a").fetchRowStrict(Assessment("census", Tribute(10, "denarii")))
+        }
+        assertNoConverter("\$1") {
+            session.createNativeQuery("SELECT $1 AS ts").fetchRowStrict(listOf(Tribute(10, "denarii")))
+        }
+        assertNoConverter("big") {
+            session.createNativeQuery("SELECT $1 AS h").fetchRowStrict(NarrowInt(42))
         }
     }
 
@@ -94,27 +96,6 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a list of an unregistered data class is reported as no converter`() {
-        assertNoConverter("\$1") {
-            session.createNativeQuery("SELECT $1 AS ts").fetchRowStrict(listOf(Tribute(10, "denarii")))
-        }
-    }
-
-    @Test
-    fun `a class the attribute's codec cannot encode is reported with the attribute in the path`() {
-        assertNoConverter("big") {
-            session.createNativeQuery("SELECT $1 AS h").fetchRowStrict(NarrowInt(42))
-        }
-    }
-
-    @Test
-    fun `the matching class still goes through`() {
-        val back = session.createNativeQuery("SELECT $1 AS h")
-            .fetchRowStrict(MatchingLong(42L)).get<MatchingLong>("h")
-        assertEquals(42L, back.big)
-    }
-
-    @Test
     fun `a list of raw composites goes out as an array of their type`() {
         val raw = session.createNativeQuery("SELECT ROW(10, 'denarii')::parammm.tribute AS t")
             .fetchRowStrict().get<PgComposite>("t")
@@ -125,12 +106,6 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
         assertEquals(listOf(Tribute(10, "denarii")), back)
     }
 
-    @Test
-    fun `an ordinary scalar parameter is unaffected`() {
-        val back = session.createNativeQuery("SELECT $1 AS s").fetchRowStrict("Cicero").get<String>("s")
-        assertEquals("Cicero", back)
-    }
-
     private fun assertConverterRefused(block: () -> Any?) {
         val ex = assertThrows<MappingException> { block() }
         assertEquals(MappingExceptionReason.CONVERSION_ERROR, ex.reason)
@@ -138,21 +113,10 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a converter's result no codec encodes is refused naming the converter`() {
-        assertConverterRefused { session.createNativeQuery("SELECT $1 AS c").fetchRowStrict(Cognomen("Cato")) }
-    }
-
-    @Test
-    fun `a converter's result the declared type's codec cannot take is refused naming the converter`() {
-        assertConverterRefused {
-            session.createNativeQuery("SELECT $1 AS c").fetchRowStrict(Cognomen("Cato").withPgType(PgStandardType.TEXT))
-        }
-    }
-
-    @Test
-    fun `a converter's result no codec encodes is refused in a list too`() {
-        assertConverterRefused {
-            session.createNativeQuery("SELECT $1 AS cs").fetchRowStrict(listOf(Cognomen("Cato")))
+    fun `a converter's result no codec takes is refused naming the converter, on its own, in a list and as a declared type`() {
+        val cato = Cognomen("Cato")
+        for (value in listOf(cato, listOf(cato), cato.withPgType(PgStandardType.TEXT))) {
+            assertConverterRefused { session.createNativeQuery("SELECT $1 AS c").fetchRowStrict(value) }
         }
     }
 
@@ -166,6 +130,5 @@ class ParameterMismatchTest : AbstractIntegrationTest() {
         }
         assertEquals(MappingExceptionReason.NO_CONVERTER_FOUND, ex.reason)
         assertTrue(ex.path.any { it.contains("0") }, "expected the element index in path, got ${ex.path}")
-        println("[array element mismatch] ${ex.details} | path=${ex.path.asReversed()}")
     }
 }

@@ -53,37 +53,21 @@ class ProtocolNegotiationTest {
     }
 
     @Test
-    fun `should carry on over 3_0 when the server names it`() {
-        // What a pooler answers in front of PostgreSQL 18, and what PostgreSQL 17 answers itself.
-        login(negotiate(0x0003_0000) + authenticationOk + backendKey(4) + readyForQuery) { stream, _ ->
-            assertTrue(stream.startupComplete)
-            assertEquals(4, stream.secretKey.size)
-        }
-    }
-
-    @Test
-    fun `should read a bare minor number the way the protocol documentation describes the field`() {
-        login(negotiate(0) + authenticationOk + backendKey(4) + readyForQuery) { stream, _ ->
-            assertTrue(stream.startupComplete)
+    fun `should carry on over 3_0 when the server names it, in full or by its minor number alone`() {
+        // In full is what a pooler answers in front of PostgreSQL 18, and what PostgreSQL 17 answers itself; the
+        // minor number alone is how the protocol documentation describes the field.
+        for (named in listOf(0x0003_0000, 0)) {
+            login(negotiate(named) + authenticationOk + backendKey(4) + readyForQuery) { stream, _ ->
+                assertTrue(stream.startupComplete)
+                assertEquals(4, stream.secretKey.size)
+            }
         }
     }
 
     @Test
     fun `should refuse a version outside protocol 3 or newer than the one asked for`() {
         for (version in listOf(0x0004_0000, 0x0003_0003)) {
-            val ex = ScriptedServer(negotiate(version) + authenticationOk + readyForQuery).use { server ->
-                PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
-                    stream.writeMessage(StartupMessage(mapOf("user" to "postgres")))
-                    stream.flush()
-                    assertThrows<InitializationException> {
-                        Authenticator.authenticate(
-                            stream, null, ChannelBinding.PREFER,
-                            ScramSha256Authenticator.DEFAULT_MAX_ITERATIONS, null,
-                            OAuthTokenRequest("localhost", server.port, "postgres", "postgres")
-                        )
-                    }
-                }
-            }
+            val ex = refusedLogin(negotiate(version) + authenticationOk + readyForQuery)
 
             assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason)
             assertTrue(ex.details!!.contains("${version ushr 16}.${version and 0xFFFF}"), ex.details)
@@ -149,6 +133,14 @@ class ProtocolNegotiationTest {
         val tooShort = refusedLogin(byteArrayOf('R'.code.toByte(), 0, 0, 0, 3, 0, 0, 0, 11) + ByteArray(8))
         assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, tooShort.reason)
         assertTrue(tooShort.details!!.contains("declaring 3 bytes"), tooShort.details)
+    }
+
+    @Test
+    fun `should refuse a request for credentials after AuthenticationOk`() {
+        val ex = refusedLogin(authenticationOk + message('R') { writeInt(3) } + readyForQuery)
+
+        assertEquals(InitializationExceptionReason.PROTOCOL_VIOLATION, ex.reason)
+        assertTrue(ex.details!!.contains("AuthenticationCleartextPassword"), ex.details)
     }
 
     @Test

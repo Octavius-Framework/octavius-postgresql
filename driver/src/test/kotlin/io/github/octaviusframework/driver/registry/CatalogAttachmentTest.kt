@@ -27,36 +27,18 @@ class CatalogAttachmentTest {
     }
 
     @Test
-    fun `a value is read back under the class it was kept under`() {
-        val holder = CatalogHolder()
-        assertNull(holder.catalog.attachment(Tally::class))
-
-        TypeManager(holder).attach(Tally::class) { Tally(listOf("first")) }
-
-        assertEquals(Tally(listOf("first")), holder.catalog.attachment(Tally::class))
-    }
-
-    @Test
-    fun `the transform is handed what was kept before`() {
+    fun `a value is made from the one kept before it, and a catalog taken earlier keeps its own`() {
         val holder = CatalogHolder()
         val types = TypeManager(holder)
+        val empty = holder.catalog
 
-        types.attach(Tally::class) { Tally(listOf("first")) }
-        types.attach(Tally::class) { current -> Tally(current!!.names + "second") }
+        types.attach(Tally::class) { current -> Tally(current?.names.orEmpty() + "first") }
+        val one = holder.catalog
+        types.attach(Tally::class) { current -> Tally(current?.names.orEmpty() + "second") }
 
+        assertNull(empty.attachment(Tally::class))
+        assertEquals(Tally(listOf("first")), one.attachment(Tally::class))
         assertEquals(Tally(listOf("first", "second")), holder.catalog.attachment(Tally::class))
-    }
-
-    @Test
-    fun `a catalog taken before the value was kept does not see it`() {
-        // Which is what makes it safe for a converter to read: the catalog an execution pinned answers the same
-        // way for the whole of that execution.
-        val holder = CatalogHolder()
-        val pinned = holder.catalog
-
-        TypeManager(holder).attach(Tally::class) { Tally(listOf("later")) }
-
-        assertNull(pinned.attachment(Tally::class))
     }
 
     @Test

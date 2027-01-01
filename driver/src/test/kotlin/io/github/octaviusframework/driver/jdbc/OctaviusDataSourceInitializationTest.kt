@@ -11,32 +11,24 @@ import kotlin.reflect.full.memberProperties
 class OctaviusDataSourceInitializationTest {
 
     @Test
-    fun `should parse url correctly and set properties`() {
+    fun `should take what the url states over what was set before it, and keep the rest`() {
         val ds = OctaviusDataSource()
-        ds.url = "jdbc:octavius://myhost:5433/mydb?user=testuser&password=testpass&ssl=true&sslmode=require"
+        ds.user = "consul"
+        ds.loginTimeout = 30
 
+        ds.url = "jdbc:octavius://myhost:5433/mydb?user=praetor&password=senatus&ssl=true&sslmode=require"
         assertEquals("myhost", ds.serverName)
         assertEquals(5433, ds.portNumber)
         assertEquals("mydb", ds.databaseName)
-        assertEquals("testuser", ds.user)
-        assertEquals("testpass", ds.password)
+        assertEquals("praetor", ds.user)
+        assertEquals("senatus", ds.password)
         assertEquals(true, ds.ssl)
         assertEquals(SslMode.REQUIRE, ds.sslMode)
-    }
-
-    @Test
-    fun `should merge properties when url is set after explicit setters`() {
-        val ds = OctaviusDataSource()
-        ds.user = "explicituser"
-        ds.loginTimeout = 30
-        
-        // This will override explicituser to urluser, because url parsing merges into existing
-        ds.url = "jdbc:octavius://myhost:5432/mydb?user=urluser"
-
-        assertEquals("urluser", ds.user)
         assertEquals(30, ds.loginTimeout)
+
+        ds.user = "aedile"
+        assertEquals("aedile", ds.user)
         assertEquals("myhost", ds.serverName)
-        assertEquals(5432, ds.portNumber)
     }
 
     @Test
@@ -103,15 +95,5 @@ class OctaviusDataSourceInitializationTest {
 
         val missing = expected.filter { it !in exposed }
         assertTrue(missing.isEmpty(), "OctaviusDataSource is missing accessors for: $missing")
-    }
-
-    @Test
-    fun `should keep explicit properties when set after url`() {
-        val ds = OctaviusDataSource()
-        ds.url = "jdbc:octavius://myhost:5432/mydb?user=urluser"
-        ds.user = "explicituser"
-
-        assertEquals("explicituser", ds.user)
-        assertEquals("myhost", ds.serverName)
     }
 }

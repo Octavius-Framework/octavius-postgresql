@@ -4,11 +4,11 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.OctaviusException
 import io.github.octaviusframework.driver.exception.StatementException
-import io.github.octaviusframework.driver.execution.QueryExecutor
 
 import io.github.octaviusframework.driver.row.Row
+import io.github.octaviusframework.driver.row.Rows
 import io.github.octaviusframework.driver.type.PgType
-import io.github.octaviusframework.driver.registry.TypeManager
+import io.github.octaviusframework.driver.session.OctaviusSession
 import kotlin.reflect.KType
 import kotlin.reflect.typeOf
 
@@ -19,9 +19,8 @@ import kotlin.reflect.typeOf
  */
 class NativeQuery internal constructor(
     sql: String,
-    queryExecutor: QueryExecutor,
-    typeManager: TypeManager
-) : Query<NativeQuery>(sql, queryExecutor, typeManager) {
+    session: OctaviusSession
+) : Query<NativeQuery>(sql, session) {
 
     /** Runs [block] with a [QueryContext] whose values have a position and no name. */
     internal inline fun <R> withPositionalContext(params: Array<out Any?>, block: () -> R): R =
@@ -35,7 +34,7 @@ class NativeQuery internal constructor(
     //--------------------------------------------Row-based Methods-----------------------------------------------------
 
     /** Runs the query and returns every row. */
-    fun fetchRows(vararg params: Any?): List<Row> {
+    fun fetchRows(vararg params: Any?): Rows {
         val execution = beginExecution()
         return withPositionalContext(params) {
             queryExecutor.query(sql, params, execution.parameterSerializer, execution.resultMapper)
@@ -240,7 +239,7 @@ class NativeQuery internal constructor(
      * Runs a statement that changes rows without returning any, and returns how many it changed. One with
      * `RETURNING` goes through the `fetch*` terminals.
      *
-     * @throws InvalidOperationException `UNEXPECTED_RESULT` if the statement returned rows or started a `COPY`.
+     * @throws InvalidOperationException `RESULT_MISMATCH` if the statement returned rows or started a `COPY`.
      */
     fun executeUpdate(vararg params: Any?): Long {
         val execution = beginExecution()

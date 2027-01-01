@@ -44,7 +44,7 @@ CREATE INDEX idx_castra_nomen ON castra (nomen);
 INSERT INTO castra (nomen) VALUES ('Vindobona');
 ```
 
-A statement that returns rows is allowed, as in a script from `pg_dump`, and its rows are dropped.
+A statement that returns rows is allowed, and its rows are dropped.
 
 **A migration may not control its own transaction.** A `BEGIN`, a `COMMIT` or a `ROLLBACK` in the file, under any of
 their names, is refused before anything runs. The run's own transaction is what makes the file all or nothing, and a

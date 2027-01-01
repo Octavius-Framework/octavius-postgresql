@@ -29,31 +29,24 @@ class SaslPrepTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `logs in with a password whose non-ASCII space SASLprep maps to an ASCII one`() =
+    fun `logs in with a password SASLprep rewrites`() {
+        // A non-ASCII space it maps to an ASCII one
         assertLogsInWith("Roma aeterna")
-
-    @Test
-    fun `logs in with a password holding a character SASLprep maps to nothing`() =
+        // A soft hyphen it maps to nothing
         assertLogsInWith("Senatus­Populusque")
-
-    @Test
-    fun `logs in with a password NFKC rewrites`() =
-        // A ligature, full-width letters and an accent given as a combining mark
+        // A ligature, full-width letters and an accent given as a combining mark, for NFKC
         assertLogsInWith("ﬁdes ＳＰＱＲ Clélia")
+    }
 
     @Test
-    fun `logs in with a password SASLprep refuses for a prohibited character, hashed as it is`() =
+    fun `logs in with a password SASLprep refuses, hashed as it is`() {
+        // A prohibited character
         assertLogsInWith("Roma aeterna‎")
-
-    @Test
-    fun `logs in with a password SASLprep refuses for a character it counts as unassigned, hashed as it is`() =
+        // A character unassigned in the Unicode it goes by
         assertLogsInWith("Roma aeternaȡ")
-
-    @Test
-    fun `logs in with a password SASLprep refuses for mixing right-to-left and left-to-right, hashed as it is`() =
+        // Right-to-left mixed with left-to-right
         assertLogsInWith("שלום Roma")
-
-    @Test
-    fun `logs in with a password SASLprep refuses for mapping it to nothing, hashed as it is`() =
+        // Nothing left once mapped
         assertLogsInWith("­­")
+    }
 }

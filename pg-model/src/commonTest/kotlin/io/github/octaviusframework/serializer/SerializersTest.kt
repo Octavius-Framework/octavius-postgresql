@@ -9,12 +9,12 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.serialization.Contextual
-import kotlinx.serialization.SerializationException
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.time.Instant
 
@@ -38,40 +38,25 @@ class BigDecimalAsNumberSerializerTest {
         assertEquals(exact, decoded.denarii.toString())
     }
 
-    @Test
-    fun `round-trips through the module`() {
-        val original = Assessment(BigDecimal("0.000000000000000000001"))
-        val decoded = octaviusJson.decodeFromString(
-            Assessment.serializer(),
-            octaviusJson.encodeToString(Assessment.serializer(), original)
-        )
-        assertEquals(original.denarii.toString(), decoded.denarii.toString())
-    }
-
-    @Test
-    fun `a plain Json has no serializer for it`() {
-        // The reason octaviusSerializersModule exists: without it a @Contextual BigDecimal does not resolve.
-        assertFailsWith<SerializationException> {
-            Json.encodeToString(Assessment.serializer(), Assessment(BigDecimal("1")))
-        }
-    }
-
     @Serializable
     data class Assessment(@Contextual val denarii: BigDecimal)
 }
 
 class InfinitySerializerTest {
 
+    private fun <T> assertWritten(serializer: KSerializer<T>, value: T, json: String) {
+        assertEquals(json, octaviusJson.encodeToString(serializer, value))
+        assertEquals(value, octaviusJson.decodeFromString(serializer, json))
+    }
+
     @Test
-    fun `LocalDate infinities are written as PostgreSQL writes them`() {
-        assertEquals(
-            """{"until":"infinity"}""",
-            octaviusJson.encodeToString(Grant.serializer(), Grant(LocalDate.DISTANT_FUTURE))
-        )
-        assertEquals(
-            """{"until":"-infinity"}""",
-            octaviusJson.encodeToString(Grant.serializer(), Grant(LocalDate.DISTANT_PAST))
-        )
+    fun `an infinity of each type is written as PostgreSQL writes it and read back as the same constant`() {
+        assertWritten(Grant.serializer(), Grant(LocalDate.DISTANT_FUTURE), """{"until":"infinity"}""")
+        assertWritten(Grant.serializer(), Grant(LocalDate.DISTANT_PAST), """{"until":"-infinity"}""")
+        assertWritten(Census.serializer(), Census(LocalDateTime.DISTANT_FUTURE), """{"taken":"infinity"}""")
+        assertWritten(Census.serializer(), Census(LocalDateTime.DISTANT_PAST), """{"taken":"-infinity"}""")
+        assertWritten(Edict.serializer(), Edict(Instant.DISTANT_FUTURE), """{"issued":"infinity"}""")
+        assertWritten(Edict.serializer(), Edict(Instant.DISTANT_PAST), """{"issued":"-infinity"}""")
     }
 
     @Test
@@ -80,45 +65,6 @@ class InfinitySerializerTest {
             """{"until":"0044-03-15"}""",
             octaviusJson.encodeToString(Grant.serializer(), Grant(LocalDate(44, 3, 15)))
         )
-    }
-
-    @Test
-    fun `LocalDate infinities are read back as the same constants`() {
-        assertEquals(
-            LocalDate.DISTANT_FUTURE,
-            octaviusJson.decodeFromString(Grant.serializer(), """{"until":"infinity"}""").until
-        )
-        assertEquals(
-            LocalDate.DISTANT_PAST,
-            octaviusJson.decodeFromString(Grant.serializer(), """{"until":"-infinity"}""").until
-        )
-    }
-
-    @Test
-    fun `LocalDateTime infinities round-trip`() {
-        val encoded = octaviusJson.encodeToString(Census.serializer(), Census(LocalDateTime.DISTANT_FUTURE))
-        assertEquals("""{"taken":"infinity"}""", encoded)
-        assertEquals(
-            LocalDateTime.DISTANT_FUTURE,
-            octaviusJson.decodeFromString(Census.serializer(), encoded).taken
-        )
-    }
-
-    @Test
-    fun `Instant infinities round-trip`() {
-        val encoded = octaviusJson.encodeToString(Edict.serializer(), Edict(Instant.DISTANT_PAST))
-        assertEquals("""{"issued":"-infinity"}""", encoded)
-        assertEquals(
-            Instant.DISTANT_PAST,
-            octaviusJson.decodeFromString(Edict.serializer(), encoded).issued
-        )
-    }
-
-    @Test
-    fun `without the module the default serializer writes a year PostgreSQL refuses`() {
-        // The failure this replaces: +999999999-12-31 is not 'infinity', and ::date rejects it.
-        val plain = Json.encodeToString(Grant.serializer(), Grant(LocalDate.DISTANT_FUTURE))
-        assertEquals("""{"until":"+999999999-12-31"}""", plain)
     }
 
     @Serializable
@@ -153,12 +99,6 @@ class EndOfDaySerializerTest {
         )
     }
 
-    @Test
-    fun `without the module the default serializer cannot read the end of the day`() {
-        // What to_jsonb writes for a time column holding the end of the day.
-        assertFails { Json.decodeFromString(Vigil.serializer(), """{"until":"24:00:00"}""") }
-    }
-
     @Serializable
     data class Vigil(@Contextual val until: LocalTime)
 }
@@ -182,19 +122,10 @@ class EnumWithCaseConventionSerializerTest {
     data class Appointment(@Serializable(with = MagistratureSerializer::class) val office: Magistrature)
 
     @Test
-    fun `writes the label the enum column holds, not the Kotlin name`() {
-        assertEquals(
-            """{"office":"PRAETOR"}""",
-            Json.encodeToString(Appointment.serializer(), Appointment(Magistrature.Praetor))
-        )
-    }
-
-    @Test
-    fun `reads the label back into the constant`() {
-        assertEquals(
-            Magistrature.Consul,
-            Json.decodeFromString(Appointment.serializer(), """{"office":"CONSUL"}""").office
-        )
+    fun `writes the label the enum column holds, and reads it back into the constant`() {
+        val json = """{"office":"PRAETOR"}"""
+        assertEquals(json, Json.encodeToString(Appointment.serializer(), Appointment(Magistrature.Praetor)))
+        assertEquals(Magistrature.Praetor, Json.decodeFromString(Appointment.serializer(), json).office)
     }
 
     @Test

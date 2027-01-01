@@ -52,51 +52,31 @@ class MessageLengthTest {
     }
 
     @Test
-    fun `a message shorter than its length word breaks the stream once AuthenticationOk came`() {
-        // Taken in, the parameter name would be copied with a negative length: an ArrayIndexOutOfBoundsException,
-        // with the stream left as if nothing had happened.
-        val outOfStep = byteArrayOf('S'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
-        login(loggedIn + outOfStep) { stream, _ ->
-            val details = breaks(stream)
-
-            assertTrue(details.contains("'S' message declaring 2 bytes, fewer than its own length word"), details)
+    fun `a message whose length does not cover its contents exactly breaks the stream, saying how`() {
+        val malformed = mapOf(
+            byteArrayOf('S'.code.toByte(), 0, 0, 0, 2) + ByteArray(8)
+                to "'S' message declaring 2 bytes, fewer than its own length word",
+            byteArrayOf('D'.code.toByte(), 0, 0, 0, 5, 0)
+                to "'D' message declaring 5 bytes, fewer than its contents take",
+            message('Z') { writeByte('I'.code); writeByte(0) }
+                to "'Z' message declaring 6 bytes, 1 more than its contents take"
+        )
+        for ((bytes, how) in malformed) {
+            login(loggedIn + bytes) { stream, _ ->
+                val details = breaks(stream)
+                assertTrue(details.contains(how), details)
+            }
         }
-    }
 
-    @Test
-    fun `a message too short for its contents breaks the stream rather than wait for the rest`() {
-        // Read on, the column count would wait for a second byte that is not coming.
-        val oneByteRow = byteArrayOf('D'.code.toByte(), 0, 0, 0, 5, 0)
-        login(loggedIn + oneByteRow) { stream, _ ->
-            val details = breaks(stream)
-
-            assertTrue(details.contains("'D' message declaring 5 bytes, fewer than its contents take"), details)
-        }
-    }
-
-    @Test
-    fun `a message too short for its contents breaks the stream rather than allocate for a negative remainder`() {
-        // Read on, the process ID would take three bytes of the ReadyForQuery, and the key be -3 bytes long.
+        // A cancel key left with -3 bytes, in a message that comes only during the login
         val shortKey = byteArrayOf('K'.code.toByte(), 0, 0, 0, 5, 0)
         val ex = assertThrows<NetworkException> { login(authenticationOk + shortKey + readyForQuery) { _, _ -> } }
-
         assertEquals(NetworkExceptionReason.CONNECTION_ERROR, ex.reason)
         assertTrue(ex.details!!.contains("'K' message declaring 5 bytes, fewer than its contents take"), ex.details)
     }
 
     @Test
-    fun `a message longer than its contents breaks the stream rather than read the rest as the next one`() {
-        // Read on, the byte left over would be taken for the type of a message.
-        val longReady = message('Z') { writeByte('I'.code); writeByte(0) }
-        login(loggedIn + longReady) { stream, _ ->
-            val details = breaks(stream)
-
-            assertTrue(details.contains("'Z' message declaring 6 bytes, 1 more than its contents take"), details)
-        }
-    }
-
-    @Test
-    fun `a DataRow whose columns do not fill it exactly breaks the stream`() {
+    fun `a DataRow whose columns do not fill it exactly, or are not as many as described, breaks the stream`() {
         // Read on, a column past the row would run into the last row, which the shared buffer still holds behind it.
         val malformed = listOf(
             message('D') { writeShort(2); writeInt(30); write("Marcus".toByteArray()) }
@@ -108,7 +88,8 @@ class MessageLengthTest {
             message('D') {
                 writeShort(2); writeInt(6); write("Marcus".toByteArray()); writeInt(6); write("Iunius".toByteArray())
                 write(ByteArray(3))
-            } to "3 more than its columns take"
+            } to "3 more than its columns take",
+            row("Marcus") to "with 1 columns where its RowDescription has 2"
         )
         assertAll(malformed.map { (bad, how) ->
             {
@@ -134,19 +115,6 @@ class MessageLengthTest {
             assertEquals("A message was left half-read, so the connection was closed", stream.brokenBecause)
             val next = assertThrows<NetworkException> { stream.beginExchange() }
             assertEquals(NetworkExceptionReason.CONNECTION_ERROR, next.reason)
-        }
-    }
-
-    @Test
-    fun `a DataRow of another number of columns than its RowDescription breaks the stream`() {
-        // Taken in, the second row's nomen would be the first row's, left in the shared buffer.
-        val short = row("Marcus")
-        login(loggedIn + nameColumns + row("Gaius", "Iulius") + short) { stream, _ ->
-            repeat(2) { stream.receiveMessage() }
-            val details = breaks(stream)
-
-            val how = "with 1 columns where its RowDescription has 2"
-            assertTrue(details.contains("'D' message declaring ${short.size - 1} bytes, $how"), details)
         }
     }
 

@@ -14,6 +14,7 @@ Contents:
 - [Point it somewhere else](#point-it-somewhere-else)
 - [Ask before doing](#ask-before-doing)
 - [On a session you already hold](#on-a-session-you-already-hold)
+- [Several histories in one database](#several-histories-in-one-database)
 - [A migration that creates a type](#a-migration-that-creates-a-type)
 - [In a Spring application](#in-a-spring-application)
 - [From Gradle](#from-gradle)
@@ -120,6 +121,25 @@ dataSource.getOctaviusSession().use { session ->
 
 **The session has to be in auto-commit.** The run opens a transaction for each migration, so a session already inside
 one is refused.
+
+## Several histories in one database
+
+An application whose modules each migrate a schema of their own has a config for each, and runs them together:
+
+```kotlin
+val reports = OctaviusMigrator.migrateAll(
+    dataSource,
+    listOf("res_publica", "legiones").map { schema ->
+        MigratorConfig(sqlLocations = listOf("db/migration/$schema"), historySchema = schema)
+    }
+)
+```
+
+They run in that order, each with its own history table and lock, and each has its report. It comes to the same as
+`migrate()` for every config, but looks through the classpath once for all of them.
+
+Every migration is found before the first one runs, so a file that cannot be used stops all the histories. A run that
+fails ends it there, and the histories before it stay migrated.
 
 ## A migration that creates a type
 

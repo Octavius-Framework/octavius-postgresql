@@ -41,6 +41,7 @@ class PathNamesTheColumnTest : AbstractIntegrationTest() {
                 s.createNativeQuery("SELECT 1::numeric AS tribute, 'NaN'::numeric AS arrears").fetchRowStrict()
             }
 
+            assertEquals(CodecAction.DECODING, thrown.action)
             assertEquals(listOf("arrears"), thrown.path)
         }
     }

@@ -22,9 +22,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.test.assertFalse
 import kotlin.test.fail
 
 class CopyManagerTest : AbstractIntegrationTest() {
@@ -97,34 +97,22 @@ class CopyManagerTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a query is refused while a COPY is in progress`() {
+    fun `a query and a second COPY are refused while a COPY is in progress, which goes on`() {
         val copyIn = session.copy.copyIn("COPY census FROM STDIN WITH (FORMAT CSV)")
         copyIn.writeToCopy("6,Titus\n".toByteArray(Charsets.UTF_8))
 
-        val error = assertFailsWith<InvalidOperationException> {
-            session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>()
+        for (second in listOf(
+            { session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>() },
+            { session.copy.copyOut("COPY census TO STDOUT WITH (FORMAT CSV)") }
+        )) {
+            val error = assertFailsWith<InvalidOperationException> { second() }
+            assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
+            // The reason is shared with reentrant execution, so the details are what say which branch fired.
+            assertTrue(error.details!!.contains("COPY operation is still in progress"))
         }
-        assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
-        // The reason is shared with reentrant execution, so the details are what say which branch fired.
-        assertTrue(error.details!!.contains("COPY operation is still in progress"))
 
-        // The rejection must not disturb the transfer itself
         assertEquals(1, copyIn.endCopy())
         assertEquals(1L, session.createNativeQuery("SELECT count(*) FROM census").fetchFieldStrict<Long>())
-    }
-
-    @Test
-    fun `a second COPY on the same session is refused`() {
-        val copyIn = session.copy.copyIn("COPY census FROM STDIN WITH (FORMAT CSV)")
-        try {
-            val error = assertFailsWith<InvalidOperationException> {
-                session.copy.copyOut("COPY census TO STDOUT WITH (FORMAT CSV)")
-            }
-            assertEquals(InvalidOperationExceptionReason.CONNECTION_BUSY, error.reason)
-            assertTrue(error.details!!.contains("COPY operation is still in progress"))
-        } finally {
-            copyIn.cancelCopy()
-        }
     }
 
     @Test
@@ -344,40 +332,30 @@ class CopyManagerTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `a COPY FROM STDIN run by execute is failed rather than left waiting for data`() =
-        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").execute() }
+    fun `a COPY run by anything but the COPY API is refused, and the session stays in step with the server`() {
+        // Two rows, for a COPY TO STDOUT to have data to send.
+        session.createNativeQuery("INSERT INTO census VALUES (1, 'Marcus'), (2, 'Gaius')").executeUpdate()
 
-    @Test
-    fun `a COPY FROM STDIN run by executeUpdate is failed rather than left waiting for data`() =
-        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").executeUpdate() }
+        fun OctaviusSession.terminals(copy: String) = listOf(
+            { createNativeQuery(copy).execute(ignoreRows = true) },
+            { createNativeQuery(copy).executeUpdate() },
+            { createNativeQuery(copy).fetchRows() },
+            { createNativeQuery(copy).forEachRow(fetchSize = 1) { } }
+        )
 
-    @Test
-    fun `a COPY FROM STDIN run by a fetch is failed rather than left waiting for data`() =
-        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").fetchRows() }
-
-    @Test
-    fun `a COPY FROM STDIN run by forEach is failed rather than left waiting for data`() =
-        assertCopyRefused { it.createNativeQuery("COPY census FROM STDIN").forEachRow(fetchSize = 1) { } }
-
-    @Test
-    fun `copyOut given a COPY FROM STDIN is refused rather than left waiting for data`() =
-        assertCopyRefused { it.copy.copyOut("COPY census FROM STDIN", ByteArrayOutputStream()) }
-
-    @Test
-    fun `a COPY TO STDOUT run by execute raises even with ignoreRows`() =
-        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").execute(ignoreRows = true) }
-
-    @Test
-    fun `a COPY TO STDOUT run by executeUpdate raises rather than returning a count`() =
-        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").executeUpdate() }
-
-    @Test
-    fun `a COPY TO STDOUT run by a fetch raises rather than returning no rows`() =
-        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").fetchRows() }
-
-    @Test
-    fun `a COPY TO STDOUT run by forEach raises rather than calling the block for no rows`() =
-        assertCopyRefused { it.createNativeQuery("COPY census TO STDOUT").forEachRow(fetchSize = 1) { } }
+        // With a read timeout, so a driver still waiting on the server fails here rather than hanging the suite.
+        openSession { socketTimeout = 5 }.use { running ->
+            val refused = running.terminals("COPY census FROM STDIN") + running.terminals("COPY census TO STDOUT") +
+                { running.copy.copyOut("COPY census FROM STDIN", ByteArrayOutputStream()) }
+            for (statement in refused) {
+                val error = assertFailsWith<InvalidOperationException> { statement() }
+                assertEquals(InvalidOperationExceptionReason.RESULT_MISMATCH, error.reason)
+                assertEquals(TransactionState.IDLE, running.transactionState)
+                assertEquals(42, running.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
+            }
+        }
+        assertEquals(2L, session.createNativeQuery("SELECT count(*) FROM census").fetchFieldStrict<Long>())
+    }
 
     @Test
     fun `a COPY FROM STDIN refused inside a transaction leaves the transaction failed`() {
@@ -404,21 +382,5 @@ class CopyManagerTest : AbstractIntegrationTest() {
         copyIn.writeToCopy("--1,Marcus\n".toByteArray(), 2)
         assertEquals(1L, copyIn.endCopy())
         assertEquals("Marcus", session.createNativeQuery("SELECT name FROM census WHERE id = 1").fetchFieldStrict<String>())
-    }
-
-    /**
-     * Runs [statement] on a session with a read timeout, so a driver still waiting on the server fails here rather
-     * than hanging the suite, and checks it raised `UNEXPECTED_RESULT` with the session in step with the server.
-     * Two rows go in first, for a COPY TO STDOUT to have data to send.
-     */
-    private fun assertCopyRefused(statement: (OctaviusSession) -> Unit) {
-        session.createNativeQuery("INSERT INTO census VALUES (1, 'Marcus'), (2, 'Gaius')").executeUpdate()
-        openSession { socketTimeout = 5 }.use { running ->
-            val error = assertFailsWith<InvalidOperationException> { statement(running) }
-            assertEquals(InvalidOperationExceptionReason.UNEXPECTED_RESULT, error.reason)
-            assertEquals(TransactionState.IDLE, running.transactionState)
-            assertEquals(42, running.createNativeQuery("SELECT 42").fetchFieldStrict<Int>())
-        }
-        assertEquals(2L, session.createNativeQuery("SELECT count(*) FROM census").fetchFieldStrict<Long>())
     }
 }

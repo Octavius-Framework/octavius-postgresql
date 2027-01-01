@@ -272,9 +272,10 @@ goes out as a `tribute[]`.
 * **`Any::class` is there** for a `tribute` inside a `Map` or a `ROW(...)`, which would be a map without it.
 * **An attribute comes as its codec left it**, an enum as a `String`, a nested composite as a `PgComposite`. Put it
   through `context.convert(source["payload"], typeOf<Tribute>(), source.getAttributeOid("payload"))`.
-* **`getDefaultTypeName` is not needed**, since the composite says what it is. The one exception is a `Range<Tribute>`,
-  whose type the driver looks up by the class: override it to return `QualifiedName("", "tribute")`, or name the range
-  with `withPgType("tribute_range")`.
+* **`getDefaultTypeName` is not needed**, since the composite says what it is. The exceptions are a `Range<Tribute>` and
+  an empty `List<Tribute>`, whose type the driver looks up by the class: override it to return
+  `QualifiedName("", "tribute")`, or name the type with `withPgType("tribute_range")` or
+  `withPgType("tribute", isArray = true)`.
 
 ## A class as named parameters: `toDataMap`
 
@@ -296,5 +297,6 @@ What you leave out is named as it is in the map, `"legio_status"` and not `"legi
 class, and needs no registration.
 
 An empty list in the map knows the element class its property declares, so it needs no
-[type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated). A `List<Range<…>>` is the
-exception.
+[type stated](arrays-ranges-json.md#an-empty-collection-on-its-own-needs-its-type-stated). The exceptions are a
+`List<Range<…>>` and a class with a [hand-written converter](#writing-the-converters-by-hand) that leaves
+`getDefaultTypeName` out.

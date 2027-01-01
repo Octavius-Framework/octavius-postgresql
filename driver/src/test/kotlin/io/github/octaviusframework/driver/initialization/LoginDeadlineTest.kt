@@ -1,18 +1,17 @@
 package io.github.octaviusframework.driver.initialization
 
+import io.github.octaviusframework.driver.OneClientServer
 import io.github.octaviusframework.driver.authenticationOk
 import io.github.octaviusframework.driver.exception.NetworkException
 import io.github.octaviusframework.driver.exception.NetworkExceptionReason
 import io.github.octaviusframework.driver.notice
+import io.github.octaviusframework.driver.skipStartupMessage
 import io.github.octaviusframework.testsupport.TestDatabase
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.io.DataInputStream
-import java.io.IOException
-import java.net.ServerSocket
 import java.time.Duration
-import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -23,42 +22,21 @@ class LoginDeadlineTest {
      * Takes one startup message, lets it in without a password and then sends a notice every 200 ms, never
      * `ReadyForQuery`.
      */
-    private class ChattyServer : AutoCloseable {
-        private val serverSocket = ServerSocket(0)
-        val port: Int = serverSocket.localPort
-
-        private val notice = notice("the senate is still in session")
-
-        private val worker = thread(isDaemon = true) {
-            try {
-                serverSocket.accept().use { socket ->
-                    val input = DataInputStream(socket.getInputStream())
-                    input.skipNBytes(input.readInt() - 4L)
-                    val output = socket.getOutputStream()
-                    output.write(authenticationOk)
-                    while (true) {
-                        output.write(notice)
-                        output.flush()
-                        Thread.sleep(200)
-                    }
-                }
-            } catch (_: IOException) {
-                // The client dropped the socket, or the test is over and closed ours
-            } catch (_: InterruptedException) {
-            }
-        }
-
-        override fun close() {
-            serverSocket.close()
-            worker.interrupt()
-            worker.join(5_000)
+    private fun chattyServer() = OneClientServer { socket ->
+        DataInputStream(socket.getInputStream()).skipStartupMessage()
+        val output = socket.getOutputStream()
+        output.write(authenticationOk)
+        while (true) {
+            output.write(notice("the senate is still in session"))
+            output.flush()
+            Thread.sleep(200)
         }
     }
 
     @Test
     fun `a server that keeps sending notices cannot hold the login past loginTimeout`() {
         // Every read finds a notice well within the second, so only a deadline over the whole login ends it.
-        val ex = ChattyServer().use { server ->
+        val ex = chattyServer().use { server ->
             assertTimeoutPreemptively(Duration.ofSeconds(10)) {
                 assertThrows<NetworkException> {
                     OctaviusConnectionFactory.createConnection(

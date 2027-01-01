@@ -3,7 +3,6 @@ package io.github.octaviusframework.driver.parser
 import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.exception.StatementExceptionReason
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -33,24 +32,11 @@ class SqlScriptTest {
     }
 
     @Test
-    fun `a trailing semicolon does not add an empty statement`() {
-        assertEquals(listOf("SELECT 1"), sqlOf("SELECT 1;"))
-    }
-
-    @Test
-    fun `runs of semicolons and blank lines produce nothing extra`() {
+    fun `semicolons, blank lines and comments with no statement among them add none`() {
         assertEquals(listOf("SELECT 1", "SELECT 2"), sqlOf("SELECT 1;;\n\n  ;SELECT 2;;"))
-    }
-
-    @Test
-    fun `an empty script has no statements`() {
-        assertEquals(emptyList<String>(), sqlOf(""))
-        assertEquals(emptyList<String>(), sqlOf("   \n\t "))
-    }
-
-    @Test
-    fun `a script of comments alone has no statements`() {
-        assertEquals(emptyList<String>(), sqlOf("-- nothing here;\n/* nor here; */\n"))
+        for (nothing in listOf("", "   \n\t ", "-- nothing here;\n/* nor here; */\n")) {
+            assertEquals(emptyList<String>(), sqlOf(nothing))
+        }
     }
 
     @Test
@@ -63,33 +49,20 @@ class SqlScriptTest {
     // ------------------------------------------------------ semicolons that are not separators
 
     @Test
-    fun `a semicolon inside a string literal is not a separator`() {
-        assertEquals(listOf("INSERT INTO t VALUES ('a;b')"), sqlOf("INSERT INTO t VALUES ('a;b')"))
-    }
-
-    @Test
-    fun `a semicolon inside an escaped string literal is not a separator`() {
-        assertEquals(listOf("""SELECT E'a\';b'"""), sqlOf("""SELECT E'a\';b'"""))
-    }
-
-    @Test
-    fun `a semicolon inside a quoted identifier is not a separator`() {
-        assertEquals(listOf("""SELECT "we;ird" FROM t"""), sqlOf("""SELECT "we;ird" FROM t"""))
-    }
-
-    @Test
-    fun `a semicolon inside a line comment is not a separator`() {
+    fun `a semicolon inside a literal, a quoted name, a comment, a dollar quote or parentheses is not a separator`() {
+        val single = listOf(
+            "INSERT INTO t VALUES ('a;b')",
+            """SELECT E'a\';b'""",
+            """SELECT "we;ird" FROM t""",
+            "SELECT /* a; /* b; */ c; */ 1",
+            $$$"""DO $body$ BEGIN PERFORM 1; PERFORM 2; END $body$""",
+            $$$"""DO $€$ BEGIN PERFORM 1; PERFORM 2; END $€$""",
+            "CREATE RULE r AS ON INSERT TO t DO INSTEAD (INSERT INTO a VALUES (1); INSERT INTO b VALUES (2))",
+            // A line comment ends at a lone carriage return as well, or with the script
+            "-- first; second\rSELECT 1",
+        )
+        for (statement in single) assertEquals(listOf(statement, "SELECT 2"), sqlOf("$statement; SELECT 2"))
         assertEquals(listOf("SELECT 1 -- and; not; these"), sqlOf("SELECT 1 -- and; not; these"))
-    }
-
-    @Test
-    fun `a lone carriage return ends a line comment`() {
-        assertEquals(listOf("-- first\rSELECT 1", "SELECT 2"), sqlOf("-- first\rSELECT 1; SELECT 2"))
-    }
-
-    @Test
-    fun `a semicolon inside a nested block comment is not a separator`() {
-        assertEquals(listOf("SELECT /* a; /* b; */ c; */ 1"), sqlOf("SELECT /* a; /* b; */ c; */ 1"))
     }
 
     @Test
@@ -114,40 +87,8 @@ class SqlScriptTest {
     }
 
     @Test
-    fun `semicolons inside a tagged dollar quote are not separators`() {
-        val script = $$$"""DO $body$ BEGIN PERFORM 1; PERFORM 2; END $body$; SELECT 1"""
-        assertEquals(
-            listOf($$$"""DO $body$ BEGIN PERFORM 1; PERFORM 2; END $body$""", "SELECT 1"),
-            sqlOf(script)
-        )
-    }
-
-    @Test
-    fun `semicolons inside a dollar quote tagged outside ASCII are not separators`() {
-        val script = $$$"""DO $€$ BEGIN PERFORM 1; PERFORM 2; END $€$; SELECT 1"""
-        assertEquals(
-            listOf($$$"""DO $€$ BEGIN PERFORM 1; PERFORM 2; END $€$""", "SELECT 1"),
-            sqlOf(script)
-        )
-    }
-
-    @Test
-    fun `a positional parameter is not the start of a dollar quote`() {
+    fun `a positional parameter and an unbalanced closing paren do not swallow the separators after them`() {
         assertEquals(listOf("SELECT $1", "SELECT $2"), sqlOf("SELECT $1; SELECT $2"))
-    }
-
-    @Test
-    fun `a semicolon inside parentheses is not a separator`() {
-        val script = "CREATE RULE r AS ON INSERT TO t DO INSTEAD (INSERT INTO a VALUES (1); INSERT INTO b VALUES (2)); SELECT 1"
-        val statements = sqlOf(script)
-        assertEquals(2, statements.size)
-        assertTrue(statements[0].startsWith("CREATE RULE"))
-        assertTrue(statements[0].endsWith("VALUES (2))"))
-        assertEquals("SELECT 1", statements[1])
-    }
-
-    @Test
-    fun `an unbalanced closing paren does not swallow the separators after it`() {
         assertEquals(listOf("SELECT 1)", "SELECT 2"), sqlOf("SELECT 1); SELECT 2"))
     }
 
@@ -173,19 +114,23 @@ class SqlScriptTest {
     }
 
     @Test
-    fun `the END of a CASE does not close a BEGIN ATOMIC body`() {
+    fun `an END that closes a CASE, or is no keyword at all, does not close a BEGIN ATOMIC body`() {
+        // In a literal, a comment, a quoted identifier, a longer word, after a dot and after AS, BEGIN and END are
+        // names or text, and counting any one would close the body early or keep it open forever.
         val script = """
-            CREATE FUNCTION rank_of(years int) RETURNS text LANGUAGE sql
+            CREATE FUNCTION calendar(years int) RETURNS text LANGUAGE sql
             BEGIN ATOMIC
                 SELECT CASE WHEN years > 20 THEN 'veteranus' ELSE 'tiro' END;
+                -- the END of nothing;
+                SELECT 'END;' || "end" || legend || end_date::text || f.end || f.case AS end
+                FROM fasti f /* END; */ WHERE f.begin IS NULL;
             END;
-            SELECT 1
+            SELECT 2
         """.trimIndent()
-
         val statements = sqlOf(script)
         assertEquals(2, statements.size)
-        assertTrue(statements[0].endsWith("END;\nEND"))
-        assertEquals("SELECT 1", statements[1])
+        assertTrue(statements[0].endsWith("IS NULL;\nEND"))
+        assertEquals("SELECT 2", statements[1])
     }
 
     @Test
@@ -206,38 +151,10 @@ class SqlScriptTest {
     }
 
     @Test
-    fun `BEGIN and END that are not keywords do not count inside the body`() {
-        // In a literal, a comment, a quoted identifier, a longer word, after a dot and after AS, each of
-        // them is a name or text, and counting any one would close the body early or keep it open forever.
-        val script = """
-            CREATE FUNCTION calendar() RETURNS text LANGUAGE sql
-            BEGIN ATOMIC
-                -- the END of nothing;
-                SELECT 'END;' || "end" || legend || end_date::text || f.end || f.case AS end
-                FROM fasti f /* END; */ WHERE f.begin IS NULL;
-            END;
-            SELECT 2
-        """.trimIndent()
-
-        val statements = sqlOf(script)
-        assertEquals(2, statements.size)
-        assertTrue(statements[0].endsWith("IS NULL;\nEND"))
-        assertEquals("SELECT 2", statements[1])
-    }
-
-    @Test
-    fun `a function returning a single expression ends at its semicolon`() {
-        // The other standard-SQL form, RETURN, has no block to hold the separator - not even with a CASE in it.
-        assertEquals(
-            listOf("CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql RETURN CASE WHEN a > 0 THEN a ELSE 0 END", "SELECT f(1)"),
-            sqlOf("CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql RETURN CASE WHEN a > 0 THEN a ELSE 0 END; SELECT f(1)")
-        )
-    }
-
-    @Test
-    fun `BEGIN, CASE and END outside a routine definition separate as before`() {
-        // Only CREATE FUNCTION and CREATE PROCEDURE open a block that holds semicolons. Anywhere else BEGIN
-        // is a transaction and CASE an expression.
+    fun `a function returning a single expression, and BEGIN and END outside a routine, separate as anything does`() {
+        // The other standard-SQL form, RETURN, has no block to hold the separator, not even with a CASE in it.
+        val function = "CREATE FUNCTION f(a int) RETURNS int LANGUAGE sql RETURN CASE WHEN a > 0 THEN a ELSE 0 END"
+        assertEquals(listOf(function, "SELECT f(1)"), sqlOf("$function; SELECT f(1)"))
         assertEquals(
             listOf("BEGIN", "SELECT CASE WHEN true THEN 1 END", "END"),
             sqlOf("BEGIN; SELECT CASE WHEN true THEN 1 END; END;")
@@ -247,80 +164,40 @@ class SqlScriptTest {
     // ------------------------------------------------------------------ offsets
 
     @Test
-    fun `offsets survive Windows line endings`() {
-        val script = "CREATE TABLE a (id int);\r\nCREATE TABLE b (id int);\r\n"
+    fun `offsets survive Windows line endings and skip the whitespace in front of a statement`() {
+        val script = "CREATE TABLE a (id int);\r\n\r\n  CREATE TABLE b (id int);\r\n"
         val statements = SqlScript.split(script)
         assertEquals(listOf("CREATE TABLE a (id int)", "CREATE TABLE b (id int)"), statements.map { it.sql })
         assertOffsetsPointBack(script, statements)
     }
 
-    @Test
-    fun `offsets skip the whitespace in front of a statement`() {
-        val script = "SELECT 1;\n\n    SELECT 2"
-        val statements = SqlScript.split(script)
-        assertEquals(0, statements[0].offset)
-        assertEquals(script.indexOf("SELECT 2"), statements[1].offset)
-    }
-
     // ------------------------------------------------------------------ the first word
 
     @Test
-    fun `each statement carries its first word, upper-cased`() {
-        assertEquals(listOf("SELECT", "CREATE"), SqlScript.split("select 1; Create TABLE t (id int)").map { it.keyword })
-    }
-
-    @Test
-    fun `the first word is found past the comments in front of it`() {
-        // The reason this is answered here at all: whoever needs it would otherwise walk the comments again,
-        // and a second walk is a second thing to keep right.
-        assertEquals("COMMIT", SqlScript.split("-- why we do this\nCOMMIT").single().keyword)
-        assertEquals("COMMIT", SqlScript.split("/* a reason */ COMMIT").single().keyword)
-        assertEquals("COMMIT", SqlScript.split("/* outer /* inner */ still outer */ COMMIT").single().keyword)
-        assertEquals("COMMIT", SqlScript.split("\n\n  -- one\n  -- two\n  COMMIT").single().keyword)
-    }
-
-    @Test
-    fun `the first word stops at the first character that is not a letter`() {
-        // Guards against a caller matching on a prefix: ENDORSE is not END.
-        assertEquals("ENDORSE", SqlScript.split("ENDORSE the treaty").single().keyword)
-        assertEquals("BEGINNING", SqlScript.split("BEGINNING_OF_TIME()").single().keyword)
-    }
-
-    @Test
-    fun `a statement that does not open with a word has no keyword`() {
-        assertNull(SqlScript.split("'just a string'").single().keyword)
-        assertNull(SqlScript.split("(SELECT 1)").single().keyword)
-        assertNull(SqlScript.split($$$"""$body$ x $body$""").single().keyword)
-    }
-
-    @Test
-    fun `the keyword belongs to its own statement`() {
-        val statements = SqlScript.split("CREATE TABLE t (id int); -- and now\nINSERT INTO t VALUES (1)")
-        assertEquals(listOf("CREATE", "INSERT"), statements.map { it.keyword })
+    fun `each statement carries its first word, upper-cased and whole, past the comments in front of it`() {
+        val keywords = mapOf(
+            "select 1; Create TABLE t (id int)" to listOf("SELECT", "CREATE"),
+            "CREATE TABLE t (id int); -- and now\nINSERT INTO t VALUES (1)" to listOf("CREATE", "INSERT"),
+            "-- why we do this\nCOMMIT" to listOf("COMMIT"),
+            "/* outer /* inner */ still outer */ COMMIT" to listOf("COMMIT"),
+            // ENDORSE is not END, nor BEGINNING_OF_TIME a BEGIN
+            "ENDORSE the treaty; BEGINNING_OF_TIME()" to listOf("ENDORSE", "BEGINNING"),
+            "'just a string'; (SELECT 1)" to listOf(null, null),
+            $$$"""$body$ x $body$""" to listOf(null)
+        )
+        for ((script, expected) in keywords) assertEquals(expected, SqlScript.split(script).map { it.keyword }, script)
     }
 
     // ------------------------------------------------------------------ refusals
 
     @Test
-    fun `an unclosed dollar quote is refused`() {
-        val e = assertThrows<StatementException> { SqlScript.split($$$"""SELECT $$ never closed; SELECT 1""") }
-        assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, e.reason)
-    }
-
-    @Test
-    fun `an unclosed string literal is refused`() {
-        val e = assertThrows<StatementException> { SqlScript.split("SELECT 'never closed; SELECT 1") }
-        assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, e.reason)
-    }
-
-    @Test
-    fun `an unclosed block comment is refused`() {
-        val e = assertThrows<StatementException> { SqlScript.split("SELECT 1 /* never closed; SELECT 2") }
-        assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, e.reason)
-    }
-
-    @Test
-    fun `a line comment running to the end of the script is not a refusal`() {
-        assertEquals(listOf("SELECT 1", "SELECT 2 -- to the end"), sqlOf("SELECT 1; SELECT 2 -- to the end"))
+    fun `a dollar quote, a literal or a block comment left open is refused`() {
+        val unclosed = listOf(
+            $$$"""SELECT $$ never closed; SELECT 1""", "SELECT 'never closed; SELECT 1", "SELECT 1 /* never closed; SELECT 2"
+        )
+        for (open in unclosed) {
+            val e = assertThrows<StatementException>(open) { SqlScript.split(open) }
+            assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, e.reason)
+        }
     }
 }

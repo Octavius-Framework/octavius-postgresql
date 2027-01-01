@@ -11,6 +11,7 @@ import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.exception.MappingException
 import io.github.octaviusframework.driver.exception.MappingExceptionReason
+import io.github.octaviusframework.driver.identifier.QualifiedName
 import io.github.octaviusframework.driver.registry.TypeCatalog
 import io.github.octaviusframework.driver.registry.TypeLookup
 import io.github.octaviusframework.driver.type.PgType
@@ -19,6 +20,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.serializer
+import java.lang.reflect.Modifier
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.reflect.KClass
@@ -275,14 +277,27 @@ private class DynamicDtoParameterConverter(overrideJson: Json?) : ParameterConve
 
         // A known destination type - a composite attribute, an array element, a PgTyped value - decides.
         if (expectedOid.isKnownOid) {
-            val target = context.types.dictionary.getPgType(expectedOid)
+            val target = context.types.dictionary.getBaseType(expectedOid)
             return target.name == DYNAMIC_DTO_NAME && target.schema == DYNAMIC_DTO_SCHEMA
         }
 
         // With none declared, a registered class is claimed. One registered as a composite too is claimed as well,
         // so convert refuses it naming both types, rather than the composite path taking it on a guess.
-        return context.types.catalog.attachment(DynamicRegistry::class)?.forClass(sourceClass) != null
+        val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: return false
+        return registry.forClass(sourceClass) != null || isSealedOver(registry, sourceClass)
     }
+
+    /**
+     * Whether [kClass] is sealed over a registered class. No value is of such a class: it is asked about for the
+     * element an empty list declares. Whether it is abstract goes first, which costs a value's own class least.
+     */
+    private fun isSealedOver(registry: DynamicRegistry, kClass: KClass<*>): Boolean =
+        Modifier.isAbstract(kClass.java.modifiers) && kClass.isSealed && registry.anyFits(kClass)
+
+    /** `dynamic_dto`, for an empty list; `null` for a class that is a registered composite too and could be either. */
+    override fun getDefaultTypeName(sourceClass: KClass<*>, context: SerializationContext): QualifiedName? =
+        if (context.types.catalog.registeredComposites[sourceClass] != null) null
+        else QualifiedName(DYNAMIC_DTO_SCHEMA, DYNAMIC_DTO_NAME)
 
     override fun convert(source: Any, expectedOid: Int, context: SerializationContext): Any {
         val registry = context.types.catalog.attachment(DynamicRegistry::class) ?: DynamicRegistry.EMPTY

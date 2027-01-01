@@ -96,7 +96,7 @@ Its `execute()` runs a statement that returns rows and drops them, so a script w
 statements runs through. It returns `false` even then, where JDBC expects `true`, because `getResultSet()` has nothing
 to give afterwards. `executeUpdate()` refuses such a statement with
 [a `SQLException`](exceptions.md#the-sqlexception-of-a-raw-connection) whose `findOctaviusCause()` is
-`InvalidOperationException(UNEXPECTED_RESULT)`.
+`InvalidOperationException(RESULT_MISMATCH)`.
 
 Leave the pool's test query unset all the same. HikariCP then validates through `isValid()`, which round-trips a
 protocol `Sync`, runs no statement, and only ever tightens the connection's existing network timeout for the duration

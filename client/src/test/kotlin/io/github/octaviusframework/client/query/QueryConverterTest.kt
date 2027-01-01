@@ -58,67 +58,31 @@ class QueryConverterTest : AbstractClientIntegrationTest() {
     }
 
     @Test
-    fun `a result converter registered on a query applies to it`() {
-        val out = db.select("amount").from("qc_probe")
-            .registerResultConverter(TaggedIntConverter)
-            .fetchFieldStrict<String>()
+    fun `a result converter registered on a query applies to it, and to no other on the same connection`() {
+        val amount = db.select("amount").from("qc_probe")
+        assertEquals("N=300", amount.copy().registerResultConverter(TaggedIntConverter).fetchFieldStrict<String>())
 
-        assertEquals("N=300", out)
+        // The pool holds one connection, so this is the very session the converter was used on.
+        assertFailsWith<OctaviusException> { amount.fetchFieldStrict<String>() }
     }
 
     @Test
-    fun `and to no other query on the same connection`() {
-        db.select("amount").from("qc_probe").registerResultConverter(TaggedIntConverter)
-            .fetchFieldStrict<String>()
-
-        // The pool holds one connection, so this is the very session the converter was used on. Asking the
-        // same column for a String again has to fail, the registry it was added to having gone with the query.
-        assertFailsWith<OctaviusException> {
-            db.select("amount").from("qc_probe").fetchFieldStrict<String>()
-        }
-    }
-
-    @Test
-    fun `it can sit anywhere in the chain, the builder's type surviving it`() {
-        // What the generic receiver buys: registering mid-chain still hands back a SelectQuery, so `where` and
-        // `orderBy` are still there afterwards.
-        val out = db.select("amount").from("qc_probe")
-            .registerResultConverter(TaggedIntConverter)
-            .where("id = @id")
-            .orderBy("id")
-            .fetchFieldStrict<String>("id" to 1)
-
-        assertEquals("N=300", out)
-    }
-
-    @Test
-    fun `copy carries the converters a builder was given`() {
+    fun `it can sit anywhere in the chain, and copy carries it`() {
+        // Registering hands back a SelectQuery, so `where` and `orderBy` are still there afterwards.
         val base = db.select("amount").from("qc_probe").registerResultConverter(TaggedIntConverter)
-
-        assertEquals("N=300", base.copy().where("id = @id").fetchFieldStrict<String>("id" to 1))
+        assertEquals("N=300", base.copy().where("id = @id").orderBy("id").fetchFieldStrict<String>("id" to 1))
     }
 
     @Test
-    fun `a parameter converter registered on a query applies to it`() {
-        db.insertInto("qc_probe").values(listOf("label"))
-            .registerParameterConverter(RankConverter)
-            .executeUpdate("label" to Rank.Tribunus)
+    fun `a parameter converter registered on a query applies to it, and a later one has to say so again`() {
+        val insert = db.insertInto("qc_probe").values(listOf("label"))
+        insert.copy().registerParameterConverter(RankConverter).executeUpdate("label" to Rank.Tribunus)
+        assertFailsWith<OctaviusException> { insert.executeUpdate("label" to Rank.Legatus) }
 
         assertEquals(
-            "rank-1",
-            db.select("label").from("qc_probe").where("label IS NOT NULL").fetchFieldStrict<String>()
+            listOf("rank-1"),
+            db.select("label").from("qc_probe").where("label IS NOT NULL").fetchFields<String>()
         )
-    }
-
-    @Test
-    fun `and a later query has to say so again`() {
-        db.insertInto("qc_probe").values(listOf("label"))
-            .registerParameterConverter(RankConverter)
-            .executeUpdate("label" to Rank.Tribunus)
-
-        assertFailsWith<OctaviusException> {
-            db.insertInto("qc_probe").values(listOf("label")).executeUpdate("label" to Rank.Legatus)
-        }
     }
 
     @Test

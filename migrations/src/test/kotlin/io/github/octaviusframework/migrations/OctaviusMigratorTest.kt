@@ -16,6 +16,7 @@ import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -65,6 +66,59 @@ class OctaviusMigratorTest {
     private fun creates(table: String) = "CREATE TABLE $schema.$table (id int);"
 
     private fun execute(sql: String) = onSession { it.createNativeQuery(sql).execute() }
+
+    // ---------------------------------------------------------------- several histories
+
+    /** A configuration for each of [names], reading the directory and keeping the history of that name. */
+    private fun histories(dir: Path, vararg names: String): List<MigratorConfig> = names.map { name ->
+        migrationConfig(dir.resolve(name).createDirectories()).copy(historyTable = name)
+    }
+
+    private fun migrateAll(configs: List<MigratorConfig>): List<MigrationReport> =
+        OctaviusMigrator.migrateAll(MigrationTestDatabase.dataSource(), configs)
+
+    @Test
+    fun `several histories run in the order given, each keeping a record of its own`(@TempDir dir: Path) {
+        val configs = histories(dir, "res_publica", "legiones")
+        dir.resolve("res_publica/V1__first.sql").writeText(creates("first"))
+        // The same version as in the other history, and it needs the table that one creates.
+        dir.resolve("legiones/V1__fill_first.sql").writeText("INSERT INTO $schema.first VALUES (1);")
+
+        val scripts = migrateAll(configs).map { report -> report.applied.map { it.script } }
+
+        assertEquals(listOf(listOf("V1__first.sql"), listOf("V1__fill_first.sql")), scripts)
+        assertTrue(migrateAll(configs).all { it.isEmpty() }, "a second run should find every history up to date")
+    }
+
+    @Test
+    fun `a file that cannot be used in the last history stops them all before the first runs`(@TempDir dir: Path) {
+        val configs = histories(dir, "res_publica", "legiones")
+        dir.resolve("res_publica/V1__first.sql").writeText(creates("first"))
+        dir.resolve("legiones/V1_one_underscore.sql").writeText("SELECT 1;")
+
+        val e = assertThrows<MigrationException> { migrateAll(configs) }
+
+        assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
+        assertFalse(tableExists("first"), "nothing should have run")
+    }
+
+    @Test
+    fun `a Kotlin migration maps a type from an earlier history, whichever instance applied it`(@TempDir dir: Path) {
+        val earlier = histories(dir, "res_publica")
+        migrateAll(earlier)
+        // Behind the catalog's back, as another instance would, so the earlier history has nothing left to apply.
+        execute("CREATE TYPE $schema.legio_status AS ENUM ('IN_GARRISON')")
+        val mapping = MigratorConfig(
+            sqlLocations = emptyList(),
+            codePackages = listOf("io.github.octaviusframework.migrations.fixtures.mapping"),
+            historySchema = schema,
+            historyTable = "legiones"
+        )
+
+        val reports = migrateAll(earlier + mapping)
+
+        assertEquals(listOf(0, 1), reports.map { it.applied.size })
+    }
 
     // ---------------------------------------------------------------- the ordinary run
 

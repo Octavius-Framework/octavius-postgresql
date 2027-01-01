@@ -242,7 +242,7 @@ internal class ReplicationConnection private constructor(
     }
 
     private fun unexpected(command: String): Nothing = throw InvalidOperationException(
-        InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+        InvalidOperationExceptionReason.RESULT_MISMATCH,
         "${command.substringBefore(' ')} did not return the row it describes."
     )
 
@@ -271,7 +271,7 @@ internal class ReplicationConnection private constructor(
                 is ReadyForQueryMessage -> {
                     if (error != null) throw ExceptionTranslator.translate(error)
                     throw InvalidOperationException(
-                        InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                        InvalidOperationExceptionReason.RESULT_MISMATCH,
                         "START_REPLICATION ended without streaming."
                     )
                 }

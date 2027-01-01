@@ -13,95 +13,45 @@ class MigrationVersionTest {
     // ---------------------------------------------------------------- ordering
 
     @Test
-    fun `orders by number, not by text`() {
-        // The reason this is a type at all: as text, "1.10" sorts before "1.9".
-        assertTrue(version("1.9") < version("1.10"))
-        assertTrue(version("2") > version("1.99"))
-        assertTrue(version("1.0.1") > version("1"))
-    }
-
-    @Test
-    fun `a timestamp version does not overflow`() {
-        // Over Int.MAX_VALUE by four orders of magnitude. Held as Int these two would not compare at all.
-        assertTrue(version("20260827120000") < version("20260827120001"))
-        assertTrue(version("20260827120000") > version("9"))
+    fun `orders by number, not by text, up to a timestamp`() {
+        val ascending = listOf("0", "1", "1.0.1", "1.1", "1.9", "1.10", "1.99", "2", "20260827120000", "20260827120001")
+        assertEquals(ascending, ascending.reversed().map(::version).sorted().map { it.text })
     }
 
     // ---------------------------------------------------------------- identity
 
     @Test
-    fun `trailing zeroes do not make a different version`() {
-        assertEquals(version("1"), version("1.0"))
-        assertEquals(version("1"), version("1.0.0"))
-        assertEquals(version("1").hashCode(), version("1.0.0").hashCode())
-    }
-
-    @Test
-    fun `a zero part that is not trailing counts`() {
+    fun `trailing zeroes and an underscore for a dot do not make a different version`() {
+        for ((one, other) in listOf("1" to "1.0.0", "0" to "0.0", "1.2.3" to "1_2_3")) {
+            assertEquals(version(one), version(other))
+            assertEquals(version(one).hashCode(), version(other).hashCode())
+        }
         assertNotEquals(version("1.0.1"), version("1.1"))
-        assertTrue(version("1.0.1") < version("1.1"))
     }
 
     @Test
-    fun `version zero survives canonicalisation`() {
-        assertEquals(version("0"), version("0.0"))
-        assertTrue(version("0") < version("1"))
-    }
-
-    @Test
-    fun `dot and underscore separate parts alike`() {
-        // A class name cannot hold a dot, so both spellings have to mean the same version.
-        assertEquals(version("2.1"), version("2_1"))
-        assertEquals(version("1.2.3"), version("1_2_3"))
-    }
-
-    @Test
-    fun `the canonical spelling writes underscores as dots`() {
+    fun `the canonical spelling writes underscores as dots and keeps trailing zeroes`() {
         // A class name cannot hold a dot, and that grammar has no business reaching a column people query.
         val fromClass = version("2_1")
         assertEquals("2_1", fromClass.text)
         assertEquals("2.1", fromClass.canonical)
         assertEquals("2.1", fromClass.toString())
-    }
 
-    @Test
-    fun `the canonical spelling keeps trailing zeroes`() {
-        // Collapsing 1.0 to 1 would print one odd row among 1.0, 1.1, 1.2. Sameness is settled by parts.
+        // Collapsing 1.0 to 1 would print one odd row among 1.0, 1.1, 1.2.
         assertEquals("1.0", version("1.0").canonical)
-        assertEquals(version("1"), version("1.0"))
     }
 
     // ---------------------------------------------------------------- refusals
 
     @Test
-    fun `an empty version is refused`() {
-        assertThrows<MigrationException> { version("") }
-    }
+    fun `a part that is not a number, is signed, empty or too large is refused, naming it`() {
+        for (text in listOf("", "-1", "1.-2", "1..2", "1.", ".1", "99999999999999999999")) {
+            assertThrows<MigrationException>(text) { version(text) }
+        }
 
-    @Test
-    fun `a part that is not a number is refused rather than dropped`() {
-        // The failure this guards: "1.x.2" quietly becoming 1.2 by discarding what did not parse.
         val e = assertThrows<MigrationException> { version("1.x.2") }
         assertEquals(MigrationExceptionReason.INVALID_MIGRATION, e.reason)
         assertTrue(e.details!!.contains("\"x\""), "the refusal should name the part it choked on: ${e.details}")
-    }
-
-    @Test
-    fun `a signed part is refused`() {
-        assertThrows<MigrationException> { version("-1") }
-        assertThrows<MigrationException> { version("1.-2") }
-    }
-
-    @Test
-    fun `an empty part is refused`() {
-        assertThrows<MigrationException> { version("1..2") }
-        assertThrows<MigrationException> { version("1.") }
-        assertThrows<MigrationException> { version(".1") }
-    }
-
-    @Test
-    fun `a part too large for Long is refused`() {
-        assertThrows<MigrationException> { version("99999999999999999999") }
     }
 
     @Test

@@ -12,7 +12,40 @@ import java.io.DataOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import kotlin.concurrent.thread
+
+/**
+ * Takes one client on [serverSocket], hands it to [conversation] and hangs up once that returns. A client that drops
+ * the socket ends the conversation too.
+ */
+internal class OneClientServer(
+    private val serverSocket: ServerSocket = ServerSocket(0),
+    conversation: (Socket) -> Unit
+) : AutoCloseable {
+
+    val port: Int = serverSocket.localPort
+
+    private val worker = thread(isDaemon = true) {
+        try {
+            serverSocket.accept().use(conversation)
+        } catch (_: IOException) {
+            // The client dropped the socket, or the test is over and closed ours
+        }
+    }
+
+    /** Waits for the conversation to end, one with a client still to be taken in included. */
+    fun awaitEnd() = worker.join(5_000)
+
+    /** Takes no client that is not in yet, and waits for the conversation to end, so what it recorded is settled. */
+    override fun close() {
+        serverSocket.close()
+        awaitEnd()
+    }
+}
+
+/** Reads a startup message, or anything else that opens with its own length, off the stream. */
+internal fun DataInputStream.skipStartupMessage() = skipNBytes(readInt() - 4L)
 
 /**
  * Reads one startup message, answers it with [script], and then waits for the client to hang up.
@@ -21,33 +54,25 @@ import kotlin.concurrent.thread
  * refusal - is played by one of these, sending only the messages a case is about. It takes one client and takes
  * whatever that client sends first for the startup message, so the driver connects to it with `sslmode=disable`.
  */
-internal class ScriptedServer(private val script: ByteArray) : AutoCloseable {
-    private val serverSocket = ServerSocket(0)
-    val port: Int = serverSocket.localPort
+internal class ScriptedServer(script: ByteArray) : AutoCloseable {
 
     /** The protocol version the startup message asked for, or `-1` while no client has come. */
     @Volatile
     var startupVersion: Int = -1
+        private set
 
-    private val worker = thread(isDaemon = true) {
-        try {
-            serverSocket.accept().use { socket ->
-                val input = DataInputStream(socket.getInputStream())
-                val length = input.readInt()
-                startupVersion = input.readInt()
-                input.skipNBytes(length - 8L)
-                socket.getOutputStream().apply { write(script); flush() }
-                while (input.read() != -1) { /* a Terminate, then the socket closed */ }
-            }
-        } catch (_: IOException) {
-            // The client dropped the socket, or the test is over and closed ours
-        }
+    private val server = OneClientServer { socket ->
+        val input = DataInputStream(socket.getInputStream())
+        val length = input.readInt()
+        startupVersion = input.readInt()
+        input.skipNBytes(length - 8L)
+        socket.getOutputStream().apply { write(script); flush() }
+        while (input.read() != -1) { /* a Terminate, then the socket closed */ }
     }
 
-    override fun close() {
-        serverSocket.close()
-        worker.join(5_000)
-    }
+    val port: Int get() = server.port
+
+    override fun close() = server.close()
 }
 
 /** Runs the login against [script] and hands [check] the stream it left, for what it recorded. */

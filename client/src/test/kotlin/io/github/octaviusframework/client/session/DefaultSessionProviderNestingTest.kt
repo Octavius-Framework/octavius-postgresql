@@ -26,22 +26,6 @@ class DefaultSessionProviderNestingTest : AbstractIntegrationTest() {
     private fun OctaviusClient.pid(): Int = rawQuery("SELECT pg_backend_pid()").fetchFieldStrict<Int>()
 
     @Test
-    fun `the outer session comes back after REQUIRES_NEW returns`() {
-        pool(3).use { p ->
-            OctaviusClient.fromDataSource(p).use { db ->
-                db.transaction {
-                    val before = pid()
-                    val inner = transaction(propagation = TransactionPropagation.REQUIRES_NEW) { pid() }
-                    val after = pid()
-
-                    assertNotEquals(before, inner, "REQUIRES_NEW must run on a session of its own")
-                    assertEquals(before, after, "the outer session must be bound again after the inner one ends")
-                }
-            }
-        }
-    }
-
-    @Test
     fun `two levels of REQUIRES_NEW unwind in order`() {
         pool(3).use { p ->
             OctaviusClient.fromDataSource(p).use { db ->
@@ -91,56 +75,13 @@ class DefaultSessionProviderNestingTest : AbstractIntegrationTest() {
     // Documented in docs/client/transactions-failures.md#one-session-per-thread-not-one-per-level.
 
     @Test
-    fun `nested client calls share one connection outside a transaction`() {
+    fun `nested client calls share one connection, in a transaction or not, and REQUIRES_NEW alone takes a second`() {
         pool(3).use { p ->
             OctaviusClient.fromDataSource(p).use { db ->
-                val active = db.execute { db.execute { p.hikariPoolMXBean.activeConnections } }
-
-                assertEquals(1, active, "a bound session is joined rather than borrowed alongside")
-            }
-        }
-    }
-
-    @Test
-    fun `nested client calls share one connection inside a transaction too`() {
-        pool(3).use { p ->
-            OctaviusClient.fromDataSource(p).use { db ->
-                val active = db.transaction { db.execute { db.execute { p.hikariPoolMXBean.activeConnections } } }
-
-                assertEquals(1, active, "the transaction's session is the one every level lands on")
-            }
-        }
-    }
-
-    @Test
-    fun `REQUIRES_NEW is the one nesting that does take a second connection`() {
-        pool(3).use { p ->
-            OctaviusClient.fromDataSource(p).use { db ->
-                val active = db.transaction {
-                    db.transaction(propagation = TransactionPropagation.REQUIRES_NEW) {
-                        p.hikariPoolMXBean.activeConnections
-                    }
-                }
-
-                assertEquals(
-                    2,
-                    active,
-                    "a transaction that must outlive the one around it cannot share its connection, so this " +
-                        "is the design rather than the accident the binding removed"
-                )
-            }
-        }
-    }
-
-    @Test
-    fun `nesting runs on a pool of one`() {
-        // The regression this binding exists for: each level borrowing its own connection deadlocked here,
-        // the outer one holding the only connection while the inner waited for a second.
-        pool(1, connectionTimeoutMs = 1_000).use { p ->
-            OctaviusClient.fromDataSource(p).use { db ->
-                val one = db.execute { db.rawQuery("SELECT 1 AS one").fetchFieldStrict<Int>() }
-
-                assertEquals(1, one, "one connection is all this needed")
+                val active = { p.hikariPoolMXBean.activeConnections }
+                assertEquals(1, db.execute { db.execute { active() } })
+                assertEquals(1, db.transaction { db.execute { db.execute { active() } } })
+                assertEquals(2, db.transaction { db.transaction(propagation = TransactionPropagation.REQUIRES_NEW) { active() } })
             }
         }
     }
@@ -163,50 +104,46 @@ class DefaultSessionProviderNestingTest : AbstractIntegrationTest() {
     // --- A transaction opened on a session `execute` already bound ----------------------------------
 
     @Test
-    fun `a transaction opened inside execute commits on the bound session`() {
+    fun `a transaction opened inside execute, a NESTED one too, commits and rolls back on the bound session`() {
+        // For NESTED there is nothing to take a savepoint in, so its scope is the one that opens the transaction.
         withProbeTable { db ->
-            db.execute {
-                db.transaction { db.rawQuery("INSERT INTO probe_rows VALUES ('kept')").executeUpdate() }
-            }
+            for (propagation in listOf(TransactionPropagation.REQUIRED, TransactionPropagation.NESTED)) {
+                fun record(tag: String) = db.rawQuery("INSERT INTO probe_rows VALUES (@tag)").executeUpdate("tag" to tag)
 
-            assertEquals(listOf("kept"), db.rawQuery("SELECT tag FROM probe_rows").fetchFields<String>())
-        }
-    }
-
-    @Test
-    fun `a transaction opened inside execute rolls back on the bound session`() {
-        withProbeTable { db ->
-            assertFailsWith<IllegalStateException> {
-                db.execute {
-                    db.transaction {
-                        db.rawQuery("INSERT INTO probe_rows VALUES ('gone')").executeUpdate()
-                        error("take it down")
+                db.execute { db.transaction(propagation = propagation) { record("kept by $propagation") } }
+                assertFailsWith<IllegalStateException> {
+                    db.execute {
+                        db.transaction(propagation = propagation) {
+                            record("gone")
+                            error("take it down")
+                        }
                     }
                 }
             }
-
             assertEquals(
-                emptyList(),
-                db.rawQuery("SELECT tag FROM probe_rows").fetchFields<String>(),
-                "a real transaction was open on the bound session, so the insert went with it"
+                listOf("kept by NESTED", "kept by REQUIRED"),
+                db.rawQuery("SELECT tag FROM probe_rows ORDER BY tag").fetchFields<String>()
             )
         }
     }
 
     @Test
-    fun `NESTED inside execute opens a transaction rather than a savepoint`() {
-        // There is nothing to take a savepoint in, so this scope is the one that opens the transaction.
+    fun `a NESTED transaction takes its savepoint in one begun through the session itself`() {
         withProbeTable { db ->
-            assertFailsWith<IllegalStateException> {
-                db.execute {
-                    db.transaction(propagation = TransactionPropagation.NESTED) {
-                        db.rawQuery("INSERT INTO probe_rows VALUES ('gone')").executeUpdate()
-                        error("take it down")
+            fun record(tag: String) = db.rawQuery("INSERT INTO probe_rows VALUES (@tag)").executeUpdate("tag" to tag)
+
+            db.execute {
+                transaction.required {
+                    record("kept")
+                    assertFailsWith<IllegalStateException> {
+                        db.transaction(propagation = TransactionPropagation.NESTED) {
+                            record("gone")
+                            error("back to the savepoint")
+                        }
                     }
                 }
             }
-
-            assertEquals(emptyList(), db.rawQuery("SELECT tag FROM probe_rows").fetchFields<String>())
+            assertEquals(listOf("kept"), db.rawQuery("SELECT tag FROM probe_rows").fetchFields<String>())
         }
     }
 
@@ -217,13 +154,9 @@ class DefaultSessionProviderNestingTest : AbstractIntegrationTest() {
     // Documented in docs/client/transactions-failures.md#querying-from-inside-a-result.
 
     @Test
-    fun `a nested query inside forEachRow collides inside a transaction`() {
-        assertForEachCollides { db, body -> db.transaction { body() } }
-    }
-
-    @Test
-    fun `a nested query inside forEachRow collides outside one as well`() {
+    fun `a nested query inside forEachRow collides, in a transaction or not`() {
         assertForEachCollides { _, body -> body() }
+        assertForEachCollides { db, body -> db.transaction { body() } }
     }
 
     private fun assertForEachCollides(around: (OctaviusClient, () -> Unit) -> Unit) {

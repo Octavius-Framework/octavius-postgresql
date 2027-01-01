@@ -1,6 +1,8 @@
 package io.github.octaviusframework.migrations.discovery
 
+import io.github.octaviusframework.driver.exception.StatementException
 import io.github.octaviusframework.driver.parser.SqlScript
+import io.github.octaviusframework.driver.parser.SqlStatement
 import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.invalidMigration
 
@@ -24,10 +26,10 @@ internal object SqlMigrationRules {
     /**
      * Whether [content] wants a transaction, which is everything except a file that said otherwise.
      *
-     * A directive is a comment in the file's header - before the first line that is neither blank nor a
-     * comment - shaped `-- octavius:no-transaction`. Spacing and case are free; the name is not. A directive
-     * nobody knows is refused rather than ignored, because a typo in `no-transaction` that passed silently
-     * would put a `CREATE INDEX CONCURRENTLY` inside a transaction and the server would refuse it there.
+     * A directive is a line in the file's header - above the first statement, with nothing but comments and
+     * blank lines before it - shaped `-- octavius:no-transaction`. Spacing and case are free; the name is not.
+     * A directive nobody knows is refused rather than ignored, because a typo in `no-transaction` that passed
+     * silently would put a `CREATE INDEX CONCURRENTLY` inside a transaction and the server would refuse it there.
      *
      * A directive **below** the header is refused too: one buried at line four hundred, changing how the
      * whole file runs, is not something a reader should have to go looking for.
@@ -36,22 +38,14 @@ internal object SqlMigrationRules {
      */
     fun readTransactionality(content: String, origin: String): Boolean {
         var transactional = true
-        var headerOver = false
 
         content.lineSequence().forEachIndexed { index, line ->
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) return@forEachIndexed
-            if (!trimmed.startsWith("--")) {
-                headerOver = true
-                return@forEachIndexed
-            }
-
-            val directive = directiveIn(trimmed) ?: return@forEachIndexed
-            if (headerOver) {
+            val directive = directiveIn(line.trim()) ?: return@forEachIndexed
+            if (!isHeader(content.lineSequence().take(index).joinToString("\n"))) {
                 throw invalidMigration(
                     origin,
-                    "line ${index + 1} carries '-- $DIRECTIVE_PREFIX$directive' below the first statement. A " +
-                        "directive governs the whole file, so it belongs in the header, above everything else."
+                    "line ${index + 1} carries '-- $DIRECTIVE_PREFIX$directive' outside the header. A directive " +
+                        "governs the whole file, so it belongs above the first statement, on a line of its own."
                 )
             }
             when (directive) {
@@ -76,10 +70,11 @@ internal object SqlMigrationRules {
      * recorded as applied whole. Without a transaction it is no better: a `BEGIN` there wraps the rest of
      * the file, which is the one thing the file asked not to happen.
      *
-     * @throws MigrationException `INVALID_MIGRATION` naming the statement and where it is.
+     * @throws MigrationException `INVALID_MIGRATION` naming the statement and where it is, or the line of a quote, a
+     *   dollar quote or a block comment that never closes, past which there are no statements to look at.
      */
     fun refuseTransactionControl(content: String, origin: String) {
-        for (statement in SqlScript.split(content)) {
+        for (statement in statementsOf(content, origin)) {
             val keyword = statement.keyword ?: continue
             if (keyword in TRANSACTION_CONTROL) {
                 throw invalidMigration(
@@ -93,9 +88,24 @@ internal object SqlMigrationRules {
         }
     }
 
-    /** The directive named by a comment line, or `null` where the line is an ordinary comment. */
-    private fun directiveIn(commentLine: String): String? {
-        val body = commentLine.removePrefix("--").trim().lowercase().replace(WHITESPACE, " ")
+    private fun statementsOf(content: String, origin: String): List<SqlStatement> = try {
+        SqlScript.split(content)
+    } catch (e: StatementException) {
+        val line = content.take(content.offsetByCodePoints(0, e.position!! - 1)).count { it == '\n' } + 1
+        throw invalidMigration(origin, "${e.details}, opened on line $line.")
+    }
+
+    /** Whether [above], the lines over a directive, is whitespace and comments alone, every one of them closed. */
+    private fun isHeader(above: String): Boolean = try {
+        SqlScript.split(above).isEmpty()
+    } catch (_: StatementException) {
+        false
+    }
+
+    /** The directive a line names, or `null` where it is anything else. */
+    private fun directiveIn(line: String): String? {
+        if (!line.startsWith("--")) return null
+        val body = line.removePrefix("--").trim().lowercase().replace(WHITESPACE, " ")
         if (!body.startsWith(DIRECTIVE_PREFIX)) return null
         return body.removePrefix(DIRECTIVE_PREFIX).trim()
     }

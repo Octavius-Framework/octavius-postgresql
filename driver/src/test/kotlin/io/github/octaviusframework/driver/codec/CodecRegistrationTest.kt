@@ -1,5 +1,7 @@
 package io.github.octaviusframework.driver.codec
 
+import io.github.octaviusframework.driver.exception.DataException
+import io.github.octaviusframework.driver.exception.DataExceptionReason
 import io.github.octaviusframework.driver.exception.InvalidOperationException
 import io.github.octaviusframework.driver.exception.InvalidOperationExceptionReason
 import io.github.octaviusframework.driver.io.PgByteWriter
@@ -97,6 +99,23 @@ class CodecRegistrationTest : AbstractIntegrationTest() {
     }
 
     @Test
+    fun `a codec writing too few bytes is INVALID_FORMAT like one writing too many, and the session goes on`() {
+        openSession().use { session ->
+            for ((bytes, sqlState) in mapOf(16 to "08P01", 32 to "22P03")) {
+                session.typeManager.registerCodec(object : TypeCodec<Clipeus> by ClipeusCodec() {
+                    override fun toBinary(value: Clipeus, writer: PgByteWriter) = repeat(bytes) { writer.writeByte(0) }
+                })
+                val e = assertThrows<DataException>("$bytes bytes") {
+                    session.createNativeQuery("SELECT $1::text").fetchRows(Clipeus("umbo"))
+                }
+                assertEquals(DataExceptionReason.INVALID_FORMAT, e.reason)
+                assertEquals(sqlState, e.sqlState)
+                assertEquals(1, session.createNativeQuery("SELECT 1").fetchFieldStrict<Int>(), "after $bytes bytes")
+            }
+        }
+    }
+
+    @Test
     fun `a codec declaring OID 0 is refused, and nothing is bound to 0`() {
         openSession().use { session ->
             val boundToNothing = object : TypeCodec<Clipeus> by ClipeusCodec() {
@@ -104,7 +123,6 @@ class CodecRegistrationTest : AbstractIntegrationTest() {
             }
 
             val e = assertThrows<InvalidOperationException> { session.typeManager.registerCodec(boundToNothing) }
-
             assertEquals(InvalidOperationExceptionReason.INVALID_ARGUMENT, e.reason)
             assertNull(session.typeManager.codecs.getCodecByOid<Clipeus>(0))
         }

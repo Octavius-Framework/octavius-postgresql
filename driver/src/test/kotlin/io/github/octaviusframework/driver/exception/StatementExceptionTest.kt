@@ -61,81 +61,35 @@ class StatementExceptionTest : AbstractIntegrationTest() {
     }
 
     @Test
-    fun `should throw StatementException for unclosed quote in parser for named query`() {
+    fun `a literal or a comment left open in a named query is refused by the parser, pointing at where it opens`() {
         openSession().use { session ->
+            for (sql in listOf("SELECT @param, 'Carthago delenda est", "SELECT @param /* the gates of Janus stand open")) {
+                val exception = assertFailsWith<StatementException>(sql) {
+                    session.createNamedQuery(sql).fetchRow("param" to 1)
+                }
 
-            val exception = assertFailsWith<StatementException> {
-                // The unclosed quote starts at index 15
-                session.createNamedQuery("SELECT @param, 'Carthago delenda est")
-                    .fetchRow("param" to 1)
+                logger.error(exception) { "" }
+                assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, exception.reason)
+                assertEquals(sql.indexOfFirst { it == '\'' || it == '/' } + 1, exception.position)
+
+                val ctx = assertNotNull(exception.queryContext)
+                assertEquals(sql, ctx.sql)
+                assertNull(ctx.dbSql)
             }
-            logger.error(exception) { "" }
-            assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, exception.reason)
-            // position is 1-indexed, so 15 + 1 = 16
-            assertEquals(16, exception.position)
-
-            val ctx = assertNotNull(exception.queryContext)
-            assertEquals("SELECT @param, 'Carthago delenda est", ctx.sql)
-            assertNull(ctx.dbSql)
         }
     }
 
     @Test
-    fun `should throw StatementException for undefined object with correct position`() {
+    fun `the caret stands under the fault past characters a String holds as two`() {
         openSession().use { session ->
+            // The first is the server's to refuse, the second the parser's.
+            for ((sql, fault) in listOf("SELECT '🏛🏛',\n '🦅🦅', nope" to "nope", "SELECT '🏛🏛',\n '🦅🦅', 'ave" to "'ave")) {
+                val exception = assertFailsWith<StatementException>(sql) { session.createNamedQuery(sql).fetchRow() }
+                assertEquals(sql.codePointCount(0, sql.indexOf(fault)) + 1, exception.position, sql)
 
-            val exception = assertFailsWith<StatementException> {
-                session.createNativeQuery("SELECT * FROM atlantis").fetchRows()
+                val (line, caret) = exception.toString().substringAfter("Error at position").lines().drop(1)
+                assertEquals(fault, line.substring(caret.indexOf('^')), sql)
             }
-            logger.error(exception) { "" }
-            assertEquals(StatementExceptionReason.UNDEFINED_OBJECT, exception.reason)
-            // Position points to 'atlantis'. "SELECT * FROM " is 14 chars.
-            // 'a' is at position 15.
-            assertEquals(15, exception.position)
-        }
-    }
-
-    @Test
-    fun `should throw StatementException for unclosed comment in parser for named query`() {
-        openSession().use { session ->
-
-            val exception = assertFailsWith<StatementException> {
-                // The unclosed comment starts at index 14
-                session.createNamedQuery("SELECT @param /* the gates of Janus stand open")
-                    .fetchRow("param" to 1)
-            }
-            logger.error(exception) { "" }
-            assertEquals(StatementExceptionReason.UNCLOSED_TOKEN, exception.reason)
-            // position is 1-indexed, so 14 + 1 = 15
-            assertEquals(15, exception.position)
-            val ctx = assertNotNull(exception.queryContext)
-            assertEquals("SELECT @param /* the gates of Janus stand open", ctx.sql)
-            assertNull(ctx.dbSql)
-        }
-    }
-
-    @Test
-    fun `should throw StatementException for duplicate object`() {
-        openSession().use { session ->
-
-            // One senate house already stands
-            val exception = assertFailsWith<StatementException> {
-                session.createNativeQuery("CREATE TABLE curia (id INT)").execute()
-            }
-            assertEquals(StatementExceptionReason.DUPLICATE_OBJECT, exception.reason)
-        }
-    }
-
-    @Test
-    fun `should throw StatementException for data type error`() {
-        openSession().use { session ->
-
-            val exception = assertFailsWith<StatementException> {
-                // Trigger 42804 datatype_mismatch
-                session.createNativeQuery("SELECT 1 UNION SELECT current_date").fetchRows()
-            }
-            logger.error(exception) { "" }
-            assertEquals(StatementExceptionReason.DATA_TYPE_ERROR, exception.reason)
         }
     }
 

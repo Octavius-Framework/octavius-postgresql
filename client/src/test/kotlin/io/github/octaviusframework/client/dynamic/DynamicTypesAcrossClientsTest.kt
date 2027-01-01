@@ -60,12 +60,11 @@ class DynamicTypesAcrossClientsTest : AbstractIntegrationTest() {
     // --- One set of names per database ------------------------------------------------------------
 
     @Test
-    fun `a name registered through one client reads back through both after the other registers its own`() {
-        // The case that failed while each client kept names of its own: the second client's converter claimed
-        // every dynamic_dto asked for as Any, and knew only its own names.
+    fun `a name registered through one client, or through both, reads back through both`() {
         withTwoClients { a, b ->
             a.dynamicTypes.register<Grant>("grant")
             b.dynamicTypes.register<Citation>("citation")
+            b.dynamicTypes.register<Grant>("grant")
 
             assertEquals(Grant("Asia", 7), a.rawQuery(grantSql).fetchFieldStrict<Any>())
             assertEquals(Grant("Asia", 7), b.rawQuery(grantSql).fetchFieldStrict<Any>())
@@ -88,55 +87,27 @@ class DynamicTypesAcrossClientsTest : AbstractIntegrationTest() {
         }
     }
 
-    @Test
-    fun `the same class under the same name from both clients is harmless`() {
-        withTwoClients { a, b ->
-            a.dynamicTypes.register<Grant>("grant")
-            b.dynamicTypes.register<Grant>("grant")
-
-            assertEquals(Grant("Asia", 7), b.rawQuery(grantSql).fetchFieldStrict<Grant>())
-        }
-    }
-
     // --- What is refused, now that the names are shared -------------------------------------------
 
     @Test
-    fun `a name taken on the database is refused to another client's class`() {
+    fun `a name taken on the database is refused to another client's class, and a class cannot take two names`() {
         withTwoClients { a, b ->
             a.dynamicTypes.register<Grant>("grant")
 
-            val thrown = assertFailsWith<InvalidOperationException> { b.dynamicTypes.register<Citation>("grant") }
-            assertTrue(thrown.details!!.contains("Grant") && thrown.details!!.contains("Citation"), thrown.details)
+            // Two classes of one simple name, told apart
+            val taken = assertFailsWith<InvalidOperationException> { b.dynamicTypes.register<Elsewhere.Grant>("grant") }
+            for (named in listOf(Grant::class.qualifiedName!!, Elsewhere.Grant::class.qualifiedName!!)) {
+                assertTrue(taken.details!!.contains(named), taken.details)
+            }
+
+            val twice = assertFailsWith<InvalidOperationException> { a.dynamicTypes.register<Grant>("land_grant") }
+            assertTrue(twice.details!!.contains("'grant'"), twice.details)
         }
     }
 
     object Elsewhere {
         @Serializable
         data class Grant(val province: String, val iugera: Int)
-    }
-
-    @Test
-    fun `two classes of one simple name are told apart in the refusal`() {
-        withTwoClients { a, b ->
-            a.dynamicTypes.register<Grant>("grant")
-
-            val thrown = assertFailsWith<InvalidOperationException> { b.dynamicTypes.register<Elsewhere.Grant>("grant") }
-            assertTrue(
-                thrown.details!!.contains(Grant::class.qualifiedName!!) &&
-                    thrown.details!!.contains(Elsewhere.Grant::class.qualifiedName!!),
-                thrown.details
-            )
-        }
-    }
-
-    @Test
-    fun `one class cannot take two names`() {
-        withTwoClients { a, _ ->
-            a.dynamicTypes.register<Grant>("grant")
-
-            val thrown = assertFailsWith<InvalidOperationException> { a.dynamicTypes.register<Grant>("land_grant") }
-            assertTrue(thrown.details!!.contains("'grant'"), thrown.details)
-        }
     }
 
     // --- One Json per database --------------------------------------------------------------------

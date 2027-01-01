@@ -2,8 +2,8 @@ package io.github.octaviusframework.driver.converter.composite
 
 import io.github.octaviusframework.driver.type.range.MultiRange
 import io.github.octaviusframework.driver.type.range.Range
-import io.github.octaviusframework.driver.type.range.rangeOf
 import io.github.octaviusframework.driver.type.range.multiRangeOf
+import io.github.octaviusframework.driver.type.range.rangeOf
 import io.github.octaviusframework.testsupport.AbstractIntegrationTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -71,37 +71,12 @@ class AutoCompositeTest : AbstractIntegrationTest() {
         )
     )
 
-    private fun assertReadBack(back: Enlistment) {
-        assertEquals("Marcus", back.name.praenomen)
-        assertEquals("Caelius", back.name.nomen)
-        assertEquals(listOf("miles", "centurio"), back.ranks)
-
-        assertEquals(LocalDate(9, 1, 1), back.service.lowerBound)
-        assertEquals(LocalDate(34, 12, 31), back.service.upperBound)
-
-        assertEquals(2, back.watches.size)
-        assertEquals(LocalDateTime(9, 9, 8, 18, 0), back.watches[0].lowerBound)
-
-        assertEquals(2, back.leave.ranges.size)
-        assertEquals(LocalDate(10, 6, 1), back.leave.ranges[0].lowerBound)
-    }
-
     @Test
-    fun `the whole composite goes out and reads back through a positional query`() {
+    fun `the whole composite goes out and reads back, through a positional query and a named one`() {
+        val sent = enlistment()
         openSession().use { session ->
-            val row = session.createNativeQuery("SELECT $1 AS enlistment").fetchRowStrict(enlistment())
-
-            assertReadBack(row.get<Enlistment>("enlistment"))
-        }
-    }
-
-    @Test
-    fun `the whole composite goes out and reads back through a named query`() {
-        openSession().use { session ->
-            val row = session.createNamedQuery("SELECT @enlistment AS enlistment")
-                .fetchRowStrict("enlistment" to enlistment())
-
-            assertReadBack(row.get<Enlistment>("enlistment"))
+            assertEquals(sent, session.createNativeQuery("SELECT $1").fetchFieldStrict<Enlistment>(sent))
+            assertEquals(sent, session.createNamedQuery("SELECT @it").fetchFieldStrict<Enlistment>("it" to sent))
         }
     }
 

@@ -249,7 +249,7 @@ internal class PgOutputDecoder(val types: StreamTypes) {
     }
 
     private fun unexpected(what: String) = InvalidOperationException(
-        InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+        InvalidOperationExceptionReason.RESULT_MISMATCH,
         "pgoutput sent $what."
     )
 }
@@ -285,7 +285,7 @@ private class Reader(val data: ByteArray) {
         val found = char()
         if (found != tag) {
             throw InvalidOperationException(
-                InvalidOperationExceptionReason.UNEXPECTED_RESULT,
+                InvalidOperationExceptionReason.RESULT_MISMATCH,
                 "pgoutput sent '$found' where '$tag' belongs."
             )
         }

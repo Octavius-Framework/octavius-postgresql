@@ -127,7 +127,7 @@ A copy fails with [the driver's usual exceptions](exceptions.md), and the sessio
 rejects is reported by a later `writeToCopy` or by `endCopy()`, not by the call that sent it. `where` on a
 `DataException` says which row it was: `COPY senators, line 2, column id: "abc"`.
 
-`InvalidOperationException(UNEXPECTED_RESULT)` says that the SQL and the call do not go together:
+`InvalidOperationException(RESULT_MISMATCH)` says that the SQL and the call do not go together:
 
 * **`copyIn` or `copyOut` got something else:** a `SELECT`, a copy in the other direction, or one from a file on the
   server, `COPY … FROM '/path'`.

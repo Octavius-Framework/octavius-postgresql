@@ -71,7 +71,7 @@ class OctaviusSession internal constructor(
     override val notifications: NotificationManager = NotificationManager(this)
         get() { checkOpen(); return field }
 
-    override val copy: CopyManager = CopyManager(octaviusConnection.stream, octaviusConnection.queryExecutor)
+    override val copy: CopyManager = CopyManager(this)
         get() { checkOpen(); return field }
 
     override val largeObjects: LargeObjectManager = LargeObjectManager(this)
@@ -90,7 +90,7 @@ class OctaviusSession internal constructor(
      * Refuses anything asked of a session already given up. After [abort] that is a connection that is gone, and
      * otherwise a closed handle, over a connection that may be fine and already the next borrower's.
      */
-    private fun checkOpen() {
+    internal fun checkOpen() {
         if (aborted) throw NetworkException(
             NetworkExceptionReason.CONNECTION_CLOSED,
             details = "This session was aborted and its connection discarded",
@@ -135,13 +135,13 @@ class OctaviusSession internal constructor(
     override fun createNativeQuery(sql: String): NativeQuery {
         checkOpen()
         octaviusConnection.checkClosed()
-        return NativeQuery(sql, octaviusConnection.queryExecutor, typeManager)
+        return NativeQuery(sql, this)
     }
 
     override fun createNamedQuery(sql: String): NamedParameterQuery {
         checkOpen()
         octaviusConnection.checkClosed()
-        return NamedParameterQuery(sql, octaviusConnection.queryExecutor, typeManager)
+        return NamedParameterQuery(sql, this)
     }
 
     override fun cancelQuery() {

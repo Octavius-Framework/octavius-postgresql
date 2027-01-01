@@ -58,13 +58,7 @@ internal class OctaviusConnection(
      */
     fun checkClosed() {
         if (closeRequested) throw NetworkException(NetworkExceptionReason.CONNECTION_CLOSED, sqlState = "08003")
-        if (stream.isBroken) {
-            throw NetworkException(
-                NetworkExceptionReason.CONNECTION_ERROR,
-                details = "This connection broke earlier. ${stream.brokenBecause}",
-                sqlState = "08006"
-            )
-        }
+        stream.checkIntact()
     }
 
     override fun close() {

@@ -10,21 +10,14 @@ import kotlin.test.assertEquals
 class CaseConverterTest {
 
     @Test
-    fun `snake_case to camelCase`() {
-        assertEquals("userId", CaseConverter.convert("user_id", SNAKE_CASE_LOWER, CAMEL_CASE))
-        assertEquals("userAddressId", CaseConverter.convert("user_address_id", SNAKE_CASE_LOWER, CAMEL_CASE))
-    }
-
-    @Test
-    fun `camelCase to snake_case`() {
-        assertEquals("user_id", CaseConverter.convert("userId", CAMEL_CASE, SNAKE_CASE_LOWER))
-        assertEquals("user_address_id", CaseConverter.convert("userAddressId", CAMEL_CASE, SNAKE_CASE_LOWER))
-    }
-
-    @Test
-    fun `PascalCase to snake_case`() {
-        assertEquals("user_id", CaseConverter.convert("UserId", PASCAL_CASE, SNAKE_CASE_LOWER))
-        assertEquals("legion_status", CaseConverter.convert("LegionStatus", PASCAL_CASE, SNAKE_CASE_LOWER))
+    fun `a name converts between snake_case, camelCase and PascalCase and back`() {
+        val spellings = mapOf(
+            SNAKE_CASE_LOWER to "user_address_id", SNAKE_CASE_UPPER to "USER_ADDRESS_ID",
+            CAMEL_CASE to "userAddressId", PASCAL_CASE to "UserAddressId"
+        )
+        for ((from, name) in spellings) for ((to, expected) in spellings) {
+            assertEquals(expected, CaseConverter.convert(name, from, to), "$from to $to")
+        }
     }
 
     @Test
@@ -43,22 +36,8 @@ class CaseConverterTest {
     }
 
     @Test
-    fun `empty separators are dropped`() {
+    fun `empty separators are dropped, and an empty string stays one`() {
         assertEquals("userId", CaseConverter.convert("user__id", SNAKE_CASE_LOWER, CAMEL_CASE))
-    }
-
-    @Test
-    fun `the enum conventions round-trip`() {
-        // What EnumWithCaseConventionSerializer relies on: PascalCase out to the label and back again.
-        val pascal = "OnMarch"
-        val label = CaseConverter.convert(pascal, PASCAL_CASE, SNAKE_CASE_UPPER)
-        assertEquals("ON_MARCH", label)
-        assertEquals(pascal, CaseConverter.convert(label, SNAKE_CASE_UPPER, PASCAL_CASE))
-    }
-
-    @Test
-    fun `matching conventions and empty strings are returned unchanged`() {
-        assertEquals("user_id", CaseConverter.convert("user_id", SNAKE_CASE_LOWER, SNAKE_CASE_LOWER))
         assertEquals("", CaseConverter.convert("", CAMEL_CASE, SNAKE_CASE_LOWER))
     }
 }

@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 
 /**
  * Covers [MapRecordConverter]: an anonymous `ROW(...)` of keys and values read as a map, with both halves of each
@@ -38,35 +37,18 @@ class MapRecordConverterTest : AbstractIntegrationTest() {
     //----------------------------------------WHAT THE KEY IS CONVERTED AGAINST-----------------------------------------
 
     @Test
-    fun `text keys read as the documented shape`() {
-        val mapped = read<Map<String, Any?>>("ROW('status', 'active', 'province', 7)")
-
-        assertEquals(mapOf<String, Any?>("status" to "active", "province" to 7), mapped)
-    }
-
-    @Test
-    fun `an int4 key is an Int where the map says so`() {
-        val mapped = read<Map<Int, String>>("ROW(1, 'primus', 2, 'secundus')")
-
-        assertEquals(mapOf(1 to "primus", 2 to "secundus"), mapped)
-    }
-
-    @Test
-    fun `a composite key is the class it is registered as`() {
-        val mapped = read<Map<Tribute, Int>>("ROW(ROW(40, 'denarius')::tribute, 7)")
+    fun `a key is text, an Int or a registered class as the map asks, the class under Any too`() {
+        assertEquals(
+            mapOf<String, Any?>("status" to "active", "province" to 7),
+            read<Map<String, Any?>>("ROW('status', 'active', 'province', 7)")
+        )
+        assertEquals(mapOf(1 to "primus", 2 to "secundus"), read<Map<Int, String>>("ROW(1, 'primus', 2, 'secundus')"))
 
         // The point of naming a data class for it: the key is reachable by equality rather than by identity,
         // which a raw container would be.
-        assertEquals(7, mapped[Tribute(40, "denarius")])
-    }
-
-    @Test
-    fun `a composite key is the registered class under Any too`() {
-        // Nothing has to be said about the key for a registered composite to arrive as its class: `Any` reaches
-        // the reflective converter the same way naming the class does.
-        val mapped = read<Map<Any, Any?>>("ROW(ROW(40, 'denarius')::tribute, 7)")
-
-        assertEquals(7, mapped[Tribute(40, "denarius")])
+        val denarii = Tribute(40, "denarius")
+        assertEquals(7, read<Map<Tribute, Int>>("ROW(ROW(40, 'denarius')::tribute, 7)")[denarii])
+        assertEquals(7, read<Map<Any, Any?>>("ROW(ROW(40, 'denarius')::tribute, 7)")[denarii])
     }
 
     @Test
@@ -108,37 +90,17 @@ class MapRecordConverterTest : AbstractIntegrationTest() {
         assertEquals(mapOf("depth" to 2), mapped["inner"])
     }
 
-    @Test
-    fun `a null value is a null entry rather than a failure`() {
-        val mapped = read<Map<String, Any?>>("ROW('province', NULL::text)")
-
-        assertEquals(setOf("province"), mapped.keys)
-        assertNull(mapped["province"])
-    }
-
     //------------------------------------------------THE THREE REFUSALS------------------------------------------------
 
     @Test
-    fun `an odd number of fields is refused`() {
-        val e = refused<Map<String, Any?>>("ROW('status', 'active', 'orphan')")
+    fun `an odd number of fields, a NULL key and a key met twice are refused, the key at its position`() {
+        val odd = refused<Map<String, Any?>>("ROW('status', 'active', 'orphan')")
+        val nullKey = refused<Map<String, Any?>>("ROW(NULL::text, 'active')")
+        val duplicate = refused<Map<String, Any?>>("ROW('status', 'active', 'status', 'pending')")
 
-        assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
-    }
-
-    @Test
-    fun `a NULL key is refused rather than read as the string null`() {
-        val e = refused<Map<String, Any?>>("ROW(NULL::text, 'active')")
-
-        assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
-        assertEquals(listOf("r", "[0]"), e.path.asReversed())
-    }
-
-    @Test
-    fun `a duplicate key is refused rather than replacing the field already read`() {
-        val e = refused<Map<String, Any?>>("ROW('status', 'active', 'status', 'pending')")
-
-        assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
+        for (e in listOf(odd, nullKey, duplicate)) assertEquals(MappingExceptionReason.CONVERSION_ERROR, e.reason)
+        assertEquals(listOf("r", "[0]"), nullKey.path.asReversed())
         // The second key is the one at fault, not the first.
-        assertEquals(listOf("r", "[2]"), e.path.asReversed())
+        assertEquals(listOf("r", "[2]"), duplicate.path.asReversed())
     }
 }

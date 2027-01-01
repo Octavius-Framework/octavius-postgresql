@@ -17,6 +17,8 @@ import kotlin.test.assertFailsWith
  */
 class TypeCreatedAfterCatalogTest : AbstractIntegrationTest() {
 
+    enum class Ordo { Senatorius, Equester }
+
     private val createOrdo = "CREATE TYPE ordo AS ENUM ('SENATORIUS', 'EQUESTER')"
 
     @AfterEach
@@ -25,43 +27,36 @@ class TypeCreatedAfterCatalogTest : AbstractIntegrationTest() {
         GlobalCatalogStore.removeCatalog(TestDatabase.URL)
     }
 
-    private fun assertNotFoundNamingReload(block: () -> Unit) {
-        val e = assertFailsWith<TypeException> { block() }
-        assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, e.reason)
-        assertContains(e.details.orEmpty(), "reloadTypes()")
-    }
-
     @Test
-    fun `a column of it is not found until reloadTypes reads it`() {
+    fun `it is not found in a column, in a record or as a declared type, until reloadTypes reads it`() {
         openSession().use { session ->
             session.createNativeQuery(createOrdo).execute()
-
-            assertNotFoundNamingReload { session.createNativeQuery("SELECT 'EQUESTER'::ordo").fetchRowStrict() }
+            val uses = listOf(
+                { session.createNativeQuery("SELECT 'EQUESTER'::ordo::text, 'EQUESTER'::ordo").fetchRowStrict() },
+                { session.createNativeQuery("SELECT ROW('Marcus', 'EQUESTER'::ordo)").fetchRowStrict() },
+                { session.createNativeQuery("SELECT $1::text").fetchRowStrict("EQUESTER".withPgType("ordo")) }
+            )
+            for (use in uses) {
+                val e = assertFailsWith<TypeException> { use() }
+                assertEquals(TypeExceptionReason.TYPE_NOT_FOUND, e.reason)
+                assertContains(e.details.orEmpty(), "reloadTypes()")
+            }
 
             session.reloadTypes()
-            assertEquals("EQUESTER", session.createNativeQuery("SELECT 'EQUESTER'::ordo").fetchField<String>())
+            for (use in uses) use()
         }
     }
 
     @Test
-    fun `a field of a record of it is not found, as a column of it is, rather than missing a codec`() {
+    fun `a reload reaches the session whose catalog was dropped while it was open`() {
         openSession().use { session ->
+            GlobalCatalogStore.removeCatalog(TestDatabase.URL)
+
             session.createNativeQuery(createOrdo).execute()
+            session.reloadTypes()
+            session.typeManager.registerEnum<Ordo>()
 
-            assertNotFoundNamingReload {
-                session.createNativeQuery("SELECT ROW('Marcus', 'EQUESTER'::ordo)").fetchRowStrict()
-            }
-        }
-    }
-
-    @Test
-    fun `a parameter declared as it is not found`() {
-        openSession().use { session ->
-            session.createNativeQuery(createOrdo).execute()
-
-            assertNotFoundNamingReload {
-                session.createNativeQuery("SELECT $1::text").fetchField<String>("EQUESTER".withPgType("ordo"))
-            }
+            assertEquals(Ordo.Equester, session.createNativeQuery("SELECT 'EQUESTER'::ordo").fetchField<Ordo>())
         }
     }
 }

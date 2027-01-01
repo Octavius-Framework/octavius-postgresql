@@ -12,6 +12,9 @@ class MapValueNullabilityTest : AbstractIntegrationTest() {
 
     override val schema = "CREATE TYPE census_entry AS (cognomen text, iugera int4)"
 
+    private fun row() =
+        openSession().use { it.createNativeQuery("SELECT 7 AS legio, NULL::int4 AS cohors").fetchRowStrict() }
+
     private inline fun <reified T> read(sql: String): T =
         openSession().use { it.createNativeQuery(sql).fetchFieldStrict<T>() }
 
@@ -19,46 +22,26 @@ class MapValueNullabilityTest : AbstractIntegrationTest() {
         assertFailsWith<MappingException> { read<T>(sql) }
 
     @Test
-    fun `a row with a NULL column is refused as a map of non-nullable values`() {
-        val e = assertFailsWith<MappingException> {
-            openSession().use {
-                it.createNativeQuery("SELECT 7 AS legio, NULL::int4 AS cohors").fetchRowStrict().toObject<Map<String, Int>>()
-            }
-        }
+    fun `a NULL is refused in a map of non-nullable values, named by its path`() {
+        val row = assertFailsWith<MappingException> { row().toObject<Map<String, Int>>() }
+        assertEquals(listOf("cohors"), row.path)
 
-        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
-        assertEquals(listOf("cohors"), e.path)
+        val composite = refused<Map<String, Any>>("SELECT ROW('Cicero', NULL)::census_entry AS entry")
+        assertEquals(listOf("entry", "iugera"), composite.path.asReversed())
+
+        val record = refused<Map<String, String>>("SELECT ROW('status', 'active', 'province', NULL::text) AS r")
+        assertEquals(listOf("r", "province"), record.path.asReversed())
+
+        for (e in listOf(row, composite, record)) assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
     }
 
     @Test
-    fun `a row with a NULL column is a null entry in a map of nullable values`() {
-        val mapped = openSession().use {
-            it.createNativeQuery("SELECT 7 AS legio, NULL::int4 AS cohors").fetchRowStrict().toObject<Map<String, Int?>>()
-        }
-
-        assertEquals(mapOf("legio" to 7, "cohors" to null), mapped)
-    }
-
-    @Test
-    fun `a composite with a NULL attribute is refused as a map of non-nullable values`() {
-        val e = refused<Map<String, Any>>("SELECT ROW('Cicero', NULL)::census_entry AS entry")
-
-        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
-        assertEquals(listOf("entry", "iugera"), e.path.asReversed())
-    }
-
-    @Test
-    fun `a composite with a NULL attribute is a null entry in a map of nullable values`() {
-        val mapped = read<Map<String, Any?>>("SELECT ROW('Cicero', NULL)::census_entry AS entry")
-
-        assertEquals(mapOf("cognomen" to "Cicero", "iugera" to null), mapped)
-    }
-
-    @Test
-    fun `a record with a NULL value is refused as a map of non-nullable values`() {
-        val e = refused<Map<String, String>>("SELECT ROW('status', 'active', 'province', NULL::text) AS r")
-
-        assertEquals(MappingExceptionReason.REQUIRED_ATTRIBUTE_MISSING, e.reason)
-        assertEquals(listOf("r", "province"), e.path.asReversed())
+    fun `a NULL is a null entry in a map of nullable values`() {
+        assertEquals(mapOf("legio" to 7, "cohors" to null), row().toObject<Map<String, Int?>>())
+        assertEquals(
+            mapOf("cognomen" to "Cicero", "iugera" to null),
+            read<Map<String, Any?>>("SELECT ROW('Cicero', NULL)::census_entry AS entry")
+        )
+        assertEquals(mapOf("province" to null), read<Map<String, Any?>>("SELECT ROW('province', NULL::text)"))
     }
 }

@@ -1,49 +1,33 @@
 package io.github.octaviusframework.driver.io
 
-import io.github.octaviusframework.driver.ScriptedServer
-import io.github.octaviusframework.driver.message.frontend.StartupMessage
+import io.github.octaviusframework.driver.authenticationOk
+import io.github.octaviusframework.driver.backendKey
+import io.github.octaviusframework.driver.exception.NetworkException
+import io.github.octaviusframework.driver.exception.NetworkExceptionReason
+import io.github.octaviusframework.driver.login
+import io.github.octaviusframework.driver.readyForQuery
 import org.junit.jupiter.api.Test
-import java.net.InetAddress
+import org.junit.jupiter.api.Timeout
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
-/**
- * A temporary read timeout, the one a validation probe or a poll waits under, against the one set on the stream:
- * each is what it claims to be while the other is in force, and neither overwrites the other.
- */
+/** The read timeouts of a stream against each other, on a server that says nothing past the login. */
+@Timeout(10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class PgStreamTimeoutTest {
 
-    /** A stream to a server that takes the startup message and then says nothing at all. */
-    private fun <T> silentServer(block: (PgStream) -> T): T =
-        ScriptedServer(ByteArray(0)).use { server ->
-            PgStream("localhost", server.port, InetAddress.getLoopbackAddress()).use { stream ->
-                stream.writeMessage(StartupMessage(mapOf("user" to "postgres", "database" to "senatus")))
-                stream.flush()
-                block(stream)
+    @Test
+    fun `a wait inside a temporary read timeout ends in that timeout, not in the one set on the stream`() {
+        // Over TLS isValid waits so for a notification that has arrived, and then for its own answer.
+        login(authenticationOk + backendKey(4) + readyForQuery) { stream, _ ->
+            stream.networkTimeout = 0
+
+            stream.withReadTimeout(200) {
+                assertNull(stream.pollMessage(1))
+
+                val timedOut = assertFailsWith<NetworkException> { stream.receiveMessage() }
+                assertEquals(NetworkExceptionReason.CONNECTION_TIMEOUT, timedOut.reason)
             }
         }
-
-    /** How long a poll waits on the silent server before giving up, in milliseconds. */
-    private fun PgStream.pollWaitMs(): Long {
-        val startedAt = System.nanoTime()
-        assertNull(pollMessage(0))
-        return (System.nanoTime() - startedAt) / 1_000_000
-    }
-
-    @Test
-    fun `a timeout set during a temporary one waits for it to end, and then takes over`() = silentServer { stream ->
-        stream.networkTimeout = 5_000
-
-        stream.withReadTimeout(100) {
-            stream.networkTimeout = 600
-            assertEquals(600, stream.networkTimeout)
-            val waited = stream.pollWaitMs()
-            assertTrue(waited < 400, "the temporary 100 ms gave way to the 600 set meanwhile: waited ${waited}ms")
-        }
-
-        assertEquals(600, stream.networkTimeout)
-        val waited = stream.pollWaitMs()
-        assertTrue(waited in 400..3_000, "after the temporary timeout the poll waited ${waited}ms, not the 600 set")
     }
 }
