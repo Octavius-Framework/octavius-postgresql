@@ -1,4 +1,4 @@
-## Version 2.19.0 (v2.19.0)
+## Version 2.19.0 (v2.19.0) (2027-01-01)
 
 ### Driver
 
@@ -9,67 +9,59 @@
 #### Changed
 
 - **[BREAKING]** A `fetch*` or `forEach*` of a statement that returns no rows, such as an `INSERT` without `RETURNING`,
-  is refused with `InvalidOperationException(RESULT_MISMATCH)` once the statement has run, where it came back as an
-  empty result. Such a statement goes through `executeUpdate`, or `execute` for one like `SET`.
+  is refused with `InvalidOperationException(RESULT_MISMATCH)` once it has run, where the result was empty. Use
+  `executeUpdate`, or `execute` for one like `SET`.
 
-- **[BREAKING]** `InvalidOperationExceptionReason.UNEXPECTED_RESULT` is now `RESULT_MISMATCH`, which also covers rows
-  that were expected and cannot come.
+- **[BREAKING]** `InvalidOperationExceptionReason.UNEXPECTED_RESULT` is now `RESULT_MISMATCH`.
 
 #### Fixed
 
 - After a read timed out, everything on the session fails with `NetworkException(CONNECTION_ERROR)`. A query object made
-  before the timeout, a query waiting in another thread and a `COPY` still ran, and could read the answer of the query
-  that had timed out as their own.
+  earlier, a query waiting in another thread and a `COPY` could read the answer of the query that had timed out as their
+  own.
 
 - A query, a `CopyManager` and a `NotificationManager` kept past the `close()` of their session are refused with
-  `InvalidOperationException(RESOURCE_CLOSED)`, where they ran on the connection of the pool's next borrower, inside its
-  transaction.
+  `InvalidOperationException(RESOURCE_CLOSED)`, where they ran on the connection of the pool's next borrower.
 
-- `isValid(timeout)` keeps to its timeout over TLS when a notification has arrived on a connection that then died. It
-  waited for as long as `networkTimeout` allowed, which by default is for good.
+- `isValid(timeout)` keeps to its timeout over TLS on a connection that died after a notification arrived, where it
+  waited out `networkTimeout`, by default for good.
 
 - What a data class throws as it is built, such as a `require` in its `init`, is the `cause` of the
-  `MappingException(CONVERSION_ERROR)`, with its message in `details`, where that was an `InvocationTargetException` and
-  `null`.
+  `MappingException(CONVERSION_ERROR)` and its message the `details`, where the `cause` was an
+  `InvocationTargetException`.
 
-- The caret of a `StatementException` stands under the fault in SQL with an emoji before it, where it stood too far to
-  the left. `position` counts code points whether the server or the parameter parser reports it.
+- `StatementException.position` counts code points whether the server or the parameter parser found the fault, and the
+  caret stands under it after an emoji too.
 
 ### Client
 
 #### Added
 
-- `fetchRows` of a query and of a plan's step returns the driver's `Rows`, with the `metadata` of an empty result.
+- `fetchRows` of a query and of a plan's step returns the driver's `Rows`.
 
 #### Fixed
 
-- `NESTED` takes a savepoint in a transaction begun with the session's own `transaction.required` inside `db.execute`,
-  where it joined it: work of a block that threw was committed with the rest.
+- `NESTED` takes a savepoint in a transaction begun with the session's own `transaction.required`, where it joined it
+  and the work of a block that threw was committed with the rest.
 
-- An empty list of a class registered in `dynamicTypes`, or of a sealed one over such classes, goes through `toDataMap`
-  as a `dynamic_dto[]`, where it was refused with `TypeException(TYPE_NOT_FOUND)`.
+- An empty list of a class registered in `dynamicTypes` goes through `toDataMap` as a `dynamic_dto[]`, where it was
+  refused with `TypeException(TYPE_NOT_FOUND)`.
 
-- A class registered in `dynamicTypes` is written where the declared type is a domain over `dynamic_dto`, an attribute
-  of a composite included.
+- A class registered in `dynamicTypes` can now be written where the declared type is a domain over `dynamic_dto`.
 
 ### Migrations
 
 #### Added
 
-- `OctaviusMigrator.migrateAll(dataSource, configs)` runs several histories in turn, such as one for each schema, and
-  looks through the classpath once for all of them, where `migrate()` for each looked through it every time. A migration
-  that cannot be used, in any of them, stops them all before the first one runs.
+- `OctaviusMigrator.migrateAll(dataSource, configs)` runs several histories in turn, such as one for each schema, with
+  one scan of the classpath for all of them.
 
 #### Fixed
 
-- A file with a quote, a dollar quote or a block comment that never closes is refused with
-  `MigrationException(INVALID_MIGRATION)` naming the file and the line, where it was a `StatementException` naming
-  neither.
+- A file with a quote or a comment that never closes is refused with `MigrationException(INVALID_MIGRATION)` naming the
+  file and the line, where it was a `StatementException` naming neither.
 
-- `-- octavius:no-transaction` may stand below a `/* */` comment, such as a licence, where the file was refused.
-
-- The migrations found are logged in the order they run, where files gathered from several modules or jars were listed
-  one source after another. The order they ran in was right.
+- `-- octavius:no-transaction` may stand below a `/* */` comment, such as a license, where the file was refused.
 
 ## Version 2.18.0 (v2.18.0) (2026-12-26)
 

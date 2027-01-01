@@ -14,7 +14,7 @@ val found = db.registerAnnotatedTypes("com.roma.domain", "com.roma.dto")
 
 ```kotlin
 dependencies {
-    implementation("io.github.octavius-framework:client-scanner:2.18.0")
+    implementation("io.github.octavius-framework:client-scanner:2.19.0")
 }
 ```
 
