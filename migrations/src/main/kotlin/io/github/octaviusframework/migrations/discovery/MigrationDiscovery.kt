@@ -1,11 +1,9 @@
 package io.github.octaviusframework.migrations.discovery
 
-import io.github.classgraph.ClassGraph
 import io.github.classgraph.ClassInfo
 import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.MigrationExceptionReason
 import io.github.octaviusframework.migrations.MigratorConfig
-import io.github.octaviusframework.migrations.OctaviusMigration
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.lang.reflect.Modifier
 
@@ -27,7 +25,23 @@ internal object MigrationDiscovery {
      * @throws MigrationException `CONFIGURATION` where there is nowhere to look, `INVALID_MIGRATION` for a
      * migration that cannot be used, `DUPLICATE_MIGRATION` where two claim the same identity.
      */
-    fun discover(config: MigratorConfig): List<DiscoveredMigration> {
+    fun discover(config: MigratorConfig): List<DiscoveredMigration> = discoverAll(listOf(config)).single()
+
+    /**
+     * What [discover] finds for each of [configs], in their order, out of one scan of the classpath.
+     *
+     * One scan per class loader, where the configs name several.
+     */
+    fun discoverAll(configs: List<MigratorConfig>): List<List<DiscoveredMigration>> {
+        configs.forEach(::refuseNowhereToLook)
+
+        val found = configs.groupBy { it.classLoader }.flatMap { (classLoader, sharing) ->
+            ClasspathScan(classLoader, sharing).use { scan -> sharing.map { it to discover(it, scan) } }
+        }.toMap()
+        return configs.map { found.getValue(it) }
+    }
+
+    private fun refuseNowhereToLook(config: MigratorConfig) {
         if (config.sqlLocations.isEmpty() && config.codePackages.isEmpty()) {
             throw MigrationException(
                 MigrationExceptionReason.CONFIGURATION,
@@ -35,8 +49,10 @@ internal object MigrationDiscovery {
                     "could find. Name at least one."
             )
         }
+    }
 
-        val migrations = (discoverSql(config) + discoverCode(config)).sortedWith(RUN_ORDER)
+    private fun discover(config: MigratorConfig, scan: ClasspathScan): List<DiscoveredMigration> {
+        val migrations = (discoverSql(config, scan) + discoverCode(config, scan)).sortedWith(RUN_ORDER)
 
         refuseDuplicates(migrations)
 
@@ -68,8 +84,8 @@ internal object MigrationDiscovery {
 
     // ------------------------------------------------------------------ sql
 
-    private fun discoverSql(config: MigratorConfig): List<DiscoveredMigration> =
-        SqlSources.findAll(config.sqlLocations, config.classLoader).map { found ->
+    private fun discoverSql(config: MigratorConfig, scan: ClasspathScan): List<DiscoveredMigration> =
+        SqlSources.findAll(config.sqlLocations, scan).map { found ->
             val bareName = found.fileName.dropLast(SqlSources.SUFFIX.length)
             val parsed = MigrationNames.parse(bareName, found.origin)
 
@@ -94,35 +110,22 @@ internal object MigrationDiscovery {
 
     // ------------------------------------------------------------------ code
 
-    private fun discoverCode(config: MigratorConfig): List<DiscoveredMigration> {
-        if (config.codePackages.isEmpty()) return emptyList()
+    private fun discoverCode(config: MigratorConfig, scan: ClasspathScan): List<DiscoveredMigration> =
+        scan.migrationsUnder(config.codePackages).map { classInfo ->
+            // Loaded by ClassGraph with the loaders it scanned with, so the class that runs is the one
+            // found. Loading is not initialising: nothing of yours runs until the instance is built.
+            val migrationClass = loadClass(classInfo)
+            refuseUnbuildable(migrationClass)
 
-        val graph = ClassGraph()
-            .enableClassInfo()
-            .ignoreClassVisibility()
-            .acceptPackages(*config.codePackages.toTypedArray())
-            .let { if (config.classLoader != null) it.overrideClassLoaders(config.classLoader) else it }
-
-        return graph.scan().use { result ->
-            result.getClassesImplementing(OctaviusMigration::class.java.name)
-                .filter { !it.isAbstract && !it.isInterface }
-                .map { classInfo ->
-                    // Loaded by ClassGraph with the loaders it scanned with, so the class that runs is the one
-                    // found. Loading is not initialising: nothing of yours runs until the instance is built.
-                    val migrationClass = loadClass(classInfo)
-                    refuseUnbuildable(migrationClass)
-
-                    val parsed = MigrationNames.parse(simpleNameOf(classInfo), classInfo.name)
-                    DiscoveredMigration.Code(
-                        version = parsed.version,
-                        description = parsed.description,
-                        script = classInfo.name,
-                        origin = classInfo.name,
-                        migrationClass = migrationClass
-                    )
-                }
+            val parsed = MigrationNames.parse(simpleNameOf(classInfo), classInfo.name)
+            DiscoveredMigration.Code(
+                version = parsed.version,
+                description = parsed.description,
+                script = classInfo.name,
+                origin = classInfo.name,
+                migrationClass = migrationClass
+            )
         }
-    }
 
     private fun loadClass(classInfo: ClassInfo): Class<*> =
         try {

@@ -1,6 +1,5 @@
 package io.github.octaviusframework.migrations.discovery
 
-import io.github.classgraph.ClassGraph
 import io.github.octaviusframework.migrations.MigrationException
 import io.github.octaviusframework.migrations.MigrationExceptionReason
 import java.nio.file.Files
@@ -22,9 +21,8 @@ import kotlin.io.path.readText
 internal data class FoundFile(val fileName: String, val origin: String, val content: String)
 
 /**
- * The two places `.sql` migrations come from, behind one call: ClassGraph for the classpath, where a path can
- * be a jar inside a jar or a Spring Boot fat jar, and `Files.walk` for a directory, which has to be able to say
- * it is not there.
+ * The two places `.sql` migrations come from, behind one call: a [ClasspathScan] for the classpath, and `Files.walk`
+ * for a directory, which has to be able to say it is not there.
  */
 internal object SqlSources {
 
@@ -33,46 +31,28 @@ internal object SqlSources {
      */
     const val SUFFIX = ".sql"
 
-    private const val CLASSPATH_PREFIX = "classpath:"
-    private const val FILESYSTEM_PREFIX = "filesystem:"
+    const val CLASSPATH_PREFIX = "classpath:"
+    const val FILESYSTEM_PREFIX = "filesystem:"
 
     /** What some editors open a UTF-8 file with, and PostgreSQL would read as the start of the first word. */
     private const val BYTE_ORDER_MARK = "\uFEFF"
 
     /** Every migration file in [locations], in no particular order - ordering is decided later, by version. */
-    fun findAll(locations: List<String>, classLoader: ClassLoader?): List<FoundFile> {
-        val classpathPaths = mutableListOf<String>()
-        val directories = mutableListOf<String>()
+    fun findAll(locations: List<String>, scan: ClasspathScan): List<FoundFile> {
+        val directories = locations.filter { it.startsWith(FILESYSTEM_PREFIX) }
+        return fromClasspath(locations, scan) + directories.flatMap { fromDirectory(it.removePrefix(FILESYSTEM_PREFIX)) }
+    }
 
-        for (location in locations) {
-            when {
-                location.startsWith(FILESYSTEM_PREFIX) -> directories += location.removePrefix(FILESYSTEM_PREFIX)
-                else -> classpathPaths += location.removePrefix(CLASSPATH_PREFIX)
+    private fun fromClasspath(locations: List<String>, scan: ClasspathScan): List<FoundFile> =
+        scan.resourcesUnder(locations)
+            .filter { it.path.endsWith(SUFFIX, ignoreCase = true) }
+            .map { resource ->
+                FoundFile(
+                    fileName = resource.path.substringAfterLast('/'),
+                    origin = "$CLASSPATH_PREFIX${resource.path}",
+                    content = resource.use { it.load().decodeToString() }.removePrefix(BYTE_ORDER_MARK)
+                )
             }
-        }
-
-        return fromClasspath(classpathPaths, classLoader) + directories.flatMap { fromDirectory(it) }
-    }
-
-    private fun fromClasspath(paths: List<String>, classLoader: ClassLoader?): List<FoundFile> {
-        if (paths.isEmpty()) return emptyList()
-
-        val graph = ClassGraph()
-            .acceptPaths(*paths.toTypedArray())
-            .let { if (classLoader != null) it.overrideClassLoaders(classLoader) else it }
-
-        return graph.scan().use { result ->
-            result.allResources
-                .filter { it.path.endsWith(SUFFIX, ignoreCase = true) }
-                .map { resource ->
-                    FoundFile(
-                        fileName = resource.path.substringAfterLast('/'),
-                        origin = "$CLASSPATH_PREFIX${resource.path}",
-                        content = resource.use { it.load().decodeToString() }.removePrefix(BYTE_ORDER_MARK)
-                    )
-                }
-        }
-    }
 
     private fun fromDirectory(path: String): List<FoundFile> {
         val root: Path = Paths.get(path).toAbsolutePath().normalize()

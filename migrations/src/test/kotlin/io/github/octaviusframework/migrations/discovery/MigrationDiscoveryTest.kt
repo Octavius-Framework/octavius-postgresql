@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.net.URLClassLoader
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.writeText
@@ -29,11 +30,15 @@ class MigrationDiscoveryTest {
     // ------------------------------------------------------------- from the classpath
 
     @Test
-    fun `finds the sql migrations on the classpath, the prefix written or not`() {
+    fun `finds the sql migrations on the classpath, however the location is written`() {
         // A README.md sits next to these three, and is not one of them.
-        for (location in listOf("testmigrations/basic", "classpath:testmigrations/basic")) {
+        val locations = listOf(
+            "testmigrations/basic", "classpath:testmigrations/basic", "/testmigrations/basic/", "./testmigrations/basic",
+            "testmigrations\\basic", "testmigrations/basics/../basic", "testmigrations/b*c", "**/basic"
+        )
+        for (location in locations) {
             val found = discover(sqlLocations = listOf(location))
-            assertEquals(listOf("1", "2.1", null), found.map { it.version?.canonical })
+            assertEquals(listOf("1", "2.1", null), found.map { it.version?.canonical }, location)
             assertEquals(listOf("create castra", "add index", "rebuild views"), found.map { it.description })
 
             assertEquals("V1__create_castra.sql", found.first().script)
@@ -135,6 +140,46 @@ class MigrationDiscoveryTest {
             listOf("Rebuild indexes", "rebuild views"),
             found.takeLast(2).map { it.description }
         )
+    }
+
+    // ------------------------------------------------------------- several configs, one scan
+
+    @Test
+    fun `configs scanned together each find what lies under their own places`(@TempDir dir: Path) {
+        dir.resolve("V9__from_a_directory.sql").writeText("SELECT 1;")
+        // basics begins with the name of basic, and testmigrations holds them both.
+        val expected = listOf(
+            MigratorConfig(sqlLocations = listOf("testmigrations/basic")) to listOf("create castra", "add index", "rebuild views"),
+            MigratorConfig(sqlLocations = listOf("testmigrations/basics")) to listOf("create vexilla"),
+            MigratorConfig(sqlLocations = listOf("testmigrations")) to
+                listOf("create castra", "add index", "create vexilla", "rebuild views"),
+            MigratorConfig(sqlLocations = listOf("filesystem:$dir")) to listOf("from a directory"),
+            MigratorConfig(sqlLocations = emptyList(), codePackages = listOf("$fixtures.good")) to
+                listOf("Backfill provinces", "Rename legions", "Rebuild indexes"),
+            MigratorConfig(sqlLocations = emptyList(), codePackages = listOf("$fixtures.runnable")) to
+                listOf("Create from code", "Fill from code")
+        )
+
+        val found = MigrationDiscovery.discoverAll(expected.map { it.first })
+
+        assertEquals(expected.map { it.second }, found.map { migrations -> migrations.map { it.description } })
+    }
+
+    @Test
+    fun `configs with class loaders of their own each read the classpath of theirs`(@TempDir dir: Path) {
+        // Two plugins, as a host would load them: the same path in both, and a different file under it.
+        fun plugin(name: String): ClassLoader {
+            val path = dir.resolve("$name/db/migration").createDirectories()
+            path.resolve("V1__from_$name.sql").writeText("SELECT 1;")
+            return URLClassLoader(arrayOf(dir.resolve(name).toUri().toURL()), null)
+        }
+        val gallia = MigratorConfig(classLoader = plugin("gallia"))
+        val hispania = MigratorConfig(classLoader = plugin("hispania"))
+
+        // The one in the middle shares no scan with its neighbours, and still comes back in the middle.
+        val found = MigrationDiscovery.discoverAll(listOf(gallia, hispania, gallia.copy(historyTable = "other")))
+
+        assertEquals(listOf("from gallia", "from hispania", "from gallia"), found.map { it.single().description })
     }
 
     // ------------------------------------------------------------- refusals

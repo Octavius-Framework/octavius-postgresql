@@ -54,6 +54,12 @@
 
 ### Migrations
 
+#### Added
+
+- `OctaviusMigrator.migrateAll(dataSource, configs)` runs several histories in turn, such as one for each schema, and
+  looks through the classpath once for all of them, where `migrate()` for each looked through it every time. A migration
+  that cannot be used, in any of them, stops them all before the first one runs.
+
 #### Fixed
 
 - A file with a quote, a dollar quote or a block comment that never closes is refused with
